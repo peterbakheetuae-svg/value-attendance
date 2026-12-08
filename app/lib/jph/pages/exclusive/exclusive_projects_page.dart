@@ -1304,7 +1304,7 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Row(children: [
-            const Icon(Icons.business_rounded, color: Ar.accent),
+            Icon(Icons.business_rounded, color: Ar.accent),
             const SizedBox(width: 8),
             Expanded(child: Text('المطور: ${p['developerName'] ?? 'مش محدد'}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark)))),
             if (_m(_d!['can'])['manage'] == true) TextButton(onPressed: () => _changeDeveloper(isDark, p), child: const Text('تغيير')),

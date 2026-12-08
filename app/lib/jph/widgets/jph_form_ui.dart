@@ -105,7 +105,7 @@ class JphUi {
         isEmpty: false,
         decoration: field(isDark, label,
                 prefixIcon: Icon(icon, color: iconColor),
-                suffixIcon: onTap != null ? const Icon(Icons.arrow_drop_down_rounded, color: AppColors.primary, size: 28) : null)
+                suffixIcon: onTap != null ? Icon(Icons.arrow_drop_down_rounded, color: AppColors.primary, size: 28) : null)
             .copyWith(floatingLabelBehavior: FloatingLabelBehavior.always),
         child: Text(value, maxLines: 2, overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: text(isDark))),
@@ -121,7 +121,7 @@ class JphUi {
       items: items,
       onChanged: onChanged,
       isExpanded: true,
-      icon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.primary, size: 28),
+      icon: Icon(Icons.arrow_drop_down_rounded, color: AppColors.primary, size: 28),
       dropdownColor: isDark ? const Color(0xFF2A2A35) : Colors.white,
       style: TextStyle(fontSize: 16, color: text(isDark)),
       decoration: field(isDark, label, hint: hint, dense: dense,
@@ -147,7 +147,7 @@ class JphUi {
       floatingLabelBehavior: FloatingLabelBehavior.auto,
       alignLabelWithHint: multiline,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: sub(isDark).withOpacity(0.3))),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.primary, width: 2)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: AppColors.primary, width: 2)),
       labelStyle: TextStyle(color: sub(isDark)),
       hintStyle: TextStyle(color: sub(isDark).withOpacity(0.8), fontSize: 14),
       contentPadding: dense ? const EdgeInsets.symmetric(horizontal: 12, vertical: 12) : const EdgeInsets.all(16),
