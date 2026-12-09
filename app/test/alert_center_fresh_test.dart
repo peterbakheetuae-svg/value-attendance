@@ -52,4 +52,26 @@ void main() {
     final f = AlertCenter.freshOf([n('x', const Duration(seconds: 5))], {}, first: false, floor: null, now: now);
     expect(f.map((x) => x['id']), ['x']);
   });
+
+  test('follow-up alerts that came before the app opened: told together at the top (not a dialog each); money ones are not', () {
+    final unread = [
+      n('fresh-exit', const Duration(minutes: 2)),
+      n('old-exit', const Duration(hours: 3)),
+      n('old-back', const Duration(hours: 5), 'back_in_office'),
+      n('old-gps', const Duration(days: 1), 'tracking_weak_gps'),
+      n('old-money', const Duration(hours: 4), 'advance_submitted'),
+      n('old-payout', const Duration(hours: 4), 'payout_received'),
+      n('shown-before', const Duration(hours: 6), 'not_checked_out'),
+    ];
+    final missed = AlertCenter.trackingHistoryOf(unread, {'shown-before'}, now);
+    expect(missed.map((x) => x['id']), ['old-exit', 'old-back', 'old-gps']);
+    // the money ones are not follow-up alerts: they keep their own way
+    for (final t in ['advance_submitted', 'payout_received', 'finance_awaiting', 'payout_otp', 'wallet_debt_request']) {
+      expect(AlertCenter.trackingTypes.contains(t), isFalse, reason: t);
+    }
+    for (final t in ['unauthorized_exit', 'back_in_office', 'tracking_stopped', 'tracking_weak_gps', 'not_checked_in', 'not_checked_out',
+        'outing_overdue_watch']) {
+      expect(AlertCenter.trackingTypes.contains(t), isTrue, reason: t);
+    }
+  });
 }
