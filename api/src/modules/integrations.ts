@@ -252,7 +252,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
        WHERE u.source = 'valueaqar' AND NOT u.deleted AND u.external_project_id = ''
        ORDER BY (l.id IS NULL) DESC, u.updated_at DESC LIMIT 500`)).rows;
     const links = (await db.query(`SELECT k.external_id, k.employee_id, e.full_name FROM partner_agent_links k JOIN employees e ON e.id = k.employee_id
-                                     WHERE k.source = 'valueaqar' ORDER BY e.full_name`)).rows;
+                                     WHERE k.source = 'valueaqar' AND k.employee_id IS NOT NULL ORDER BY e.full_name`)).rows;
     const linked = new Map(links.map((k) => [String(k.external_id), { id: k.employee_id, name: k.full_name }]));
     const agents = new Map<string, { name: string; properties: number }>();
     const listings = rows.map((u) => {
@@ -345,12 +345,12 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     const emp = b.employeeId == null || b.employeeId === '' ? null : String(b.employeeId);
     if (emp && (!isUuid(emp) || !(await one(db, `SELECT 1 FROM employees WHERE id = $1 AND status = 'active'`, [emp])))) throw invalid('اختار موظف شغال', { field: 'employeeId' });
     await db.tx(async (q) => {
-      await q.query(`DELETE FROM partner_agent_links WHERE source = 'valueaqar' AND external_id = $1`, [ext]);
-      if (emp) {
-        // the person's earlier account (if any) is replaced by this one
-        await q.query(`DELETE FROM partner_agent_links WHERE source = 'valueaqar' AND employee_id = $1`, [emp]);
-        await q.query(`INSERT INTO partner_agent_links (source, external_id, employee_id, linked_by, linked_at) VALUES ('valueaqar',$1,$2,$3,$4)`, [ext, emp, a.id, clock()]);
-      }
+      // unlinking clears the person (no DELETE for the runtime role); the person's earlier account (if any) is let go
+      if (emp) await q.query(`UPDATE partner_agent_links SET employee_id = NULL, linked_by = $2, linked_at = $3 WHERE source = 'valueaqar' AND employee_id = $1 AND external_id <> $4`,
+        [emp, a.id, clock(), ext]);
+      await q.query(`INSERT INTO partner_agent_links (source, external_id, employee_id, linked_by, linked_at) VALUES ('valueaqar',$1,$2,$3,$4)
+                     ON CONFLICT (source, external_id) DO UPDATE SET employee_id = EXCLUDED.employee_id, linked_by = EXCLUDED.linked_by, linked_at = EXCLUDED.linked_at`,
+        [ext, emp, a.id, clock()]);
       await audit(q, a.id, 'integration.agent_link', 'employee', emp, undefined, { source: 'valueaqar', externalId: ext, unlink: !emp });
     });
     return ok({ ok: true });

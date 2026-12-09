@@ -14,11 +14,12 @@ ALTER TABLE brokerage_listings ADD COLUMN IF NOT EXISTS external_ref text
   CHECK (external_ref IS NULL OR length(external_ref) BETWEEN 3 AND 200);
 CREATE UNIQUE INDEX IF NOT EXISTS brokerage_listings_external ON brokerage_listings (external_ref) WHERE external_ref IS NOT NULL;
 
--- a salesperson ↔ his account on Value Aqar (one account per person, one person per account)
+-- a salesperson ↔ his account on Value Aqar (one account per person, one person per account). Unlinking clears
+-- employee_id (the runtime role has no DELETE here).
 CREATE TABLE IF NOT EXISTS partner_agent_links (
   source       text NOT NULL CHECK (source IN ('valueaqar')),
   external_id  text NOT NULL CHECK (length(trim(external_id)) BETWEEN 1 AND 120),
-  employee_id  uuid NOT NULL REFERENCES employees(id),
+  employee_id  uuid REFERENCES employees(id),
   linked_by    uuid REFERENCES employees(id),
   linked_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (source, external_id),

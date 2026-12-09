@@ -112,5 +112,6 @@ test('a Value Aqar rental → «إيجار» under the linked salesperson; again
   const links = (await h.db.query(`SELECT external_id FROM partner_agent_links WHERE employee_id = $1`, [c.ids.e1])).rows;
   assert.deepEqual(links.map((x) => x.external_id), ['agent-9']);
   assert.equal((await h.call(c.t.acc, 'PUT', '/integrations/valueaqar/agents', { externalId: 'agent-9', employeeId: null })).status, 200);
-  assert.equal((await h.db.query(`SELECT count(*)::int n FROM partner_agent_links`)).rows[0].n, 0);
+  assert.equal((await h.db.query(`SELECT count(*)::int n FROM partner_agent_links WHERE employee_id IS NOT NULL`)).rows[0].n, 0, 'unlinked');
+  assert.ok((await h.call(c.t.acc, 'GET', '/integrations')).body.agents.every((x: any) => x.employee === null));
 });
