@@ -186,7 +186,45 @@ class AlertCenter with WidgetsBindingObserver {
   bool _busy = false;
   bool _showing = false;
   bool _foreground = true;
+  /// the newest notification there was when this app started watching (the server's own time — not the phone's
+  /// clock); null = none yet. Anything up to it is history: never rung or shown again.
+  DateTime? _floor;
   bool _primed = false;
+  String? _who; // whose notifications: another sign-in starts again from its own first look
+
+  /// how recent a notification must be, on the first look after the app starts, to be alerted
+  static const freshWindow = Duration(minutes: 10);
+
+  /// 2026-12-09 (owner: «لوحة التحكم بتعلق عند المالك والمدير العام»): which unread notifications to alert now, oldest
+  /// first — never the unread history.
+  ///
+  /// Before, the first poll skipped the old ones but did not remember the ringing kinds (an employee's exit without
+  /// permission …), so the next poll, 20 s later, opened a ringing dialog for EVERY old unread one, one after the other,
+  /// over the dashboard (the owner had 243 unread). And the list holds only the newest 100 unread: each one read let an
+  /// older one in, shown again as «new». The old ones stay in the notifications page, unread, as they are.
+  ///
+  /// [first]: the first look after start — only the last [freshWindow] (by [now]). After it: only what is newer than
+  /// [floor], the newest one the first look saw (server time, so a wrong phone clock never hides a new alert).
+  static List<Map<String, dynamic>> freshOf(List<Map<String, dynamic>> unread, Set<String> seen,
+      {required bool first, DateTime? floor, required DateTime now}) {
+    return unread.where((n) {
+      if (seen.contains('${n['id']}')) return false;
+      final at = DateTime.tryParse('${n['created_at']}');
+      if (at == null) return false;
+      if (first) return now.difference(at) <= freshWindow;
+      return floor == null || at.isAfter(floor);
+    }).toList().reversed.toList();
+  }
+
+  /// the newest `created_at` of a list (null for an empty one)
+  static DateTime? newestOf(List<Map<String, dynamic>> list, [DateTime? than]) {
+    var best = than;
+    for (final n in list) {
+      final at = DateTime.tryParse('${n['created_at']}');
+      if (at != null && (best == null || at.isAfter(best))) best = at;
+    }
+    return best;
+  }
   int _ticks = 0;
   bool _wifiBusy = false;
 
@@ -314,13 +352,14 @@ class AlertCenter with WidgetsBindingObserver {
       await Push.sync(JphBridge.api);
       final r = await JphBridge.api.get('/notifications', {'unread': '1'});
       final list = ((r['notifications'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
-      // first poll after start: only alert about the last 10 minutes, not old unread history
-      final fresh = list.where((n) {
-        if (_seen.contains(n['id'])) return false;
-        if (_primed) return true;
-        final at = DateTime.tryParse('${n['created_at']}');
-        return at != null && DateTime.now().difference(at.toLocal()).inMinutes <= 10;
-      }).toList().reversed.toList();
+      // only what came after the app started (not the unread history): see [freshOf]
+      if (JphBridge.myId != _who) {
+        _who = JphBridge.myId;
+        _primed = false;
+        _floor = null;
+      }
+      final fresh = freshOf(list, _seen, first: !_primed, floor: _floor, now: DateTime.now());
+      if (!_primed) _floor = newestOf(list);
       _primed = true;
       for (final n in list) {
         if (!_ringing.contains(n['type'])) _seen.add('${n['id']}');
