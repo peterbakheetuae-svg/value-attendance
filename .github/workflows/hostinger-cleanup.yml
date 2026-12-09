@@ -52,6 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           head_code() { curl -s -o /dev/null -I -w '%{http_code}' --max-time 30 "$1"; }
+          ctype() { curl -sI --max-time 30 "$1" | tr -d '\r' | awk 'tolower($1)=="content-type:"{print $2}'; }
           size() { curl -sI --max-time 30 "$1" | tr -d '\r' | awk 'tolower($1)=="content-length:"{print $2}'; }
           for u in valunivo/android/latest.json value-attendance/android/latest.json valunivo/windows/latest.json; do
             curl -fsS --max-time 30 "https://jaurea.com/$u?t=$(date +%s)" | cmp -s - "before-$(echo "$u" | tr / -)" || { echo "::error::$u changed"; exit 1; }
@@ -63,8 +64,9 @@ jobs:
             [ "$(head_code "https://jaurea.com/$d/android/$APK")" = 200 ] || { echo "::error::$d live APK not served"; exit 1; }
             [ "$(size "https://jaurea.com/$d/android/$APK")" = "$SZ" ] || { echo "::error::$d live APK size differs"; exit 1; }
             [ "$(size "https://jaurea.com/$d/android/value-attendance.apk")" = "$SZ" ] || { echo "::error::$d fixed link differs"; exit 1; }
-            c=$(head_code "https://jaurea.com/$d/android/value-attendance-1.0.$((V-1)).apk"); echo "$d previous APK -> $c"
-            [ "$c" = 404 ] || { echo "::error::$d previous APK still there"; exit 1; }
+            # a missing file falls through to the site's HTML page (200 text/html), so "gone" = not served as an APK
+            t=$(ctype "https://jaurea.com/$d/android/value-attendance-1.0.$((V-1)).apk"); echo "$d previous APK -> ${t:-none}"
+            case "$t" in *android.package-archive*) echo "::error::$d previous APK still there"; exit 1;; esac
             echo "$d: $APK live ($SZ bytes)"
           done
           [ "$(size https://jaurea.com/valunivo/android/valunivo.apk)" = "$(size "https://jaurea.com/valunivo/android/$(sed -n 's/.*"apk" *: *"\([^"]*\)".*/\1/p' before-valunivo-android-latest.json)")" ] || { echo "::error::valunivo.apk differs"; exit 1; }
