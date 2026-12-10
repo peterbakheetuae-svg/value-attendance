@@ -52,6 +52,10 @@ test('a reservation waiting for its deposit is deleted by its salesperson; the p
   const no = await h.call(c.t.e1, 'POST', `/exclusive/units/${k.id}/delete`, {});
   assert.notEqual(no.status, 200);
   assert.notEqual((await h.db.query(`SELECT status FROM ex_units WHERE id = $1`, [k.id])).rows[0].status, 'cancelled');
+  // after the deposit: the signed form is uploaded (an exclusive project too, not only marketing)
+  const pdf = Buffer.from('%PDF-1.4\n%test\n').toString('base64');
+  const up = await h.call(c.t.e1, 'POST', `/exclusive/units/${k.id}/files`, { kind: 'reservation_form', fileName: 'استمارة موقعة.pdf', data: pdf });
+  assert.equal(up.status, 201, JSON.stringify(up.body));
 });
 
 test('a reserved project unit stays reserved after the reservation\'s unit number is edited', async () => {
