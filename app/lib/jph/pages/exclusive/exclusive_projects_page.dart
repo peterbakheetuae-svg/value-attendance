@@ -2004,8 +2004,9 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
             style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
           ),
         ),
-      // استمارات مشاريع: the unit's booking / contract forms made from its project's templates (nothing about the unit changes)
-      if (st != 'cancelled' && UnitDocumentsPage.canOpen)
+      // استمارات مشاريع: the unit's booking / contract / cancellation forms made from its project's templates (nothing about the
+      // unit changes) — a cancelled unit too, for its «استمارة إلغاء حجز»
+      if (UnitDocumentsPage.canOpen)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: OutlinedButton.icon(
