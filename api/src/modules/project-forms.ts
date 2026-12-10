@@ -33,8 +33,9 @@ import { buildPrintHtml } from '../lib/project-form-print.ts';
 type Kind = 'booking' | 'contract' | 'cancellation';
 const KINDS = ['booking', 'contract', 'cancellation'] as const;
 const KIND_AR: Record<Kind, string> = { booking: 'استمارة حجز', contract: 'استمارة تعاقد', cancellation: 'استمارة إلغاء حجز' };
-/** «استمارة إلغاء حجز» (114) once its reservation's cancellation is requested or done */
-const CANCEL_OK = ['cancel_pending', 'cancelled'];
+/** «استمارة إلغاء حجز» (114): the client signs it when the money is given back — so once the cancellation is approved and
+ *  the refund is paid (its amount and نقدي / بنك come from that payment; nothing is written in by hand) */
+const cancellationReady = (u: any) => u.status === 'cancelled' && Number(u.refunded) > 0;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
 
 // ------------------------------------------------------------------ permissions
@@ -146,7 +147,10 @@ async function loadUnitRow(q: Q, unitId: string) {
   const u = await one(q, `
     SELECT u.*, p.name AS project_name, p.owner_name, p.kind AS project_kind, p.developer_id, d.name AS developer_name, s.full_name AS sales_name,
            (SELECT x.payment_method FROM ex_payments x WHERE x.unit_id = u.id AND x.kind = 'reservation' ORDER BY x.created_at LIMIT 1) AS deposit_method,
-           COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.ex_unit_id = u.id AND x.ex_kind = 'refund' AND x.status = 'posted'), 0) AS refunded
+           COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.ex_unit_id = u.id AND x.ex_kind = 'refund' AND x.status = 'posted'), 0) AS refunded,
+           (SELECT CASE WHEN count(DISTINCT x.payment_method) = 1 THEN min(x.payment_method) ELSE 'mixed' END
+              FROM cash_expenses x WHERE x.ex_unit_id = u.id AND x.ex_kind = 'refund' AND x.status = 'posted') AS refund_method,
+           (SELECT max(x.occurred_at) FROM cash_expenses x WHERE x.ex_unit_id = u.id AND x.ex_kind = 'refund' AND x.status = 'posted') AS refund_at
     FROM ex_units u JOIN commission_projects p ON p.id = u.project_id
     LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN employees s ON s.id = u.sales_id
     WHERE u.id = $1`, [unitId]);
@@ -182,7 +186,8 @@ async function officeLogo(q: Q): Promise<string | null> {
 async function unitValues(q: Q, a: Actor, u: any, now: Date) {
   const row = { ...u, reserved_on: local(new Date(u.created_at)).date,
     contracted_local: u.contracted_at ? local(new Date(u.contracted_at)).date : null,
-    cancelled_local: u.cancelled_at ? local(new Date(u.cancelled_at)).date : null };
+    cancelled_local: u.cancelled_at ? local(new Date(u.cancelled_at)).date : null,
+    refund_local: u.refund_at ? local(new Date(u.refund_at)).date : null };
   const values = rawValues(row, local(now).date, await developerLogo(q, u.developer_id), await officeLogo(q));
   const withheld = canClient(a) ? new Set<string>() : CLIENT_FIELDS;
   return { values, withheld };
@@ -552,7 +557,7 @@ export const projectFormsModule: Module = (r, { db, clock }) => {
       can: {
         generateBooking: docGenerate(a, 'booking') && status !== 'cancelled',
         generateContract: docGenerate(a, 'contract') && CONTRACT_OK.includes(status),
-        generateCancellation: docGenerate(a, 'cancellation') && CANCEL_OK.includes(status) && (await kindsHere(db)).includes('cancellation'),
+        generateCancellation: docGenerate(a, 'cancellation') && cancellationReady(u) && (await kindsHere(db)).includes('cancellation'),
         edit: docEdit(a), export: docExport(a), viewClient: canClient(a),
       },
     });
@@ -575,7 +580,7 @@ export const projectFormsModule: Module = (r, { db, clock }) => {
       const u = await loadUnitRow(q, req.params.id);
       if (!seesUnit(a, u)) throw notFound();
       if (u.status === 'cancelled' && kind !== 'cancellation') throw conflict('الوحدة دي حجزها اتلغى');
-      if (kind === 'cancellation' && !CANCEL_OK.includes(u.status)) throw conflict('استمارة إلغاء الحجز بعد طلب إلغاء الحجز');
+      if (kind === 'cancellation' && !cancellationReady(u)) throw conflict('استمارة إلغاء الحجز بعد موافقة الإلغاء ورد العربون للعميل');
       if (kind === 'cancellation' && !(await kindsHere(q)).includes('cancellation')) throw notInstalled();
       if (kind === 'contract' && !CONTRACT_OK.includes(u.status)) throw conflict('استمارة التعاقد بعد ما العربون يتأكد (الوحدة محجوزة)');
       await q.query(`SELECT id FROM ex_units WHERE id = $1 FOR UPDATE`, [u.id]); // one generation at a time per unit

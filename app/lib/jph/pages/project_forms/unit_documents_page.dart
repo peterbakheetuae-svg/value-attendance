@@ -148,7 +148,7 @@ class _UnitDocumentsPageState extends State<UnitDocumentsPage> {
             ),
             if (!canGenerate)
               Text(kind == 'contract' ? 'استمارة التعاقد بعد تأكيد العربون ولمن معاه صلاحيتها'
-                  : kind == 'cancellation' ? 'استمارة إلغاء الحجز بعد طلب إلغاء الحجز' : 'محتاجة صلاحية إنشاء الاستمارة',
+                  : kind == 'cancellation' ? 'استمارة إلغاء الحجز بعد موافقة الإلغاء ورد العربون للعميل' : 'محتاجة صلاحية إنشاء الاستمارة',
                   style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
           ] else ...[
             Text('${_status('${live['status']}')} · من «${live['templateName']}» إصدار ${live['versionNo']} · ${live['createdByName'] ?? ''} ${_day(live['createdAt'])}',

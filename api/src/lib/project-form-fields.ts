@@ -86,6 +86,8 @@ export const FIELDS: FieldDef[] = [
   F('cancellation', 'cancelled_on', 'تاريخ إلغاء الحجز', 'date', 'الحجز ← تاريخ الإلغاء'),
   F('cancellation', 'refund_amount', 'المبلغ المسترد', 'money', 'رد العربون المصروف (أو العربون لو لسه ما اتصرفش)'),
   F('cancellation', 'refund_amount_words', 'المبلغ المسترد (تفقيط)', 'words', 'المبلغ المسترد'),
+  F('cancellation', 'refund_method', 'طريقة صرف المبلغ المسترد', 'text', 'رد العربون ← نقدي / بنك'),
+  F('cancellation', 'refund_paid_on', 'تاريخ صرف المبلغ المسترد', 'date', 'رد العربون ← التاريخ'),
   F('document', 'today', 'تاريخ اليوم', 'date', 'تاريخ إنشاء المستند'),
 ];
 export const FIELD_KEYS = new Set(FIELDS.map((f) => f.key));
@@ -222,6 +224,8 @@ export function rawValues(row: any, today: string, logo: string | null, officeLo
     cancelled_on: iso(row.cancelled_local),
     refund_amount: refund,
     refund_amount_words: refund,
+    refund_method: row.refund_method === 'cash' ? 'نقداً' : row.refund_method === 'bank' ? 'بتحويل بنكي' : row.refund_method === 'mixed' ? 'نقداً وبتحويل بنكي' : null,
+    refund_paid_on: iso(row.refund_local),
     today,
   };
 }

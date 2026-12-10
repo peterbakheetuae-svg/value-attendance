@@ -131,7 +131,7 @@ export const CANCELLATION_HTML = [
   `<table class="va-noborder" style="width:100%;border-collapse:collapse;border-bottom:3px solid ${NAVY}"><tbody><tr>`,
   `<td style="width:38%;text-align:right;vertical-align:middle;border:none;padding-bottom:6px"><span style="font-size:16pt;font-weight:bold;color:${NAVY}">شركة ${COMPANY}</span><br><span style="font-size:9.5pt;color:#555">س.ت: 26121 &nbsp;|&nbsp; ب.ض: 593-902-772</span></td>`,
   `<td style="width:24%;text-align:center;vertical-align:middle;border:none"><img data-field="office_logo" class="va-field-img" alt="لوجو الشركة" style="max-width:170px;max-height:60px" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></td>`,
-  `<td style="width:38%;text-align:left;vertical-align:middle;border:none;font-size:10pt"><b>التاريخ:</b> ${f('today', 'تاريخ اليوم')} م<br><b>المرجع:</b> استمارة حجز رقم ${f('unit_no', 'رقم الوحدة')}</td>`,
+  `<td style="width:38%;text-align:left;vertical-align:middle;border:none;font-size:10pt"><b>التاريخ:</b> ${f('refund_paid_on', 'تاريخ صرف المبلغ')} م<br><b>المرجع:</b> استمارة حجز رقم ${f('unit_no', 'رقم الوحدة')}</td>`,
   `</tr></tbody></table>`,
   `<div style="margin:12px 0 4px 0;border:1px solid #c9d3df;border-right:6px solid ${NAVY};border-left:6px solid ${NAVY};background-color:#f5f7fa;padding:10px;text-align:center;font-size:15pt;font-weight:bold;color:${NAVY}">إيصال استلام مبلغ نقدي وإقرار بإلغاء حجز ومخالصة نهائية</div>`,
   sec('أولاً: بيانات العميل (المُقر والمستلم)'),
@@ -147,7 +147,7 @@ export const CANCELLATION_HTML = [
     `${lbl('تاريخ استمارة الحجز')}${cell(f('reserved_on', 'تاريخ الحجز'))}${lbl('مبلغ جدية الحجز')}${cell(`${f('deposit_amount', 'مبلغ الحجز')} جنيه مصري`, 'font-weight:bold')}`,
   ]),
   sec('ثالثاً: نص الإقرار والاستلام'),
-  p(`أقر أنا الموقع أدناه / <b>${f('client_name', 'اسم العميل')}</b>، بكامل أهليتي القانونية والمعتبرة شرعاً وقانوناً، بأنني قد استلمت اليوم من السادة / <b>شركة ${COMPANY}</b> مبلغاً وقدره <b>${f('refund_amount', 'المبلغ المسترد')} جنيه مصري</b> (فقط ${f('refund_amount_words', 'المبلغ المسترد تفقيط')} جنيه مصري لا غير) [&nbsp;&nbsp;] نقداً / [&nbsp;&nbsp;] بموجب شيك رقم (________________)، وذلك قيمة <b>استرداد كامل مبلغ جدية الحجز</b> المدفوع مني بموجب استمارة الحجز المؤرخة في <b>${f('reserved_on', 'تاريخ الحجز')}</b> والخاصة بالوحدة رقم (<b>${f('unit_no', 'رقم الوحدة')}</b>).`, 'text-align:justify;line-height:1.8'),
+  p(`أقر أنا الموقع أدناه / <b>${f('client_name', 'اسم العميل')}</b>، بكامل أهليتي القانونية والمعتبرة شرعاً وقانوناً، بأنني قد استلمت اليوم من السادة / <b>شركة ${COMPANY}</b> مبلغاً وقدره <b>${f('refund_amount', 'المبلغ المسترد')} جنيه مصري</b> (فقط ${f('refund_amount_words', 'المبلغ المسترد تفقيط')} جنيه مصري لا غير) <b>${f('refund_method', 'طريقة صرف المبلغ')}</b>، وذلك قيمة <b>استرداد كامل مبلغ جدية الحجز</b> المدفوع مني بموجب استمارة الحجز المؤرخة في <b>${f('reserved_on', 'تاريخ الحجز')}</b> والخاصة بالوحدة رقم (<b>${f('unit_no', 'رقم الوحدة')}</b>).`, 'text-align:justify;line-height:1.8'),
   sec('رابعاً: بنود الإلغاء والمخالصة النهائية'),
   `<ol style="margin:6px 0 0 0;padding-right:22px">`,
   `<li>أقر برغبتي التامة والنهائية في <b>إلغاء حجز</b> الوحدة الموضحة بياناتها أعلاه بناءً على طلبي ورضاي التام ودون أدنى إكراه.</li>`,
@@ -163,7 +163,7 @@ export const CANCELLATION_HTML = [
   `<p style="margin:0"><b>التوقيع:</b> ${line}</p>${dashed('بصمة الإبهام (اختياري)')}</td>`,
   `<td class="va-signature" style="border:1px solid #c9d3df;padding:10px;vertical-align:top">`,
   `<p style="margin:0 0 6px 0"><b>الإدارة المالية:</b> ${line}</p><p style="margin:0 0 6px 0"><b>مدير المبيعات:</b> ${line}</p>`,
-  `<p style="margin:0"><b>التاريخ:</b> &nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/ ${'\u00a0'.repeat(6)} م</p>${dashed('ختم الشركة الرسمي')}</td></tr>`,
+  `<p style="margin:0"><b>التاريخ:</b> ${f('refund_paid_on', 'تاريخ صرف المبلغ')} م</p>${dashed('ختم الشركة الرسمي')}</td></tr>`,
   `</tbody></table>`,
 ].join('');
 
