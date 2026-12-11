@@ -7,6 +7,7 @@
 #   X1  a Windows deploy (remote-deploy-windows.sh) changes nothing outside valunivo/windows/ (web, Android, WordPress)
 #   X2  the Windows deploy refuses tampered / unexpected / path-traversal input before changing anything
 #   X3  web deploy → Windows deploy → web deploy: both stay intact
+#   X4  WordPress's page caches rewritten during a Windows deploy do not fail it; any other WordPress file still does
 #   K1  only the live + the previous APK / installer stay on the server (deploys and remote-prune.sh delete older ones;
 #       e.g. 1.0.96 published over 1.0.95 → 1.0.94 deleted)
 set -uo pipefail
@@ -22,12 +23,14 @@ FAILS=0
 pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; FAILS=$((FAILS+1)); }
 tree_hash() { (cd "$1" 2>/dev/null && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
-not_apps() { (cd "$ROOT" && find . \( -path ./valunivo/android -o -path ./value-attendance/android -o -path ./valunivo/windows \) -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
-outside_windows() { (cd "$ROOT" && find . -path ./valunivo/windows -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
+not_apps() { (cd "$ROOT" && find . \( -path ./valunivo/android -o -path ./value-attendance/android -o -path ./valunivo/windows -o -path ./wp-content/cache -o -path ./wp-content/litespeed \) -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
+outside_windows() { (cd "$ROOT" && find . \( -path ./valunivo/windows -o -path ./wp-content/cache -o -path ./wp-content/litespeed \) -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
 
 # --- the "live" server: WordPress + web app + Android update + old address + Windows update
 mkdir -p "$APP/android" "$APP/windows" "$ROOT/value-attendance/android"
 echo '<?php // WordPress' > "$ROOT/index.php"; echo 'wp-config' > "$ROOT/wp-config.php"; echo '# WordPress' > "$ROOT/.htaccess"
+mkdir -p "$ROOT/wp-content/litespeed/css" "$ROOT/wp-content/cache" "$ROOT/wp-content/themes/site"
+echo 'body{}' > "$ROOT/wp-content/litespeed/css/a.css"; echo 'page' > "$ROOT/wp-content/cache/p.html"; echo '<?php' > "$ROOT/wp-content/themes/site/x.php"
 (cd "$APP" && unzip -q "$WEBZIP")
 head -c 3000 /dev/urandom > "$APP/android/value-attendance-1.0.118.apk"; head -c 300 /dev/urandom > "$APP/android/value-attendance-1.0.117.apk"
 echo '{"version":"1.0.118","build":118,"apk":"value-attendance-1.0.118.apk"}' > "$APP/android/latest.json"
@@ -164,5 +167,22 @@ else fail "K2 prune failed: $(tail -3 "$FAKE/log")"; fi
 echo '{"apk":"value-attendance-1.0.999.apk"}' > "$APP/android/latest.json"; head -c 10 /dev/urandom > "$APP/android/value-attendance-1.0.5.apk"
 bash "$PRUNE" > "$FAKE/log" 2>&1 && [ -e "$APP/android/value-attendance-1.0.5.apk" ] && [ -e "$APP/android/value-attendance-1.0.130.apk" ] \
   && pass "K3 latest.json naming a missing APK: nothing deleted ($(grep -m1 'nothing deleted' "$FAKE/log"))" || fail "K3 deleted files although the live APK is unknown"
+
+# X4 — WordPress rewrites its page caches by itself (LiteSpeed: *.css.tmp written and deleted): a Windows deploy
+# during that is not failed; a change to any other WordPress file during it still is
+churn() {  # $1 = a file to keep rewriting (and a temp next to it written / deleted) until the deploy ends
+  local f="$1"; while :; do echo "$RANDOM" > "$f"; echo x > "$f.tmp"; rm -f "$f.tmp"; done
+}
+stage_win 1.0.9
+churn "$ROOT/wp-content/litespeed/css/a.css" & C1=$!; churn "$ROOT/wp-content/cache/p.html" & C2=$!
+sleep 0.2; bash "$WINDEPLOY" > "$FAKE/log" 2>&1; RC=$?; kill $C1 $C2 2>/dev/null; wait $C1 $C2 2>/dev/null
+[ $RC -eq 0 ] && grep -q '1.0.9' "$APP/windows/latest.json" && pass "X4 Windows deploy while WordPress rewrites its caches: published" \
+  || fail "X4 caches rewritten during the deploy failed it: $(tail -2 "$FAKE/log")"
+stage_win 1.0.10
+churn "$ROOT/wp-content/themes/site/x.php" & C3=$!
+sleep 0.2; bash "$WINDEPLOY" > "$FAKE/log" 2>&1; RC=$?; kill $C3 2>/dev/null; wait $C3 2>/dev/null
+[ $RC -ne 0 ] && grep -q 'files outside valunivo/windows/ changed' "$FAKE/log" && pass "X4 a WordPress theme file changed during the deploy: still refused" \
+  || fail "X4 a change outside the caches was not caught"
+echo '<?php' > "$ROOT/wp-content/themes/site/x.php"
 
 echo "isolation: $FAILS failure(s)"; exit $FAILS
