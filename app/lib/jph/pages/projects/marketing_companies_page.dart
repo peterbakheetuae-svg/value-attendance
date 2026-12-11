@@ -9,6 +9,7 @@ import '../../widgets/app_background.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../widgets/glass_ui.dart';
 import 'marketing_company_form_page.dart';
+import '../leads/campaign_spend_page.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
 /// شركات التسويق: one paid a fixed monthly fee (recorded as an office expense «شركة تسويق»), one paid a commission on
@@ -142,6 +143,16 @@ class _MarketingCompaniesPageState extends State<MarketingCompaniesPage> {
               ] else
                 kv('اتصرفلها', t['paid'], color: Ar.green),
             ],
+            // 120: its fee / commission, the ad budget it holds, every movement
+            if (CompanyStatementPage.canOpen)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CompanyStatementPage(companyId: '${c['id']}', name: '${c['name']}'))),
+                  icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                  label: const Text('كشف الحساب'),
+                ),
+              ),
           ]),
         ),
       ),

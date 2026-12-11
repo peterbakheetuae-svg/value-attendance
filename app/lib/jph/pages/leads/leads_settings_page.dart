@@ -8,6 +8,7 @@ import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../services/api_service.dart';
 import 'leads_api.dart';
+import 'campaign_spend_page.dart';
 import 'leads_integrations.dart';
 import 'leads_permissions.dart';
 import 'leads_stages.dart';
@@ -360,8 +361,15 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
               ),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 if (!_ro) Text(JphUi.money(c['cost']), style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
+                if (!_ro) Text(tr('الميزانية'), style: TextStyle(fontSize: 11, color: JphUi.sub(isDark))),
                 Text('${c['leads']} ليد', style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
               ]),
+              // 120: the campaign's real expenses, the company's ad budget, its projects
+              if (!_ro && ProjectMarketingPage.canOpen) IconButton(
+                tooltip: tr('مصروفات الحملة'),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CampaignSpendPage(campaignId: '${c['id']}', name: '${c['name']}'))),
+                icon: Icon(Icons.payments_rounded, color: JphUi.primary(isDark)),
+              ),
               if (!_ro) IconButton(
                 tooltip: tr('صفحة الهبوط (لينك للإعلان)'),
                 onPressed: () => _form(isDark, c),
@@ -388,7 +396,7 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
           JphUi.input(isDark: isDark, label: tr('اسم الحملة'), controller: name, icon: Icons.ads_click_rounded),
           refPicker(context, isDark, tr('القناة'), Icons.campaign_rounded, ll(meta['channels']), channel, (v) => set(() => channel = v)),
           refPicker(context, isDark, tr('المشروع'), Icons.apartment_rounded, ll(meta['projects']), project, (v) => set(() => project = v)),
-          JphUi.input(isDark: isDark, label: tr('التكلفة'), controller: cost, number: true, suffix: tr('جنيه'), icon: Icons.payments_rounded),
+          JphUi.input(isDark: isDark, label: tr('الميزانية المخططة'), controller: cost, number: true, suffix: tr('جنيه'), icon: Icons.payments_rounded),
           JphUi.picker(isDark: isDark, icon: Icons.event_rounded, iconColor: Ar.accent, label: tr('من'), value: from == null ? tr('اختار') : day(from!), onTap: () async {
             final d = await pick(from);
             if (d != null) set(() => from = d);
