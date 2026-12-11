@@ -375,9 +375,11 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     if (!canReserve(a) && !canSeeAll(a)) throw forbidden();
     const kind = req.query.get('kind') ?? 'exclusive';
     const kindSql = kind === 'all' ? 'true' : kind === 'marketing' ? `kind = 'marketing'` : `kind = 'exclusive'`;
+    // 116: an archived project is in no list; who sets projects up sees them apart (?archived=1) to restore one
+    const archived = req.query.get('archived') === '1' && canSetup(a);
     const rows = await db.query(`SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
                                   LEFT JOIN project_images pi ON pi.project_id = p.id
-                                  WHERE ${kindSql.replace(/\bkind\b/g, 'p.kind')}
+                                  WHERE ${kindSql.replace(/\bkind\b/g, 'p.kind')} AND p.status ${archived ? `= 'archived'` : `<> 'archived'`}
                                   ${canManage(a) ? '' : `AND p.status = 'active'`} ORDER BY p.status = 'active' DESC, p.created_at DESC`);
     const st = canFinance(a) ? (await projectStats(db, rows.rows.map((p) => p.id))).stats : {};
     return ok({ projects: rows.rows.map((p) => shapeProject(p, st[p.id], a)), canManage: canManage(a), canSetup: canSetup(a), canReserve: canReserve(a),
@@ -423,6 +425,121 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     // استمارات مشاريع: the new project's two default templates (once migration 107 is applied; never fails the creation)
     await provisionNewProject(db, p.id, a.id);
     return ok({ project: shapeProject(p) }, 201);
+  });
+
+  /** 2026-12-11 (owner): a project's name and its developer — either kind */
+  r.patch('/exclusive/projects/:id/info', async (req) => {
+    const a = await authenticate(db, req);
+    if (!canSetup(a)) throw forbidden();
+    if (!isUuid(req.params.id)) throw notFound();
+    const b = obj(req.body);
+    const p = await db.tx(async (q) => {
+      const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!o) throw notFound();
+      const name = b.name !== undefined ? str(b, 'name', { min: 2, max: 120 })!.trim() : o.name;
+      if (name.toLowerCase() !== String(o.name).trim().toLowerCase()
+          && await one(q, `SELECT 1 FROM commission_projects WHERE lower(trim(name)) = lower(trim($1)) AND id <> $2`, [name, o.id])) {
+        throw invalid('فيه مشروع بنفس الاسم', { field: 'name' });
+      }
+      const dev = b.developerId !== undefined || b.developerName !== undefined ? await resolveDeveloper(q, a, b) : null;
+      if ((b.developerId !== undefined || b.developerName !== undefined) && !dev) throw invalid('اختار المطور', { field: 'developerId' });
+      const x = await one(q, `UPDATE commission_projects SET name = $2, developer_id = $3,
+          owner_name = CASE WHEN kind = 'exclusive' AND $4::text IS NOT NULL THEN $4 ELSE owner_name END,
+          owner_phone = CASE WHEN kind = 'exclusive' AND $5::text <> '' THEN $5 ELSE owner_phone END, updated_at = now() WHERE id = $1 RETURNING *`,
+        [o.id, name, dev?.id ?? o.developer_id, dev ? (String(dev.owner_name ?? '').trim() || dev.name) : null, dev?.phone ?? '']);
+      await audit(q, a.id, 'exclusive.project.info', 'commission_project', o.id, { name: o.name, developerId: o.developer_id },
+        { name: x.name, developerId: x.developer_id });
+      return x;
+    });
+    return ok({ project: shapeProject(p) });
+  });
+
+  /** a project with reservations, money or commission requests on it is never archived nor merged away (its accounts) */
+  const inUse = async (q: Q, id: string) => (await one(q, `
+      SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1 AND u.status <> 'cancelled')
+          OR EXISTS (SELECT 1 FROM cash_receipts r LEFT JOIN ex_units u ON u.id = r.ex_unit_id WHERE r.project_id = $1 OR u.project_id = $1)
+          OR EXISTS (SELECT 1 FROM cash_expenses x LEFT JOIN ex_units u ON u.id = x.ex_unit_id WHERE x.ex_project_id = $1 OR u.project_id = $1)
+          OR EXISTS (SELECT 1 FROM ex_commission_transfers t WHERE t.project_id = $1)
+          OR EXISTS (SELECT 1 FROM commission_requests c WHERE c.project_id = $1)
+          OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [id]))?.used === true;
+
+  /**
+   * «أرشفة» (the owner's «حذف», 2026-12-11): the project leaves every list and picker and stays in the records; undo:
+   * true brings it back. Never for a project with reservations or money on it.
+   */
+  r.post('/exclusive/projects/:id/archive', async (req) => {
+    const a = await authenticate(db, req);
+    if (!canSetup(a)) throw forbidden();
+    if (!isUuid(req.params.id)) throw notFound();
+    const undo = obj(req.body).undo === true;
+    const p = await db.tx(async (q) => {
+      const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!o) throw notFound();
+      if (!undo && o.status !== 'archived' && await inUse(q, o.id)) {
+        throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتأرشفش', { reason: 'project_in_use' });
+      }
+      const status = undo ? (o.status === 'archived' ? 'active' : o.status) : 'archived';
+      const x = await one(q, `UPDATE commission_projects SET status = $2, updated_at = now() WHERE id = $1 RETURNING *`, [o.id, status]);
+      await audit(q, a.id, undo ? 'exclusive.project.restore' : 'exclusive.project.archive', 'commission_project', o.id, { status: o.status }, { status });
+      return x;
+    });
+    return ok({ project: shapeProject(p) });
+  });
+
+  /**
+   * «دمج» (owner 2026-12-11): a project — e.g. one adopted from Value Aqar — into another one that already exists. Its units
+   * move (a unit number both have: the target keeps its own row, which takes the Value Aqar unit's data and link, so Value
+   * Aqar's later changes keep coming to it), and so do its leads, campaigns, lead requests, deals, lead routing rules and
+   * its Value Aqar link (the next sync lands in the target). The merged project is then archived (its cancelled
+   * reservations stay with it, as history). Never a project with reservations or money on it.
+   */
+  r.post('/exclusive/projects/:id/merge', async (req) => {
+    const a = await authenticate(db, req);
+    if (!canSetup(a)) throw forbidden();
+    if (!isUuid(req.params.id)) throw notFound();
+    const into = str(obj(req.body), 'intoId', { min: 36, max: 36 })!;
+    if (!isUuid(into) || into === req.params.id) throw invalid('اختار المشروع اللي هيتدمج فيه', { field: 'intoId' });
+    const out = await db.tx(async (q) => {
+      // the two locked in one order (never a deadlock between two merges)
+      const rows = (await q.query(`SELECT * FROM commission_projects WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [[req.params.id, into]])).rows;
+      const s0 = rows.find((x) => x.id === req.params.id), t = rows.find((x) => x.id === into);
+      if (!s0) throw notFound();
+      if (!t || t.status === 'archived') throw invalid('اختار المشروع اللي هيتدمج فيه', { field: 'intoId' });
+      if (s0.status === 'archived') throw conflict('المشروع ده مؤرشف');
+      if (await inUse(q, s0.id)) throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتدمجش', { reason: 'project_in_use' });
+      const counts = { unitsMoved: 0, unitsJoined: 0, unitsKept: 0, leads: 0, campaigns: 0, requests: 0, deals: 0, routes: 0, valueAqar: 0 };
+      const inv = (await q.query(`SELECT * FROM ex_inventory WHERE project_id = $1 ORDER BY created_at, id`, [s0.id])).rows;
+      for (const u of inv) {
+        const same = await one(q, `SELECT * FROM ex_inventory WHERE project_id = $1 AND lower(trim(unit_no)) = lower(trim($2)) FOR UPDATE`, [t.id, u.unit_no]);
+        if (!same) {
+          await q.query(`UPDATE ex_inventory SET project_id = $2 WHERE id = $1`, [u.id, t.id]);
+          counts.unitsMoved++;
+        } else if (u.external_ref && !same.external_ref) {
+          // the same unit in both: the target's row takes Value Aqar's data and its link; the merged one's stops
+          await q.query(`UPDATE ex_inventory SET external_ref = NULL, active = false WHERE id = $1`, [u.id]);
+          await q.query(`UPDATE ex_inventory SET unit_type = $2, floor = $3, net_area_m2 = $4, area_m2 = $5, meter_price = $6, unit_price = $7,
+              activity = $8, active = $9, external_ref = $10 WHERE id = $1`,
+            [same.id, u.unit_type, u.floor, u.net_area_m2, u.area_m2, u.meter_price, u.unit_price, u.activity, u.active, u.external_ref]);
+          counts.unitsJoined++;
+        } else {
+          await q.query(`UPDATE ex_inventory SET active = false WHERE id = $1`, [u.id]);
+          counts.unitsKept++;
+        }
+      }
+      const move = async (table: string) => (await q.query(`UPDATE ${table} SET project_id = $2 WHERE project_id = $1`, [s0.id, t.id])).rowCount ?? 0;
+      counts.leads = await move('leads');
+      counts.campaigns = await move('lead_campaigns');
+      counts.requests = await move('lead_requests');
+      counts.deals = await move('deals');
+      counts.routes = await move('lead_routes');
+      counts.valueAqar = await move('partner_projects');
+      const x = await one(q, `UPDATE commission_projects SET status = 'archived', name = left($2, 120), updated_at = now() WHERE id = $1 RETURNING *`,
+        [s0.id, `${s0.name} (اتدمج في ${t.name})`]);
+      await audit(q, a.id, 'exclusive.project.merge', 'commission_project', s0.id, { name: s0.name, status: s0.status },
+        { status: 'archived', into: t.id, intoName: t.name, ...counts });
+      return { project: x, into: t, counts };
+    });
+    return ok({ project: shapeProject(out.project), into: shapeProject(out.into), counts: out.counts });
   });
 
   /**
