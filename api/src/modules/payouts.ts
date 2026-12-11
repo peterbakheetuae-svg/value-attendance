@@ -9,6 +9,7 @@ import { notify } from './notify.ts';
 import { computePayroll, computePayrollMany, loadRules } from './payroll-calc.ts';
 import { legacyCoveredItem } from './legacy-coverage.ts';
 import { companySalaryRows } from './company-payouts.ts';
+import { PAYOUT_OTP_TTL_MIN } from './payout-otp-ttl.ts';
 
 const KINDS = ['salary', 'advance', 'commission', 'work_expense'] as const;
 export const PAYOUT_AR: Record<string, string> = {
@@ -70,7 +71,7 @@ function shape(p: any, a: Actor) {
  * on one payment within an hour stop it for an hour; at most 5 codes per payment in 15 minutes. Codes live
  * PAYOUT_OTP_TTL_MIN minutes (default 10, 2–30).
  */
-export const PAYOUT_OTP_TTL_MIN = Math.min(30, Math.max(2, Number(process.env.PAYOUT_OTP_TTL_MIN ?? 10) || 10));
+export { PAYOUT_OTP_TTL_MIN };
 const otpAction = (id: string) => `payout:${id}`;
 const otpHash = (recipient: string, id: string, code: string) => createHash('sha256').update(`${recipient}:${otpAction(id)}:${code}`).digest('hex');
 const OPEN = ['pending', 'disputed'];

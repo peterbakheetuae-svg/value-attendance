@@ -6,7 +6,8 @@ import { isUuid, num, obj, oneOf, str } from '../http/validate.ts';
 import { adminOfficerSql, audit, authenticate, can, type Actor } from '../auth/context.ts';
 import { holdersOf, notify } from './notify.ts';
 import { local } from '../lib/time.ts';
-import { canHrOperate, canOffice, parseReceipt, recordReceipt, type ReceiptInput } from './cash.ts';
+import { canHrOperate, canOffice } from './cash-access.ts';
+import { parseReceipt, recordReceipt, type ReceiptInput } from './cash.ts';
 import { leadForReservation } from './leads.ts';
 import { readFileBytes, storeFile, withFile } from '../lib/files.ts';
 

@@ -5,7 +5,7 @@ import { isUuid, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, can, has, type Actor } from '../auth/context.ts';
 import { local } from '../lib/time.ts';
 import { readFileBytes } from '../lib/files.ts';
-import { canHrOperate, canOffice } from './cash.ts';
+import { canHrOperate, canOffice } from './cash-access.ts';
 import { DEFAULTS } from '../lib/project-form-defaults.ts';
 import { FIELD_GROUPS, FIELDS, rawValues } from '../lib/project-form-fields.ts';
 import { cleanPage, cleanTemplateHtml, fieldsIn, PROJECT_CATALOG, resolveHtml } from '../lib/project-form-html.ts';

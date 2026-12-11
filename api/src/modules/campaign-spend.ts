@@ -3,7 +3,7 @@ import { one, type Q } from '../db.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.ts';
 import { date, isUuid, num, obj, str } from '../http/validate.ts';
 import { audit, authenticate, has, type Actor } from '../auth/context.ts';
-import { canHrOperate, canOffice } from './cash.ts';
+import { canHrOperate, canOffice } from './cash-access.ts';
 import { commissionOf, companyOtpInstalled, feeOf } from './company-payouts.ts';
 
 /**

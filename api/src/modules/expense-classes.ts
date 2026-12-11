@@ -3,7 +3,7 @@ import { one, type Q } from '../db.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.ts';
 import { isUuid, obj, str } from '../http/validate.ts';
 import { audit, authenticate, can, type Actor } from '../auth/context.ts';
-import { canHrView, canOffice, hrDesk } from './cash.ts';
+import { canHrView, canOffice, hrDesk } from './cash-access.ts';
 
 /**
  * Expense groups (level 1) and expense categories (level 2) — CLASSIFICATION METADATA ONLY (proposed migration 086).

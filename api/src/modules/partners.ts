@@ -13,7 +13,7 @@ import type { Req } from '../http/router.ts';
 import { duplicateWatchers, insertLead, phoneNorm, readLead, refuseExisting, stageShape, stagesOf } from './leads.ts';
 import { notify } from './notify.ts';
 import { deliverLead, type RouteMode } from './lead_routing.ts';
-import { canOffice } from './cash.ts';
+import { canOffice } from './cash-access.ts';
 import { readFileBytes, storeFile, withFile } from '../lib/files.ts';
 
 /**

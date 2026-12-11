@@ -6,9 +6,9 @@ import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors
 import { imageAttachment, isUuid, num, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, has, type Actor, can, notSettled } from '../auth/context.ts';
 import { notify } from './notify.ts';
+import { canHrOperate, canHrView, canOffice, hrDesk, hrOperators } from './cash-access.ts';
 import { signedReceipt, tellCompanyPaid } from './company-payouts.ts';
 import { checkClassification, classificationInstalled } from './expense-classes.ts';
-import { onBrokerageReceiptReversed } from './brokerage.ts';
 import { computePayrollMany, loadRules } from './payroll-calc.ts';
 import { fileSchemaInstalled, readFileBytes, storeAttachment, withFile } from '../lib/files.ts';
 
@@ -32,11 +32,8 @@ export const RECEIPT_KIND_AR: Record<string, string> = {
   commission: 'عمولة مستلمة', injection: 'ضخ من المالك / المدير العام',
 };
 
-export const canOffice = (a: Actor) => has(a, 'cash.office');
-export const canHrView = (a: Actor) => has(a, 'cash.hr_view') || has(a, 'cash.office');
-export const canHrOperate = (a: Actor) => has(a, 'cash.hr_operate');
-/** Recording money in / out of the HR cashbox (collections, expenses) is HR's desk only — never المدير / المالك. */
-export const hrDesk = (a: Actor) => canHrOperate(a) && !canOffice(a);
+// the cashbox permission checks live in cash-access.ts; re-exported for the modules that already read them from here
+export { canHrOperate, canHrView, canOffice, hrDesk, hrOperators };
 const canSee = (a: Actor, box: Box) => (box === 'office' ? canOffice(a) : canHrView(a));
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -483,13 +480,6 @@ async function cashOfficers(q: Q, exceptId?: string) {
   return r.rows.map((x) => x.id as string);
 }
 
-export async function hrOperators(q: Q, exceptId?: string) {
-  const r = await q.query(`
-    SELECT DISTINCT e.id FROM employees e JOIN role_permissions rp ON rp.role_key = COALESCE(e.position_key, e.role_key)
-     WHERE rp.perm_key = 'cash.hr_operate' AND e.status = 'active' AND ${notSettled('e')} AND e.role_key <> 'owner'
-       AND e.id <> COALESCE($1::uuid, '00000000-0000-0000-0000-000000000000')`, [exceptId ?? null]);
-  return r.rows.map((x) => x.id as string);
-}
 
 const fmt = (n: number) => `${r2(n)} جنيه`;
 
@@ -999,7 +989,8 @@ export const cashModule: Module = (r, { db, clock }) => {
       await q.query(`UPDATE cash_receipts SET status = 'reversed', reversed_by = $2, reversed_at = now(), reverse_reason = $3 WHERE id = $1`,
         [x.id, a.id, reason]);
       // a resale / rental commission (087): re-open the deal and cancel its entitlements — or refuse if a share was paid
-      if (x.brokerage_deal_id) await onBrokerageReceiptReversed(q, x, a);
+      // brokerage.ts records its receipts through this module, so it is loaded on demand here (no import cycle)
+      if (x.brokerage_deal_id) await (await import('./brokerage.ts')).onBrokerageReceiptReversed(q, x, a);
       await audit(q, a.id, 'cash.receipt.reverse', 'cash_receipt', x.id, { status: 'posted', amount: Number(x.amount_egp) }, { status: 'reversed', reason });
     });
     return ok({ ok: true });

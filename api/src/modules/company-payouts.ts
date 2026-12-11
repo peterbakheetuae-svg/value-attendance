@@ -7,8 +7,8 @@ import { storeAttachment, fileSchemaInstalled } from '../lib/files.ts';
 import { audit, authenticate, type Actor } from '../auth/context.ts';
 import { authenticatePartner, canFinance } from '../auth/partner.ts';
 import { local } from '../lib/time.ts';
-import { canOffice, hrDesk } from './cash.ts';
-import { PAYOUT_OTP_TTL_MIN } from './payouts.ts';
+import { canOffice, hrDesk } from './cash-access.ts';
+import { PAYOUT_OTP_TTL_MIN } from './payout-otp-ttl.ts';
 
 /**
  * The marketing companies' money with the same disbursement code as the employees' (db/proposed/084).

@@ -4,7 +4,7 @@ import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors
 import { local } from '../lib/time.ts';
 import { date, isUuid, num, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, has, type Actor, can } from '../auth/context.ts';
-import { canHrOperate, canOffice, hrDesk, hrOperators } from './cash.ts';
+import { canHrOperate, canOffice, hrDesk, hrOperators } from './cash-access.ts';
 import { applyProjectShares, legacyShares, readPartner, readShares, sharesOf, unitShares } from '../lib/commission-shares.ts';
 import { holdersOf, notify } from './notify.ts';
 import { leadForReservation, leadFromUnit } from './leads.ts';
