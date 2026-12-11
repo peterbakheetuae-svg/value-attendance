@@ -416,7 +416,7 @@ export const attendanceModule: Module = (r, { db, clock }) => {
     const row = await one(db, `SELECT * FROM attendance_selfies WHERE attendance_id = $1`, [req.params.id]);
     if (!row) throw notFound('No selfie (or it was deleted after the retention period)');
     if (row.employee_id !== a.id) await assertCanRead(db, a, row.employee_id, 'attendance');
-    return { binary: await readFileBytes(db, row.image, row.image_file_id), contentType: row.mime };
+    return { binary: await readFileBytes(db, row.image, row.image_file_id, 'attendance_selfie'), contentType: row.mime };
   });
 
   /** Day-by-day detail for a date range (original JPH daily report): times, GPS points, break, selfie flag. */

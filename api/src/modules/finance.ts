@@ -23,7 +23,7 @@ export const financeModule: Module = (r, { db }) => {
     const x = await one(db, `SELECT * FROM salary_adjustments WHERE id = $1`, [req.params.id]);
     if (!x || (!x.attachment && !x.attachment_file_id)) throw notFound();
     if (x.employee_id !== a.id && !a.perms.has('finance.read')) throw notFound();
-    return { binary: await readFileBytes(db, x.attachment, x.attachment_file_id), contentType: 'image/jpeg' };
+    return { binary: await readFileBytes(db, x.attachment, x.attachment_file_id, 'adjustment_attachment'), contentType: 'image/jpeg' };
   });
 
   r.get('/finance/adjustments', async (req) => {

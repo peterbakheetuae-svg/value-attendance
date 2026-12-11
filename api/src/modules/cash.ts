@@ -11,7 +11,7 @@ import { checkClassification, classificationInstalled } from './expense-classes.
 import { onBrokerageReceiptReversed } from './brokerage.ts';
 import { computePayrollMany, loadRules } from './payroll-calc.ts';
 import { fileSchemaInstalled, readFileBytes, storeAttachment, withFile } from '../lib/files.ts';
-import { pinTo, sideRead } from '../split/outbox.ts';
+import { pinTo } from '../split/outbox.ts';
 
 /**
  * Financial system, phase 1 — the office cashbox and the HR cashbox.
@@ -1037,9 +1037,9 @@ export const cashModule: Module = (r, { db, clock }) => {
     let mkId = typeof b.marketingCompanyId === 'string' && isUuid(b.marketingCompanyId) ? b.marketingCompanyId : null;
     const out = await db.tx(async (q) => {
       await pinTo(q, 'finance');
-      // 120: the campaign is a crm row — read there (split: outside this finance transaction; one database: inside it)
+      // 120: the campaign (crm) is read from finance's read-only copy (split/replicas.ts), inside this transaction
       if (campaignId) {
-        const cp = (await sideRead(q, `SELECT id, marketing_company_id FROM lead_campaigns WHERE id = $1`, [campaignId])).rows[0];
+        const cp = await one(q, `SELECT id, marketing_company_id FROM lead_campaigns WHERE id = $1`, [campaignId]);
         if (!cp) throw invalid('اختار الحملة', { field: 'campaignId' });
         if (campaignItem === 'ad_budget') {
           if (!cp.marketing_company_id) throw invalid('ميزانية الإعلانات بتتسلّم لشركة التسويق — حدّد شركة التسويق للحملة الأول', { field: 'campaignItem', reason: 'campaign_without_company' });
@@ -1252,7 +1252,7 @@ export const cashModule: Module = (r, { db, clock }) => {
     const x = await one(db, `SELECT * FROM cash_expenses WHERE id = $1`, [req.params.id]);
     if (!x || (!x.attachment && !x.attachment_file_id)) throw notFound();
     if (!canSee(a, x.cashbox) || !canAttachmentView(a)) throw forbidden();
-    return ok({ attachment: (await readFileBytes(db, x.attachment, x.attachment_file_id)).toString('base64') });
+    return ok({ attachment: (await readFileBytes(db, x.attachment, x.attachment_file_id, 'expense_attachment')).toString('base64') });
   });
 
   // ------------------------------------------------------------------ نقل من البنك إلى خزنة المكتب
@@ -1356,7 +1356,7 @@ export const cashModule: Module = (r, { db, clock }) => {
     if (!x || (!x.attachment && !x.attachment_file_id)) throw notFound();
     // the one who recorded it, or who sees that cashbox and its receipts' photos
     if (x.recorded_by !== a.id && !(canSee(a, x.cashbox) && canAttachmentView(a))) throw forbidden();
-    return ok({ attachment: (await readFileBytes(db, x.attachment, x.attachment_file_id)).toString('base64') });
+    return ok({ attachment: (await readFileBytes(db, x.attachment, x.attachment_file_id, req.params.kind === 'receipt' ? 'receipt_attachment' : 'expense_attachment')).toString('base64') });
   });
 
   // ------------------------------------------------------------------ صورة الإيصال الموقّع: transfers and payouts
@@ -1381,7 +1381,7 @@ export const cashModule: Module = (r, { db, clock }) => {
     await attachmentAccess(a, req.params.entity, req.params.id, false);
     const x = await one(db, `SELECT * FROM cash_attachments WHERE entity = $1 AND entity_id = $2`, [req.params.entity, req.params.id]);
     if (!x) throw notFound();
-    return ok({ attachment: (await readFileBytes(db, x.attachment, x.attachment_file_id)).toString('base64') });
+    return ok({ attachment: (await readFileBytes(db, x.attachment, x.attachment_file_id, 'cash_attachment')).toString('base64') });
   });
   r.post('/cash/attachments/:entity/:id', async (req) => {
     const a = await authenticate(db, req);

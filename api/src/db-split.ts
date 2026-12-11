@@ -54,6 +54,19 @@ export function resolveDomainUrls(env: Record<string, string | undefined>, enabl
   return { urls, ignored };
 }
 
+/**
+ * Connections per pool. One database: 10 (as before). The split: 5 per database by default — 4 pools × 5 = 20 per
+ * running instance, double today's 10, not quadruple. A transaction holds ONE connection (its database); a side read or
+ * the relay after the commit takes one from ANOTHER pool, never a second one of its own (test/split-guards.test.ts runs
+ * it with 1 connection per database). DB_POOL_MAX overrides (Neon: instances × 4 × this must stay under the pooler's
+ * limit for the compute size).
+ */
+export function poolMax(env: Record<string, string | undefined>, distinctDatabases: number): number {
+  const v = Number(env.DB_POOL_MAX);
+  if (Number.isInteger(v) && v > 0) return v;
+  return distinctDatabases > 1 ? 5 : 10;
+}
+
 /** one Db per distinct connection string; domains with the same string share it */
 export function createDbs(urls: Record<Domain, string>, make: (url: string) => Db): Dbs {
   const byUrl = new Map<string, Db>();

@@ -156,6 +156,7 @@ export const partnersModule: Module = (r, { db, clock }) => {
     const keys = Object.keys(set);
     if (!keys.length) throw invalid('مفيش تغيير');
     const row = await db.tx(async (q) => {
+      await pinTo(q, 'crm');   // lead_campaigns is copied to every database: the lock is the owner's row
       const before = await one(q, `SELECT id, name, marketing_company_id, meta_campaign_ids FROM lead_campaigns WHERE id = $1 FOR UPDATE`, [req.params.id]);
       if (!before || (a.partner && before.marketing_company_id !== a.partner)) throw notFound();
       // a campaign runs with ONE company: moving it from one company to another is refused — free it first (companyId: null)
@@ -334,7 +335,7 @@ function readCompanyFile(body: unknown, kind: string): { name: string; mime: str
     if (!isUuid(req.params.id) || !FILE_KINDS.includes(req.params.kind as any)) throw notFound();
     const f = await one(db, `SELECT * FROM marketing_company_files WHERE company_id = $1 AND kind = $2`, [req.params.id, req.params.kind]);
     if (!f) throw notFound('مفيش ملف');
-    return ok({ fileName: f.file_name, mime: f.mime, data: (await readFileBytes(db, f.data, f.data_file_id)).toString('base64') });
+    return ok({ fileName: f.file_name, mime: f.mime, data: (await readFileBytes(db, f.data, f.data_file_id, 'marketing_company_file')).toString('base64') });
   });
 
   r.delete('/marketing-companies/:id/files/:kind', async (req) => {
@@ -387,7 +388,7 @@ function readCompanyFile(body: unknown, kind: string): { name: string; mime: str
     if (req.params.kind !== 'logo' && !isCompanyLogin(p)) throw forbidden('ملفات التعاقد بتظهر على حساب الشركة نفسه بس');
     const f = await one(db, `SELECT * FROM marketing_company_files WHERE company_id = $1 AND kind = $2`, [p.companyId, req.params.kind]);
     if (!f) throw notFound('مفيش ملف');
-    return ok({ fileName: f.file_name, mime: f.mime, data: (await readFileBytes(db, f.data, f.data_file_id)).toString('base64') });
+    return ok({ fileName: f.file_name, mime: f.mime, data: (await readFileBytes(db, f.data, f.data_file_id, 'marketing_company_file')).toString('base64') });
   });
 
   /** «تعديل الحساب» → its photo: the company changes its own logo (the documents stay the office's to upload) */
@@ -699,6 +700,7 @@ function readCompanyFile(body: unknown, kind: string): { name: string; mime: str
     const p = await partner(req);
     if (!isUuid(req.params.id)) throw notFound();
     const x = await db.tx(async (q) => {
+      await pinTo(q, 'crm');
       const old = await one(q, `SELECT * FROM lead_campaigns WHERE id = $1 AND marketing_company_id = $2 FOR UPDATE`, [req.params.id, p.companyId]);
       if (!old) throw notFound();
       if (old.created_by_company_id !== p.companyId) throw forbidden('الحملة دي بتاعة الإدارة — تقدر تختار حملات Meta بتاعتها بس');

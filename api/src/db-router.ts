@@ -27,7 +27,28 @@ export class CrossDatabaseError extends Error {
   }
 }
 
-const REF = /\b(from|join|into|update|table|truncate)\s+(?:only\s+)?(?:public\.)?([a-z_][a-z0-9_]*)/gi;
+const REF = /\b(from|join|into|update|table|truncate|using)\s+(?:only\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/gi;
+/**
+ * The other tables of a FROM / USING list: `FROM a x, b y` names b too (REF sees only the first). Each later item is
+ * `, [ONLY] [public.]name [[AS] alias]`; a sub-select or a function after a comma is not a table.
+ */
+const LIST = /\b(?:from|using)\s+((?:(?:only\s+)?(?:"?public"?\.)?"?[a-z_][a-z0-9_]*"?(?:\s+(?:as\s+)?(?!where\b|join\b|left\b|right\b|inner\b|full\b|cross\b|on\b|order\b|group\b|limit\b|for\b|returning\b|set\b)[a-z_][a-z0-9_]*)?\s*,\s*)+(?:only\s+)?(?:"?public"?\.)?"?[a-z_][a-z0-9_]*"?)/gi;
+
+/** every table name a statement mentions, with the keyword that introduced it */
+export function tableRefs(sql: string): { kw: string; table: string }[] {
+  const out: { kw: string; table: string }[] = [];
+  const text = sql.replace(/--[^\n]*/g, ' ').replace(/'(?:[^']|'')*'/g, "''");   // comments and string literals name no table
+  let m: RegExpExecArray | null; REF.lastIndex = 0;
+  while ((m = REF.exec(text))) out.push({ kw: m[1].toLowerCase(), table: m[2].toLowerCase() });
+  LIST.lastIndex = 0;
+  while ((m = LIST.exec(text))) {
+    for (const item of m[1].split(',').slice(1)) {
+      const t = /^\s*(?:only\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/i.exec(item);
+      if (t) out.push({ kw: 'from', table: t[1].toLowerCase() });
+    }
+  }
+  return out;
+}
 const WRITE = /^\s*(?:with\b[\s\S]*?\)\s*)?(insert|update|delete|truncate|merge)\b/i;
 
 /** a statement that takes a lock held until the end of the transaction */
@@ -35,7 +56,7 @@ export const LOCKS = /\bfor\s+(update|share|no\s+key\s+update|key\s+share)\b|pg_
 
 /** a statement on a per-database table (action_otps, form_counters, archive …): its rows are those of the database the
  *  transaction is on — read or written before the transaction knows its database, they would be core's */
-export const PER_DB_REF = /\b(from|join|into|update)\s+(?:public\.)?(action_otps|form_counters|archived_rows|archive_restores|outbox|inbox_processed)\b/i;
+export const PER_DB_REF = /\b(from|join|into|update)\s+(?:public\.)?(action_otps|form_counters|archived_rows|archive_restores|outbox|inbox_processed|file_objects|file_purge_log|file_backfill)\b/i;
 
 export interface Routed { domains: Domain[]; floating: boolean; writesReplica: boolean }
 
@@ -43,14 +64,14 @@ export interface Routed { domains: Domain[]; floating: boolean; writesReplica: b
 export function route(sql: string): Routed {
   const own = new Set<Domain>(); let floating = true; let writesReplica = false;
   const writing = WRITE.test(sql);
-  let m: RegExpExecArray | null; REF.lastIndex = 0;
-  while ((m = REF.exec(sql))) {
-    const kw = m[1].toLowerCase(); const t = m[2].toLowerCase();
+  // the table a DELETE removes rows from (a FROM inside its sub-selects only reads)
+  const delTarget = /^\s*(?:with\b[\s\S]*?\)\s*)?delete\s+from\s+(?:only\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)/i.exec(sql)?.[1]?.toLowerCase();
+  for (const { kw, table: t } of tableRefs(sql)) {
     const d = TABLE_DOMAIN.get(t);
     if (!d && !PER_DATABASE.has(t)) continue;
     if (PER_DATABASE.has(t)) continue;
     if (REPLICATED.has(t)) {
-      if (writing && (kw === 'into' || kw === 'update' || kw === 'truncate' || (kw === 'from' && /^\s*delete/i.test(sql)))) {
+      if (writing && (kw === 'into' || kw === 'update' || kw === 'truncate' || (kw === 'from' && t === delTarget))) {
         writesReplica = true; own.add(REPLICA_OWNER.get(t)!); floating = false;
       }
       continue;
@@ -65,6 +86,8 @@ export interface RouterOptions {
   afterCommit?: (domain: Domain) => Promise<void>;
   /** checks once, before the first statement, that each connection string points at its own database (default: on) */
   checkIdentity?: boolean;
+  /** refuse to start when a connection's role can read a table its database does not hold (default: on) */
+  leastPrivilege?: boolean;
 }
 
 /** the default relay: delivers the events of `domain`; a failure never fails the request (the heartbeat retries) */
@@ -82,7 +105,7 @@ export function createRouterDb(dbs: Dbs, split: boolean, opts: RouterOptions = {
   if (!split) return dbs.core;
   const afterCommit = opts.afterCommit ?? relayAfterCommit(dbs);
   let identity: Promise<void> | null = opts.checkIdentity === false ? Promise.resolve() : null;
-  const ready = () => (identity ??= checkIdentity(dbs).catch((e) => { identity = null; throw e; }));
+  const ready = () => (identity ??= checkIdentity(dbs, { leastPrivilege: opts.leastPrivilege }).catch((e) => { identity = null; throw e; }));
   /** a statement that leaves an event in the outbox of its database: a replicated row written, or notify() */
   const emits = (t: string, r: Routed) => r.writesReplica || WRITES_OUTBOX.test(t);
   const pick = (sql: string, current?: Domain): Domain => {

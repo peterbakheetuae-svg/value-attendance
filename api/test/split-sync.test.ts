@@ -27,7 +27,7 @@ before(async () => {
   }
   const url = (d: Domain) => { const u = new URL(process.env.TEST_PG_URL ?? 'postgres://postgres:dev@127.0.0.1:5433/postgres'); u.pathname = '/' + hs[d].dbName; return u.toString(); };
   dbs = createDbs({ core: url('core'), crm: url('crm'), finance: url('finance'), realestate: url('realestate') }, (u) => createDb(u, 4));
-  db = createRouterDb(dbs, true);
+  db = createRouterDb(dbs, true, { leastPrivilege: false });   // the suite connects as the owner; split-guards.test.ts checks the runtime role
 });
 after(async () => { await dbs.end(); for (const d of DOMAINS) await hs[d].close(); });
 
@@ -159,7 +159,7 @@ test('a connection string pointing at another database stops the split before an
   const swapped = createDbs({ core: url2('core'), crm: url2('finance'), finance: url2('finance'), realestate: url2('realestate') }, (u) => createDb(u, 1));
   try {
     await assert.rejects(checkIdentity(swapped), /DATABASE_URL_CRM points at the finance database/);
-    const r = createRouterDb(swapped, true);
+    const r = createRouterDb(swapped, true, { leastPrivilege: false });
     await assert.rejects(r.query(`SELECT 1 FROM leads`), /DATABASE_URL_CRM/);
   } finally { await swapped.end(); }
   // installing a database as another domain is refused too

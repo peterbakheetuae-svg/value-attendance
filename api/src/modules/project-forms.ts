@@ -10,6 +10,7 @@ import { DEFAULTS } from '../lib/project-form-defaults.ts';
 import { FIELD_GROUPS, FIELDS, rawValues } from '../lib/project-form-fields.ts';
 import { cleanPage, cleanTemplateHtml, fieldsIn, PROJECT_CATALOG, resolveHtml } from '../lib/project-form-html.ts';
 import { buildPrintHtml } from '../lib/project-form-print.ts';
+import { pinTo, sideRead } from '../split/outbox.ts';
 
 /**
  * استمارات مشاريع — db/migrations/107_project_documents.sql.
@@ -160,10 +161,11 @@ async function loadUnitRow(q: Q, unitId: string) {
 
 async function developerLogo(q: Q, developerId: string | null): Promise<string | null> {
   if (!developerId) return null;
-  const x = await one(q, `SELECT * FROM developer_images WHERE developer_id = $1 AND kind = 'logo'`, [developerId]);
+  // a realestate row, read outside a finance transaction (4-database split; one database: in it, as before)
+  const x = (await sideRead(q, `SELECT * FROM developer_images WHERE developer_id = $1 AND kind = 'logo'`, [developerId])).rows[0];
   if (!x) return null;
   try {
-    const b64 = x.data_file_id ? (await readFileBytes(q, null, x.data_file_id)).toString('base64') : String(x.data);
+    const b64 = x.data_file_id ? (await readFileBytes(q, null, x.data_file_id, 'developer_image')).toString('base64') : String(x.data);
     return `data:${x.mime};base64,${b64}`;
   } catch {
     return null; // the logo's file cannot be read right now: no logo (never another company's)
@@ -175,7 +177,7 @@ async function officeLogo(q: Q): Promise<string | null> {
   try {
     const x = await one(q, `SELECT * FROM company_assets WHERE key = 'logo'`);
     if (!x) return null;
-    const b64 = x.data_file_id ? (await readFileBytes(q, null, x.data_file_id)).toString('base64') : String(x.data);
+    const b64 = x.data_file_id ? (await readFileBytes(q, null, x.data_file_id, 'company_logo')).toString('base64') : String(x.data);
     return `data:${x.mime};base64,${b64}`;
   } catch {
     return null;
@@ -578,6 +580,8 @@ export const projectFormsModule: Module = (r, { db, clock }) => {
     const regenerate = b.regenerate === true;
     const templateId = typeof b.templateId === 'string' && isUuid(b.templateId) ? b.templateId : null;
     const out = await db.tx(async (q) => {
+      // the form is generated for a SALE (finance) under its row lock: the transaction runs in finance (4-database split)
+      await pinTo(q, 'finance');
       const u = await loadUnitRow(q, req.params.id);
       if (!seesUnit(a, u)) throw notFound();
       if (u.status === 'cancelled' && kind !== 'cancellation') throw conflict('الوحدة دي حجزها اتلغى');

@@ -8,6 +8,8 @@ import { fileHealth } from '../lib/files.ts';
 import { hasBackupToken } from '../lib/backup-token.ts';
 import { scheduleFor } from './attendance.ts';
 import { SPLIT_ENABLED } from '../db-split.ts';
+import { DOMAINS } from '../db-domains.ts';
+import { atDomain, splitMark } from '../split/outbox.ts';
 
 /**
  * One-time start-over (the owner only): wipes the activity — attendance, requests, notifications, KPI results and
@@ -119,7 +121,11 @@ async function resetBlockers(q: Q): Promise<{ table: string; rows: number }[]> {
     if (n > 0) out.push({ table: t, rows: n });
   }
   if ((await one(q, `SELECT to_regclass('public.file_objects') IS NOT NULL AS ok`))?.ok) {
-    const n = Number((await one(q, `SELECT count(*)::int AS n FROM file_objects WHERE ref_count = 1 AND retention_class = 'protected'`)).n);
+    // split: file records live in the database of their category — the count is the sum over the four
+    let n = 0;
+    for (const d of splitMark(q) ? DOMAINS : [null]) {
+      n += Number((await one(d ? atDomain(q, d) : q, `SELECT count(*)::int AS n FROM file_objects WHERE ref_count = 1 AND retention_class = 'protected'`)).n);
+    }
     if (n > 0) out.push({ table: 'file_objects (protected files)', rows: n });
   }
   return out;

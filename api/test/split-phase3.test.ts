@@ -136,7 +136,7 @@ test('copy fills every database from the single one; verify finds them equal; a 
 
 test('split mode on the four: replicas follow, a soft reference across databases works, wrong-database writes refused', async () => {
   dbs = createDbs(Object.fromEntries(DOMAINS.map((d) => [d, urlOf(names[d])])) as Record<Domain, string>, (u) => createDb(u, 3));
-  router = createRouterDb(dbs, true);
+  router = createRouterDb(dbs, true, { leastPrivilege: false });   // the suite connects as the owner; split-guards.test.ts checks the runtime role
   // a lead (crm) and a sale record pointing at it (finance) — no foreign key between them any more
   const camp = (await targets.crm.query(`SELECT id FROM lead_campaigns LIMIT 1`)).rows[0].id;
   ref.lead2 = (await router.query(`INSERT INTO leads (full_name, phone, phone_norm, campaign_id) VALUES ('عميل ٢', '01022223333', '01022223333', $1) RETURNING id`, [camp])).rows[0].id;

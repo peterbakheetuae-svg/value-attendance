@@ -850,7 +850,7 @@ export const brokerageModule: Module = (r, { db, clock }) => {
     await needListings(db);
     const x = await one(db, `SELECT * FROM brokerage_listing_photos WHERE id = $1 AND listing_id = $2 AND NOT removed`, [req.params.photoId, req.params.id]);
     if (!x) throw notFound();
-    return ok({ image: `data:${x.mime};base64,${(x.data_file_id ? (await readFileBytes(db, null, x.data_file_id)).toString('base64') : x.data)}` });
+    return ok({ image: `data:${x.mime};base64,${(x.data_file_id ? (await readFileBytes(db, null, x.data_file_id, 'listing_photo')).toString('base64') : x.data)}` });
   });
 
   // anyone sells / rents a listing: the client, the final price and the commission he took — the administrative officer is told

@@ -50,7 +50,7 @@ export const companyModule: Module = (r, { db }) => {
   r.get('/company/logo', async (req) => {
     await authenticate(db, req);
     const x = await one(db, `SELECT * FROM company_assets WHERE key = 'logo'`);
-    return ok({ image: x ? `data:${x.mime};base64,${x.data_file_id ? (await readFileBytes(db, null, x.data_file_id)).toString('base64') : x.data}` : null, at: x?.updated_at ?? null });
+    return ok({ image: x ? `data:${x.mime};base64,${x.data_file_id ? (await readFileBytes(db, null, x.data_file_id, 'company_logo')).toString('base64') : x.data}` : null, at: x?.updated_at ?? null });
   });
 
   r.put('/company/logo', async (req) => {

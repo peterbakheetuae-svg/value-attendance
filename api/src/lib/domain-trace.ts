@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import type { Db, Q } from '../db.ts';
 import { TABLE_DOMAIN } from '../db-domains.ts';
-import { route, LOCKS, PER_DB_REF } from '../db-router.ts';
+import { route, tableRefs, LOCKS, PER_DB_REF } from '../db-router.ts';
 import { markSplit, drain, WRITES_OUTBOX, SPLIT_Q, type SplitMark } from '../split/outbox.ts';
 import { singleDbs } from '../db-split.ts';
 
@@ -10,11 +10,9 @@ import { singleDbs } from '../db-split.ts';
  * transaction and per transaction, with the domains of the tables it touched and the module that ran it. Finds the
  * work that crosses databases at run time — what a static scan of the SQL cannot see (helpers, audit, notifications).
  */
-const REF = /\b(?:from|join|into|update|table|truncate)\s+(?:only\s+)?(?:public\.)?([a-z_][a-z0-9_]*)/gi;
+/** the tables a statement names, read exactly as the router reads them (db-router.ts tableRefs) */
 export function tablesOf(sql: string): string[] {
-  const s = new Set<string>(); let m: RegExpExecArray | null; REF.lastIndex = 0;
-  while ((m = REF.exec(sql))) { const t = m[1].toLowerCase(); if (TABLE_DOMAIN.has(t)) s.add(t); }
-  return [...s];
+  return [...new Set(tableRefs(sql).map((r) => r.table).filter((t) => TABLE_DOMAIN.has(t)))];
 }
 function caller(): string {
   const st = (new Error().stack ?? '').split('\n').map((l) => l.trim());

@@ -32,6 +32,17 @@ COMMENT ON TABLE split_soft_refs IS
   'Foreign keys of the single database that point into another of the 4 databases (or out of a read-only copy). '
   'Kept as data: the API checks the row before writing, the daily orphan check (tools/split verify) finds any left.';
 
+-- the DATABASE OWNERSHIP REGISTRY of this database (written by split_apply_layout, every time it runs): where each
+-- table lives here. The API checks it at start-up (split/outbox.ts checkIdentity): the runtime role may not read a table
+-- this database does not hold — a statement sent to the wrong database fails loudly instead of reading an empty table.
+CREATE TABLE IF NOT EXISTS split_placements (
+  table_name    text PRIMARY KEY,
+  placement     text NOT NULL CHECK (placement IN ('own', 'replica', 'per-db', 'absent')),
+  owner_domain  text,                                  -- the database that writes it (NULL for per-db)
+  placed_at     timestamptz NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE split_placements IS 'Database ownership registry of the 4-database split: own / replica / per-db / absent for every table.';
+
 -- one row per table the copy tool (tools/split) filled in this database: aggregate figures only, never row data
 CREATE TABLE IF NOT EXISTS split_copy_log (
   table_name  text        NOT NULL,
@@ -66,6 +77,59 @@ BEGIN
     USING ERRCODE = 'P0001';
 END $fn$;
 
+-- R2 file registry (091) in the split: a file record lives only in the database of its category (api/src/split/
+-- file-domains.ts). TG_ARGV = the categories of this database; any other category is refused, so a file can never be
+-- recorded (and later linked or purged) in a database whose tables cannot reference it.
+CREATE OR REPLACE FUNCTION split_file_category_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF NOT (NEW.category = ANY (TG_ARGV)) THEN
+    RAISE EXCEPTION 'file_not_in_this_database: % files live in another database, not here', NEW.category USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $fn$;
+
+-- 116 (Value Aqar both ways) in the split. 116's va_deal_changed runs on ex_units (finance) and reads ex_inventory /
+-- writes partner_changes + ex_inventory (realestate): in finance those tables are absent. split_apply_layout replaces
+-- that trigger IN FINANCE ONLY by split_va_deal_forward, which puts the unit's row in the outbox (same transaction) as
+-- the command valueaqar.unit_deal (api/src/split/db-commands.ts); realestate applies it with split_va_deal_apply —
+-- 116's logic, line for line, on the forwarded row. The test split-guards.test.ts runs the same reservations in one
+-- database and in the split and compares the Value Aqar feed.
+CREATE OR REPLACE FUNCTION split_va_deal_forward() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF va_remote() THEN RETURN NULL; END IF;
+  IF TG_OP = 'UPDATE' AND NEW.status IS NOT DISTINCT FROM OLD.status AND NEW.inventory_id IS NOT DISTINCT FROM OLD.inventory_id THEN RETURN NULL; END IF;
+  INSERT INTO outbox (kind, payload, pending) VALUES ('command',
+    jsonb_build_object('name', 'valueaqar.unit_deal', 'args', jsonb_build_object('unit', to_jsonb(NEW),
+      'old', CASE WHEN TG_OP = 'UPDATE' THEN to_jsonb(OLD) END)), '{realestate}');
+  RETURN NULL;
+END $fn$;
+
+CREATE OR REPLACE FUNCTION split_va_deal_apply(u jsonb, o jsonb) RETURNS void LANGUAGE plpgsql AS $fn$
+DECLARE inv record; st text;
+  u_id uuid := (u ->> 'id')::uuid; u_project uuid := (u ->> 'project_id')::uuid; u_inv uuid := (u ->> 'inventory_id')::uuid;
+  u_no text := u ->> 'unit_no'; u_status text := u ->> 'status';
+BEGIN
+  IF to_regclass('public.partner_changes') IS NULL THEN RETURN; END IF;
+  SELECT i.id, i.unit_no, i.external_ref INTO inv FROM ex_inventory i
+   WHERE i.project_id = u_project AND i.external_ref LIKE 'valueaqar:%'
+     AND (i.id = u_inv OR (u_inv IS NULL AND lower(trim(i.unit_no)) = lower(trim(u_no))))
+   LIMIT 1;
+  IF inv.id IS NULL THEN RETURN; END IF;
+  IF u_status = 'cancelled' THEN
+    -- another live reservation on the same unit keeps it taken (the other units: realestate's read-only copy of ex_units,
+    -- brought up to date by the relay before this command in the same batch)
+    IF EXISTS (SELECT 1 FROM ex_units x WHERE x.project_id = u_project AND x.id <> u_id AND x.status <> 'cancelled'
+                 AND (x.inventory_id = inv.id OR (x.inventory_id IS NULL AND lower(trim(x.unit_no)) = lower(trim(inv.unit_no))))) THEN
+      RETURN;
+    END IF;
+    st := 'available';
+  ELSIF u_status = 'contracted' THEN st := 'sold';
+  ELSE st := 'reserved';
+  END IF;
+  PERFORM va_change(inv.external_ref, 'unit', st, '{}'::jsonb);
+  UPDATE ex_inventory SET external_state = NULL WHERE id = inv.id AND external_state IS NOT NULL;
+END $fn$;
+
 -- a per-database sequence never goes back and starts at least at `floor` (each database numbers its own rows from a
 -- separate range: ids of the 4 databases never collide)
 CREATE OR REPLACE FUNCTION split_sequence_floor(seq text, floor bigint) RETURNS void LANGUAGE plpgsql AS $fn$
@@ -93,7 +157,8 @@ $$;
 -- applies the layout to THIS database. Returns what it did: {"softened": n, "guarded": n, "unguarded": n}.
 CREATE OR REPLACE FUNCTION split_apply_layout(this_domain text, layout jsonb) RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE
-  r record; c record; n_soft int := 0; n_guard int := 0; n_unguard int := 0; place text; unknown text;
+  r record; c record; n_soft int := 0; n_guard int := 0; n_unguard int := 0; n_revoked int := 0; place text; unknown text;
+  cats text[]; who text;
 BEGIN
   IF this_domain NOT IN ('core', 'crm', 'finance', 'realestate') THEN RAISE EXCEPTION 'unknown domain %', this_domain; END IF;
   -- which database this is: recorded once, a different answer refused (123 split_install_triggers checks it again)
@@ -148,7 +213,52 @@ BEGIN
   -- 3. replica copies (read-only guard) and the capture of the tables this database owns (123)
   PERFORM split_install_triggers(this_domain, layout -> 'replicas');
 
-  RETURN jsonb_build_object('softened', n_soft, 'guarded', n_guard, 'unguarded', n_unguard);
+  -- 4. the ownership registry: one row per table, rewritten every time (a table placed differently is updated)
+  INSERT INTO split_placements (table_name, placement, owner_domain)
+  SELECT t.relname, split_placement(layout, this_domain, t.relname),
+         CASE WHEN split_placement(layout, this_domain, t.relname) = 'per-db' THEN NULL ELSE split_table_domain(layout, t.relname) END
+    FROM pg_class t WHERE t.relnamespace = 'public'::regnamespace AND t.relkind IN ('r', 'p')
+  ON CONFLICT (table_name) DO UPDATE SET placement = EXCLUDED.placement, owner_domain = EXCLUDED.owner_domain, placed_at = now()
+    WHERE (split_placements.placement, split_placements.owner_domain) IS DISTINCT FROM (EXCLUDED.placement, EXCLUDED.owner_domain);
+  -- (no row is ever removed: this file deletes nothing, and tables are archived, never dropped — see 122)
+
+  -- 5. the R2 file registry holds only this database's categories (091 installed: file_objects exists)
+  IF to_regclass('public.file_objects') IS NOT NULL THEN
+    SELECT coalesce(array_agg(key ORDER BY key), '{}') INTO cats FROM jsonb_each_text(coalesce(layout -> 'fileCategories', '{}')) WHERE value = this_domain;
+    EXECUTE 'DROP TRIGGER IF EXISTS aa_split_file_category ON public.file_objects';
+    EXECUTE format('CREATE TRIGGER aa_split_file_category BEFORE INSERT OR UPDATE OF category ON public.file_objects FOR EACH ROW EXECUTE FUNCTION split_file_category_guard(%s)',
+                   coalesce((SELECT string_agg(quote_literal(k.cat), ', ') FROM unnest(cats) AS k(cat)), ''));
+    SELECT string_agg(DISTINCT f.category, ', ') INTO unknown FROM file_objects f WHERE NOT (f.category = ANY (cats));
+    IF unknown IS NOT NULL THEN RAISE EXCEPTION 'split layout: file records of other databases here (%)', unknown; END IF;
+  END IF;
+
+  -- 6. database triggers that would cross two databases, rerouted through the outbox (findings of src/split/db-audit.ts)
+  IF this_domain = 'finance' AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'va_deal_changed' AND tgrelid = 'public.ex_units'::regclass) THEN
+    EXECUTE 'DROP TRIGGER va_deal_changed ON public.ex_units';
+  END IF;
+  IF this_domain = 'finance' AND to_regclass('public.partner_changes') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'aa_split_va_deal_forward' AND tgrelid = 'public.ex_units'::regclass) THEN
+    EXECUTE 'CREATE TRIGGER aa_split_va_deal_forward AFTER INSERT OR UPDATE ON public.ex_units FOR EACH ROW EXECUTE FUNCTION split_va_deal_forward()';
+  END IF;
+
+  -- 7. the runtime role(s) may not touch a table this database does not hold: reading one fails ("permission denied")
+  --    instead of returning nothing. (A table placed here again later needs its GRANT back by hand: nothing here grants.)
+  FOR who IN SELECT jsonb_array_elements_text(coalesce(layout -> 'runtimeRoles', '[]')) LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = who);
+    FOR r IN SELECT p.table_name, p.placement FROM split_placements p ORDER BY 1 LOOP
+      IF r.placement = 'absent' AND to_regclass(format('public.%I', r.table_name)) IS NOT NULL THEN
+        EXECUTE format('REVOKE ALL ON public.%I FROM %I', r.table_name, who);
+        n_revoked := n_revoked + 1;
+      END IF;
+    END LOOP;
+  END LOOP;
+  EXECUTE 'REVOKE ALL ON split_placements FROM PUBLIC';
+  FOR who IN SELECT jsonb_array_elements_text(coalesce(layout -> 'runtimeRoles', '[]')) LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = who);
+    EXECUTE format('GRANT SELECT ON split_placements, split_identity TO %I', who);
+  END LOOP;
+
+  RETURN jsonb_build_object('softened', n_soft, 'guarded', n_guard, 'unguarded', n_unguard, 'revoked', n_revoked);
 END $fn$;
 
 -- only the migration owner may run it

@@ -16,6 +16,15 @@ import { one } from '../db.ts';
 import { AppError } from '../http/errors.ts';
 import { R2Client, R2Error, r2ConfigFromEnv, sha256Hex } from './r2.ts';
 import { withFile as pureWithFile } from './files-sql.ts';
+import { atDomain, splitMark } from '../split/outbox.ts';
+import { fileDomain } from '../split/file-domains.ts';
+import { DOMAINS } from '../db-domains.ts';
+
+/**
+ * The 4-database split: a file record lives in the database of its category (split/file-domains.ts). Every statement on
+ * file_objects goes there (one database: q itself, unchanged).
+ */
+const fileDb = (q: Q, category: string): Q => atDomain(q, fileDomain(category));
 
 export type FileCategory =
   | 'employee_photo' | 'employee_document' | 'attendance_selfie' | 'advance_attachment' | 'receipt_attachment'
@@ -73,6 +82,7 @@ export async function storeFile(db: Q, f: {
 }): Promise<string | null> {
   if (!(await r2Enabled(db))) return null;
   const c = r2()!;
+  db = fileDb(db, f.category);
   if (!ALLOWED_MIME.has(f.mime)) throw new AppError('validation_failed', 'نوع الملف مش مسموح', { field: 'data' });
   if (f.bytes.length < 1 || f.bytes.length > MAX_BYTES) throw new AppError('validation_failed', 'حجم الملف مش مسموح', { field: 'data' });
   if (!contentMatches(f.bytes, f.mime)) throw new AppError('validation_failed', 'محتوى الملف مش مطابق لنوعه', { field: 'data' });
@@ -104,12 +114,14 @@ export async function storeFile(db: Q, f: {
 }
 
 /** Bytes of a row's file: from R2 when the row has a file id, otherwise its bytea column (legacy / Postgres storage). */
-export async function readFileBytes(db: Q, inline: Buffer | Uint8Array | null | undefined, fileId: string | null | undefined): Promise<Buffer> {
+export async function readFileBytes(db: Q, inline: Buffer | Uint8Array | null | undefined, fileId: string | null | undefined,
+  category: FileCategory): Promise<Buffer> {
   if (!fileId) {
     if (inline == null) throw new AppError('not_found', 'Not found');
     return Buffer.from(inline);
   }
-  const f = await one(db, `SELECT object_key, sha256, status FROM file_objects WHERE id = $1`, [fileId]);
+  // the category is the one of the row the caller read: a record of another category is not this row's file
+  const f = await one(fileDb(db, category), `SELECT object_key, sha256, status FROM file_objects WHERE id = $1 AND category = $2`, [fileId, category]);
   if (!f || !['verified', 'detached'].includes(f.status)) throw new AppError('not_found', 'Not found');
   const c = r2();
   if (!c) throw new AppError('service_unavailable', 'تخزين الملفات مش متاح دلوقتي — جرّب بعد شوية', { reason: 'storage_not_configured' });
@@ -159,11 +171,36 @@ async function storageProbe(): Promise<string | null> {
 export async function fileHealth(q: Q): Promise<Record<string, unknown>> {
   const storage = await storageProbe();
   if (!(await schemaReady(q))) return { installed: false, r2: !!r2(), storage, alert: storage !== null && storage !== 'ok' };
+  // split: each database holds the records of its own categories — the health is the sum of the four
+  const parts = splitMark(q) ? DOMAINS.map((d) => atDomain(q, d)) : [q];
+  const xs = await Promise.all(parts.map((p) => healthPart(p)));
+  const sum = (k: string) => xs.reduce((n, x) => n + Number(x.x[k] ?? 0), 0);
+  const x: Record<string, any> = Object.fromEntries(['orphan', 'stuck_upload', 'never_linked', 'linked', 'released', 'detached', 'purge'].map((k) => [k, sum(k)]));
+  const oldest = xs.map((p) => p.x.oldest_problem).filter(Boolean).map((t) => new Date(t).getTime());
+  x.oldest_problem = oldest.length ? new Date(Math.min(...oldest)) : null;
+  const byCategory: { category: string; n: number }[] = [];
+  for (const p of xs) for (const r of p.byCategory) {
+    const have = byCategory.find((b) => b.category === r.category);
+    if (have) have.n += r.n; else byCategory.push({ ...r });
+  }
+  byCategory.sort((a, b) => a.category.localeCompare(b.category));
+  const problems = x.orphan + x.stuck_upload + x.never_linked;
+  return { installed: true, r2: !!r2(), storage, alert: problems > 0 || (storage !== null && storage !== 'ok'), problems,
+    counts: { orphan: x.orphan, stuckUpload: x.stuck_upload, neverLinked: x.never_linked, linked: x.linked,
+      released: x.released, detached: x.detached, purge: x.purge },
+    oldestProblemAt: x.oldest_problem ? new Date(x.oldest_problem).toISOString() : null,
+    problemsByCategory: Object.fromEntries(byCategory.map((r) => [r.category, r.n])) };
+}
+
+async function healthPart(q: Q): Promise<{ x: Record<string, any>; byCategory: { category: string; n: number }[] }> {
+  // 124 (proposed): a backfill copy is verified and unlinked ON PURPOSE until the approved switch — not a problem
+  const staged = (await one(q, `SELECT to_regclass('public.file_backfill') IS NOT NULL AS ok`))?.ok
+    ? `AND NOT EXISTS (SELECT 1 FROM file_backfill b WHERE b.file_id = file_objects.id)` : '';
   const x = await one(q, `
     SELECT count(*) FILTER (WHERE status = 'orphan')::int AS orphan,
            count(*) FILTER (WHERE status IN ('pending', 'stored') AND upload_expires_at < now())::int AS stuck_upload,
            count(*) FILTER (WHERE status = 'verified' AND ref_count = 0 AND released_at IS NULL
-                              AND verified_at < now() - interval '1 hour')::int AS never_linked,
+                              AND verified_at < now() - interval '1 hour' ${staged})::int AS never_linked,
            count(*) FILTER (WHERE status = 'verified' AND ref_count = 1)::int AS linked,
            count(*) FILTER (WHERE status = 'verified' AND ref_count = 0 AND released_at IS NOT NULL)::int AS released,
            count(*) FILTER (WHERE status = 'detached')::int AS detached,
@@ -171,19 +208,14 @@ export async function fileHealth(q: Q): Promise<Record<string, unknown>> {
            min(created_at) FILTER (WHERE status = 'orphan'
                                      OR (status IN ('pending', 'stored') AND upload_expires_at < now())
                                      OR (status = 'verified' AND ref_count = 0 AND released_at IS NULL
-                                         AND verified_at < now() - interval '1 hour')) AS oldest_problem
+                                         AND verified_at < now() - interval '1 hour' ${staged})) AS oldest_problem
       FROM file_objects`);
   const byCategory = (await q.query(`
     SELECT category, count(*)::int AS n FROM file_objects
      WHERE status = 'orphan' OR (status IN ('pending', 'stored') AND upload_expires_at < now())
-        OR (status = 'verified' AND ref_count = 0 AND released_at IS NULL AND verified_at < now() - interval '1 hour')
+        OR (status = 'verified' AND ref_count = 0 AND released_at IS NULL AND verified_at < now() - interval '1 hour' ${staged})
      GROUP BY category ORDER BY category`)).rows;
-  const problems = x.orphan + x.stuck_upload + x.never_linked;
-  return { installed: true, r2: !!r2(), storage, alert: problems > 0 || (storage !== null && storage !== 'ok'), problems,
-    counts: { orphan: x.orphan, stuckUpload: x.stuck_upload, neverLinked: x.never_linked, linked: x.linked,
-      released: x.released, detached: x.detached, purge: x.purge },
-    oldestProblemAt: x.oldest_problem ? new Date(x.oldest_problem).toISOString() : null,
-    problemsByCategory: Object.fromEntries(byCategory.map((r: any) => [r.category, r.n])) };
+  return { x, byCategory };
 }
 
 /** the file's first bytes must be what its MIME type says (never trust a declared type alone) */

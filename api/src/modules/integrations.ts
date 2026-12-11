@@ -16,7 +16,7 @@ import { deletionStatusPage, processDeletionRequest, processPendingDeletions, re
 import { LEAD_FIELDS, SYNC_OUTCOME, graph, pageToken, runScheduledMetaSync, syncMeta, takeMetaLead } from './meta_sync.ts';
 import { hasBackupToken } from '../lib/backup-token.ts';
 import { metaAppSecrets, metaSignatureOk } from '../lib/meta-signature.ts';
-import { atDomain } from '../split/outbox.ts';
+import { atDomain, pinTo } from '../split/outbox.ts';
 import {
   META_SCOPES, META_SCOPES_INSIGHTS, META_SCOPES_REQUIRED, STATE_ACTION, grantedScopes, insightsGranted, callbackPage, codeExchangeUrl, dialogUrl, graphBase, longLivedUrl, metaFetch, missingScopes,
   metaConnectionState, metaUserHash, newState, nonceHash, oauthConfig, parseSignedRequest, safeMetaError, tokenFrom, tokenIsOurs, verifyState,
@@ -338,6 +338,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     const ref = `valueaqar:${ext}`;
     const now = clock();
     const out = await db.tx(async (q) => {
+      await pinTo(q, 'realestate');   // the listing's database: the advisory lock is taken there
       await q.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`listing:${ref}`]);
       const old = await one(q, `SELECT id, status FROM brokerage_listings WHERE external_ref = $1 FOR UPDATE`, [ref]);
       if (old) {
@@ -942,7 +943,8 @@ export const integrationsModule: Module = (r, { db, clock }) => {
 
   // ------------------------------------------------------------------ Value Aqar's webhooks (Supabase «Database Webhooks»)
   /** one number at a time (a new lead and its first WhatsApp message may arrive together): no two leads for one client */
-  const lockPhone = (q: Q, phone: string) => q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`valueaqar:${phoneNorm(phone)}`]);
+  // split: the lead's database (an advisory lock names no table — without the pin it would be core's)
+  const lockPhone = async (q: Q, phone: string) => { await pinTo(q, 'crm'); return q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`valueaqar:${phoneNorm(phone)}`]); };
 
   /**
    * Every lead of Value Aqar (new or repeated) is told to the managers (owner / general manager / sales manager /

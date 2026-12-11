@@ -281,7 +281,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     // who downloaded a client's document (never its content)
     await audit(db, a.partner ? null : a.id, 'lead.attachment_download', 'lead', f.lead_id, undefined,
       { attachment: f.id, ...(a.partner ? { company: a.partner } : {}) });
-    return ok({ fileName: f.file_name, mime: f.mime, data: (await readFileBytes(db, f.data, f.data_file_id)).toString('base64') });
+    return ok({ fileName: f.file_name, mime: f.mime, data: (await readFileBytes(db, f.data, f.data_file_id, 'lead_attachment')).toString('base64') });
   });
 
   r.post('/leads/attachments/:aid/delete', async (req) => {

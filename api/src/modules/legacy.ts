@@ -178,7 +178,7 @@ export const legacyModule: Module = (r, { db, clock }) => {
     const x = await one(db, `SELECT * FROM advance_requests WHERE id = $1`, [req.params.id]);
     if (!x || (!x.attachment && !x.attachment_file_id)) throw notFound();
     if (x.employee_id !== a.id && !has(a, 'finance.read') && !has(a, 'request.approve_hr')) throw notFound();
-    return { binary: await readFileBytes(db, x.attachment, x.attachment_file_id), contentType: 'image/jpeg' };
+    return { binary: await readFileBytes(db, x.attachment, x.attachment_file_id, 'advance_attachment'), contentType: 'image/jpeg' };
   });
 
   // ------------------------------------------------------------------ holiday periods
@@ -325,13 +325,13 @@ export const legacyModule: Module = (r, { db, clock }) => {
       if (scope && !scope.has(id)) throw notFound();
       const row = await one(db, `SELECT * FROM employees WHERE id = $1`, [id]);
       if (!row?.photo && !row?.photo_file_id) throw notFound();
-      return { binary: await readFileBytes(db, row.photo, row.photo_file_id), contentType: row.photo_mime ?? 'image/jpeg' };
+      return { binary: await readFileBytes(db, row.photo, row.photo_file_id, 'employee_photo'), contentType: row.photo_mime ?? 'image/jpeg' };
     }
     const row = await one(db, `SELECT * FROM attendance_selfies WHERE attendance_id = $1`, [id]);
     if (!row?.image && !row?.image_file_id) throw notFound();
     const scope = await selfieScope(db, a);
     if (scope && !scope.has(row.employee_id)) throw notFound();
-    return { binary: await readFileBytes(db, row.image, row.image_file_id), contentType: row.mime ?? 'image/jpeg' };
+    return { binary: await readFileBytes(db, row.image, row.image_file_id, 'attendance_selfie'), contentType: row.mime ?? 'image/jpeg' };
   });
 
   /** Signed links for photos of employees the caller may see (and selfies of attendance days they may read). */

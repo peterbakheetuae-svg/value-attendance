@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Db, Q } from '../db.ts';
 import { DOMAINS, TABLE_DOMAIN, type Domain } from '../db-domains.ts';
 import { migrate, MIGRATIONS_DIR } from '../migrate-core.ts';
+import { categoriesOf } from './file-domains.ts';
 import { layoutJson, placement, perDbTarget, PER_DB_COPY, PER_DB_SEQUENCES, SEQUENCE_OFFSET } from './layout.ts';
 
 /**
@@ -152,11 +153,16 @@ export function share(table: string, d: Domain): 'all' | string | null {
       ? cond.replaceAll('%T', 'x.table_name')
       : cond.replaceAll('%T', '(SELECT ar.table_name FROM archived_rows ar WHERE ar.id = x.archive_id)');
   }
+  if (how === 'by-file-category') {
+    const lit = `ARRAY[${categoriesOf(d).map((c) => `'${c}'`).join(',')}]::text[]`;
+    return table === 'file_objects' || table === 'file_backfill' ? `x.category = ANY(${lit})`
+      : `(SELECT fo.category FROM file_objects fo WHERE fo.id = x.file_id) = ANY(${lit})`;
+  }
   return null;
 }
 
 /** tables a database writes itself during setup (never compared with the source, never refused as "not empty") */
-const SETUP_TABLES = new Set(['schema_migrations', 'split_identity', 'split_soft_refs', 'split_copy_log', 'outbox', 'inbox_processed']);
+const SETUP_TABLES = new Set(['schema_migrations', 'split_identity', 'split_soft_refs', 'split_copy_log', 'split_placements', 'outbox', 'inbox_processed']);
 
 // ---------------------------------------------------------------- digests
 
@@ -550,6 +556,8 @@ function reverseTables(d: Domain, names: string[]): { table: string; appendOnly:
     else if (p === 'per-db' && (t === 'audit_log' || PER_DB_COPY[t] === 'by-archived-table')) out.push({ table: t, appendOnly: true });
     // the form counters (core): the higher number wins
     else if (p === 'per-db' && t === 'form_counters' && d === 'core') out.push({ table: t, appendOnly: false });
+    // the R2 file registry: each database's records of its own categories (status / link changes go back too)
+    else if (p === 'per-db' && PER_DB_COPY[t] === 'by-file-category') out.push({ table: t, appendOnly: false });
   }
   return out;
 }
@@ -577,7 +585,8 @@ export async function reverse(old: Db, targets: Targets, opts: { dryRun?: boolea
     const info = await tableInfo(old, w.table, fp.late.get(w.table));
     const mine = await rowHashes(targets[w.d], await tableInfo(targets[w.d], w.table));
     const theirs = await rowHashes(old, info, w.table === 'audit_log' || w.table === 'archived_rows'
-      ? `x.id >= ${SEQUENCE_OFFSET[w.d]} AND x.id < ${SEQUENCE_OFFSET[w.d] + 1_000_000_000_000_000n}` : undefined);
+      ? `x.id >= ${SEQUENCE_OFFSET[w.d]} AND x.id < ${SEQUENCE_OFFSET[w.d] + 1_000_000_000_000_000n}`
+      : PER_DB_COPY[w.table] === 'by-file-category' ? share(w.table, w.d) as string : undefined);
     const ins: string[] = [], upd: string[] = [], del: string[] = [];
     for (const [k, h] of mine) { const o = theirs.get(k); if (o === undefined) ins.push(k); else if (o !== h && !w.appendOnly) upd.push(k); }
     if (!w.appendOnly) for (const k of theirs.keys()) if (!mine.has(k)) del.push(k);

@@ -554,7 +554,7 @@ export const employeesModule: Module = (r, { db, clock }) => {
     await assertCanRead(db, a, req.params.id, 'employee');
     const p = await one(db, `SELECT * FROM employees WHERE id = $1`, [req.params.id]);
     if (!p?.photo && !p?.photo_file_id) throw notFound('No photo');
-    return { binary: await readFileBytes(db, p.photo, p.photo_file_id), contentType: p.photo_mime };
+    return { binary: await readFileBytes(db, p.photo, p.photo_file_id, 'employee_photo'), contentType: p.photo_mime };
   });
 
   // ---------------------------------------------------------------- documents
@@ -626,7 +626,7 @@ export const employeesModule: Module = (r, { db, clock }) => {
       await assertCanRead(db, a, viaReq.employee_id, 'request');
     }
     if (d.employee_id && d.employee_id !== a.id) await audit(db, a.id, 'employee.document_view', 'employee', d.employee_id, undefined, { documentId: req.params.id });
-    return { binary: await readFileBytes(db, d.content, d.content_file_id), contentType: d.mime, fileName: d.file_name };
+    return { binary: await readFileBytes(db, d.content, d.content_file_id, 'employee_document'), contentType: d.mime, fileName: d.file_name };
   });
 };
 

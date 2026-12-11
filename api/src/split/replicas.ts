@@ -15,8 +15,10 @@ export const REPLICA_OWNER: ReadonlyMap<string, Domain> = new Map<string, Domain
   ...['ex_units', 'brokerage_deals'].map((t) => [t, 'finance'] as [string, Domain]),
   // the marketing companies (crm): who is paid / credited on the finance screens and the unit sales
   ['marketing_companies', 'crm'],
+  // 120: the campaigns (crm) — their spend is paid and reported in finance (cash_expenses.campaign_id, campaign_spend_reports)
+  ['lead_campaigns', 'crm'],
 ]);
 export const REPLICATED = new Set(REPLICA_OWNER.keys());
 export const PER_DATABASE = new Set(['audit_log', 'schema_migrations', 'archived_rows', 'archive_restores', 'outbox',
-  'inbox_processed', 'split_identity', 'action_otps', 'form_counters']);
+  'inbox_processed', 'split_identity', 'action_otps', 'form_counters', 'file_objects', 'file_purge_log']);
 

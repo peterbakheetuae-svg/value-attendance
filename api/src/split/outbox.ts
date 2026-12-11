@@ -84,7 +84,7 @@ export async function enqueueNotify(q: Q, n: NotifyEvent): Promise<void> {
 
 /** upserts parent tables first, deletes children first (the copies reference each other) */
 export const REPLICA_ORDER = ['departments', 'roles', 'permissions', 'work_schedules', 'teams', 'employees', 'role_permissions', 'employee_permissions',
-  'company_settings', 'developers', 'commission_projects', 'marketing_companies', 'ex_units', 'brokerage_deals'];
+  'company_settings', 'developers', 'commission_projects', 'marketing_companies', 'lead_campaigns', 'ex_units', 'brokerage_deals'];
 for (const t of REPLICA_OWNER.keys()) if (!REPLICA_ORDER.includes(t)) throw new Error(`outbox: replica ${t} has no apply order`);
 
 interface Event { id: number; kind: 'replica' | 'notify' | 'command'; payload: any; pending: Domain[] }
@@ -179,6 +179,7 @@ async function applyBatch(dbs: Dbs, source: Domain, target: Domain, events: Even
     const fresh2 = fresh.filter((x) => x.kind === 'command');
     if (fresh2.length) {
       const { runCommand } = await import('./commands.ts');
+      await import('./db-commands.ts');   // the commands that database triggers write (split layout)
       for (const e of fresh2) await runCommand(t, target, e.payload);
     }
     for (const e of fresh.filter((x) => x.kind === 'notify')) {
@@ -197,6 +198,9 @@ export interface DrainResult { delivered: number; failed: number; errors: string
 export async function drain(dbs: Dbs, source: Domain, deliverNotify: (q: Q, n: NotifyEvent) => Promise<unknown>, limit = 200): Promise<DrainResult> {
   const out: DrainResult = { delivered: 0, failed: 0, errors: [] };
   await dbs.of(source).tx(async (q) => {
+    // one relay per source database at a time: a second one waits, so the follow-up commands of this database are
+    // applied in the order they were made (SKIP LOCKED alone would let two relays apply later events first)
+    await q.query(`SELECT pg_advisory_xact_lock(hashtextextended('valunivo.outbox.drain', 0))`);
     const events = (await q.query<Event>(`SELECT id, kind, payload, pending FROM outbox WHERE delivered_at IS NULL
       ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED`, [limit])).rows.map((e) => ({ ...e, id: Number(e.id) }));
     if (!events.length) return;
@@ -207,9 +211,16 @@ export async function drain(dbs: Dbs, source: Domain, deliverNotify: (q: Q, n: N
       const ok = (e: Event) => { const s = done.get(e.id) ?? new Set(); s.add(target); done.set(e.id, s); };
       try { await applyBatch(dbs, source, target, mine, deliverNotify); mine.forEach(ok); }
       catch {
+        // one by one; a command that fails holds back the LATER commands for this target (they wait for it, in order);
+        // replica copies converge whatever the order and notifications carry no order, so they go on
+        let held: number | null = null;
         for (const e of mine) {
+          if (held !== null && e.kind === 'command') { failed.set(e.id, `${target}: waiting for #${held}`); continue; }
           try { await applyBatch(dbs, source, target, [e], deliverNotify); ok(e); }
-          catch (err) { failed.set(e.id, `${target}: ${(err as Error).message}`.slice(0, 500)); }
+          catch (err) {
+            failed.set(e.id, `${target}: ${(err as Error).message}`.slice(0, 500));
+            if (e.kind === 'command') held = e.id;
+          }
         }
       }
     }
@@ -289,10 +300,20 @@ export async function installSplitTriggers(db: Db, domain: Domain) {
 }
 
 /** refuses to start the split when a connection string points at the wrong database (or two domains at one) */
-export async function checkIdentity(dbs: Dbs) {
+export async function checkIdentity(dbs: Dbs, opts: { leastPrivilege?: boolean } = {}) {
   for (const d of DOMAINS) {
-    const r = await dbs.of(d).query<{ domain: string }>(`SELECT (SELECT domain FROM split_identity) AS domain`);
+    // which database this is, and how many tables it does NOT hold (absent: guarded by split_apply_layout) the
+    // connecting role can still read — those would answer a misrouted SELECT with an empty result instead of an error
+    const r = await dbs.of(d).query<{ domain: string; readable_absent: number }>(`
+      SELECT (SELECT domain FROM split_identity) AS domain,
+             (SELECT count(*) FROM pg_class c
+               WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+                 AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'aa_split_absent_guard')
+                 AND has_table_privilege(current_user, c.oid, 'SELECT'))::int AS readable_absent`);
     const who = r.rows[0]?.domain;
     if (who !== d) throw new Error(`DATABASE_URL_${d.toUpperCase()} points at ${who ? `the ${who} database` : 'a database that is not set up for the split'}`);
+    const readable = Number(r.rows[0]?.readable_absent ?? 0);
+    if (opts.leastPrivilege !== false && readable > 0)
+      throw new Error(`DATABASE_URL_${d.toUpperCase()}: its role can read ${readable} table(s) the ${d} database does not hold — connect as the runtime role (split_apply_layout revokes them)`);
   }
 }
