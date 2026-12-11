@@ -34,15 +34,6 @@ export async function companyOtpInstalled(q: Q) {
 /** for the throwaway test databases (one per test file) */
 export function forgetCompanyOtp() { installedOk = false; }
 
-/** a company can be paid through the code only when it signs in to the app (it must see the code) */
-export async function companyForPayment(q: Q, id: string) {
-  const c = await one(q, `SELECT * FROM marketing_companies WHERE id = $1 FOR UPDATE`, [id]);
-  if (!c) throw invalid('اختار شركة التسويق', { field: 'marketingCompanyId' });
-  if (!c.password_hash || c.login_active === false) {
-    throw new AppError('unprocessable', 'شركة التسويق دي ملهاش دخول على التطبيق — فعّل حسابها الأول عشان يوصلها كود الصرف', { reason: 'company_no_app' });
-  }
-  return c;
-}
 
 /**
  * 2026-12-03 (owner): a marketing company is paid against its SIGNED voucher — printed (two copies), signed by whoever
@@ -61,13 +52,6 @@ export async function tellCompanyPaid(q: Q, x: { id: string; marketing_company_i
     [x.marketing_company_id, `paid:${x.id}`, `${what}: ${r2(N(x.amount_egp))} جنيه — اتصرف`, 'اتصرف المبلغ واستلمه مندوبكم بإيصال موقّع', x.id]);
 }
 
-/** the company is told a payment waits for its code — the code itself is never in a notification */
-export async function tellCompany(q: Q, x: { id: string; marketing_company_id: string; amount_egp: unknown }, payerName: string, what: string) {
-  await q.query(`INSERT INTO partner_notifications (company_id, key, type, title, body, entity, entity_id, created_at)
-                 VALUES ($1, $2, 'payment_otp', $3, $4, 'cash_expense', $5, now()) ON CONFLICT (company_id, key) DO NOTHING`,
-    [x.marketing_company_id, `payment:${x.id}`, `${what}: ${r2(N(x.amount_egp))} جنيه — مستني تأكيدك`,
-      `افتح التطبيق: هيظهرلك كود من 4 أرقام، قوله لـ ${payerName} وهو يكتبه`, x.id]);
-}
 
 /** a fixed company's fee for a month: due, paid (posted), waiting for the code, left */
 export async function feeOf(q: Q, c: any, period: string) {
@@ -79,7 +63,7 @@ export async function feeOf(q: Q, c: any, period: string) {
 }
 
 /** 120: a campaign's expense (ad budget handed to the company to spend on the ads) is not its fee / commission */
-export const NOT_ADS = `(to_jsonb(cash_expenses) ->> 'campaign_id') IS NULL`;
+const NOT_ADS = `(to_jsonb(cash_expenses) ->> 'campaign_id') IS NULL`;
 /** a commission company: earned on its contracted units − paid − waiting */
 export async function commissionOf(q: Q, c: any) {
   const s = await one(q, `SELECT

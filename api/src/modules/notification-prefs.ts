@@ -2,7 +2,7 @@ import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
 import { AppError, invalid } from '../http/errors.ts';
 import { obj } from '../http/validate.ts';
-import { audit, authenticate, has, type Actor } from '../auth/context.ts';
+import { audit, authenticate, type Actor } from '../auth/context.ts';
 import { CATEGORIES, CATEGORY_AR, type Category } from '../lib/notification-categories.ts';
 import { forgetPrefsTable } from './notify.ts';
 

@@ -2,11 +2,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness, cast, dev, PW, type Harness } from './helpers.ts';
 
-let h: Harness; let c: Awaited<ReturnType<typeof cast>>;
+let h: Harness;
 const sent: any[] = [];
 const realFetch = globalThis.fetch;
 before(async () => {
-  h = await harness(); c = await cast(h);
+  h = await harness(); await cast(h);
   await h.db.query(`UPDATE employees SET email = 'e1@value.test' WHERE code = 'E1'`);
   process.env.BREVO_API_KEY = 'k'; process.env.MAIL_FROM = 'hr@value.test';
   globalThis.fetch = (async (url: any, init: any) => {

@@ -21,10 +21,7 @@ export const STAGE_AR: Record<Stage, string> = {
   new: 'جديد', no_answer: 'لا رد على المكالمة الأولى', following: 'متابعة', interested: 'مهتم', meeting: 'اجتماع',
   after_meeting: 'متابعة بعد الاجتماع', reschedule: 'إعادة جدولة الاجتماع', cancelled: 'إلغاء', reservation: 'حجز', done_deal: 'صفقة مكتملة',
 };
-/** the stages the salesman picks in «إضافة أكشن» (حجز / تم البيع come from the reservation and the contract) */
-const ACTION_STAGES = ['no_answer', 'following', 'interested', 'meeting', 'after_meeting', 'reschedule', 'cancelled'] as const;
 const CLOSED: Stage[] = ['cancelled', 'done_deal'];
-const NO_DATE: Stage[] = ['cancelled', 'reservation', 'done_deal'];
 export const OPEN_SQL = `l.stage NOT IN ('cancelled','done_deal','reservation')`;
 /** a lead is late once its follow-up time + the stage's «مدة التأخير» passed */
 export const LATE = (t: string) => `(l.next_at + make_interval(mins => COALESCE((SELECT st.delay_minutes FROM lead_stages st WHERE st.key = l.stage), 0)) < ${t})`;
@@ -42,7 +39,7 @@ const n = (v: unknown) => Number(v ?? 0);
 const iso = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
 
 /** SQL: employee [e] has [perm] — his role's, with his own exceptions (employee_permissions) */
-export const empHas = (e: string, perm: string) => `((EXISTS (SELECT 1 FROM role_permissions rpx WHERE rpx.role_key = COALESCE(${e}.position_key, ${e}.role_key) AND rpx.perm_key = '${perm}')
+const empHas = (e: string, perm: string) => `((EXISTS (SELECT 1 FROM role_permissions rpx WHERE rpx.role_key = COALESCE(${e}.position_key, ${e}.role_key) AND rpx.perm_key = '${perm}')
    AND NOT EXISTS (SELECT 1 FROM employee_permissions epx WHERE epx.employee_id = ${e}.id AND epx.perm_key = '${perm}' AND NOT epx.allow))
    OR EXISTS (SELECT 1 FROM employee_permissions epx WHERE epx.employee_id = ${e}.id AND epx.perm_key = '${perm}' AND epx.allow))`;
 
@@ -135,7 +132,7 @@ export async function log(q: Q, leadId: string, kind: string, by: string | null,
   await q.query(`INSERT INTO lead_logs (lead_id, kind, by_id, data) VALUES ($1,$2,$3,$4)`, [leadId, kind, by, JSON.stringify(data)]);
 }
 
-export const LIST_SELECT = `
+const LIST_SELECT = `
   SELECT l.*, s.full_name AS assigned_name, cr.full_name AS created_name, lb.full_name AS last_by_name,
          p.name AS project_name, ch.name AS channel_name, cp.name AS campaign_name, rs.name AS cancel_reason_name,
          d.full_name AS duplicate_of_name, dso.full_name AS duplicate_of_owner, stg.name_ar AS stage_name, stg.delay_minutes AS stage_delay

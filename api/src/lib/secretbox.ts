@@ -16,8 +16,6 @@ function key(env = 'SECRETS_KEY'): Buffer | null {
   return k.length === 32 ? k : null;
 }
 
-export const secretsKeyConfigured = () => key() !== null;
-
 export function seal(plain: string | null | undefined, env = 'SECRETS_KEY'): string | null {
   if (plain == null || plain === '') return plain ?? null;
   const k = key(env);

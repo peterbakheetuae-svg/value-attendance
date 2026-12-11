@@ -42,8 +42,6 @@ async function walletInstalled(q: Q): Promise<boolean> {
   installed = { at: Date.now(), ok: r?.ok === true };
   return installed.ok;
 }
-/** for the throwaway test databases */
-export function forgetWalletInstalled() { installed = null; }
 
 async function walletActor(q: Q, req: Req): Promise<Actor> {
   const a = await authenticate(q, req);

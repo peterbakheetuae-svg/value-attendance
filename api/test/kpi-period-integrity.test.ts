@@ -11,7 +11,7 @@ import { harness, cast, insertEmployee, regrantAppRole, PW, type Harness } from 
 
 const sql = (n: string) => readFileSync(new URL(`../../db/proposed/${n}`, import.meta.url), 'utf8');
 let h: Harness; let c: Awaited<ReturnType<typeof cast>>;
-let ao = '', aoTok = '';
+let aoTok = '';
 const reason = (r: any) => r.body?.error?.details?.reason;
 const defId = async (key: string) => (await h.db.query(`SELECT id FROM kpi_definitions WHERE key = $1`, [key])).rows[0].id as string;
 const events = async (period: string) => (await h.db.query(`SELECT action FROM kpi_period_events WHERE period = $1::date`, [period])).rows.map((x) => x.action);
@@ -29,7 +29,7 @@ before(async () => {
   await h.db.query(sql('087_brokerage_deals.sql'));
   await h.db.query(sql('100_kpi_role_templates_periods.sql'));
   await regrantAppRole(h);
-  ao = await insertEmployee(h.db, { code: 'AO1', name: 'المسؤول الإداري', role: 'admin_officer', joining: '2025-01-01' });
+  await insertEmployee(h.db, { code: 'AO1', name: 'المسؤول الإداري', role: 'admin_officer', joining: '2025-01-01' });
   aoTok = await h.login('AO1', PW);
   const closed = await defId('closed_deals');
   assert.equal((await h.call(c.t.owner, 'PATCH', `/kpi/definitions/${closed}`, { active: true })).status, 200);

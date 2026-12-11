@@ -7,7 +7,7 @@
  * (unavailable) — it is never turned into 0. Leads come from the `actions` entry whose action_type is exactly "lead";
  * when Meta sends no such entry the day's leads are unavailable (NULL), not zero.
  */
-export const INSIGHTS_FIELDS = [
+const INSIGHTS_FIELDS = [
   'campaign_id', 'campaign_name', 'objective', 'account_id', 'account_currency', 'date_start', 'date_stop',
   'impressions', 'reach', 'clicks', 'spend', 'cpm', 'cpc', 'ctr', 'actions', 'cost_per_action_type',
 ] as const;

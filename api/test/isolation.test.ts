@@ -7,7 +7,7 @@ import { harness, cast, type Harness } from './helpers.ts';
  * only their own scope — by ID, by filter, by list, by export — never someone else's.
  */
 let h: Harness; let c: Awaited<ReturnType<typeof cast>>;
-let pid: string; let campA: string; let campB: string; let tokA: string; let tokB: string; let leadE1: string; let leadA: string; let leadB: string;
+let pid: string; let campA: string; let campB: string; let tokA: string; let leadE1: string; let leadA: string; let leadB: string;
 before(async () => {
   h = await harness('2026-11-17T08:00:00Z'); c = await cast(h);
   await h.db.query(`UPDATE employees SET position_key = 'admin_officer' WHERE id = $1`, [c.ids.acc]);
@@ -25,7 +25,7 @@ before(async () => {
     await h.call(c.t.acc, 'PATCH', `/leads/campaigns/${camp}/partner`, { companyId: id });
     return (await h.call(null, 'POST', '/auth/login', { identifier: email, password: 'Start#2026x' })).body.token as string;
   };
-  tokA = await company('شركة أ', 'a@iso.com', campA); tokB = await company('شركة ب', 'b@iso.com', campB);
+  tokA = await company('شركة أ', 'a@iso.com', campA); await company('شركة ب', 'b@iso.com', campB);
   const add = async (tok: string, name: string, phone: string, campaignId?: string) =>
     (await h.call(tok, 'POST', '/leads', { fullName: name, phone, projectId: pid, ...(campaignId ? { campaignId } : {}) })).body.lead.id as string;
   leadE1 = await add(c.t.e1, 'عميل الموظف 1', '01077770001');

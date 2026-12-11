@@ -425,8 +425,6 @@ export function departureAuthorized(outing: { expected_return_at: Date | string 
 // replayed or late reading never open a second one. Decided under a per-employee transaction lock: two phones asking at
 // the same moment get one «yes».
 
-export const EXIT_RING_KEY = /^unauthorized_exit_self:[^:]+:([0-9]+)$/;
-
 /** a per-employee lock held until the transaction ends (two phones' readings are decided one after the other) */
 export async function lockExitEpisodes(q: Q, employeeId: string): Promise<void> {
   await q.query(`SELECT pg_advisory_xact_lock(hashtext('exit_ring:' || $1::text))`, [employeeId]);

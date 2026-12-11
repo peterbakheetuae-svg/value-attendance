@@ -12,7 +12,7 @@ import { forgetCompanyOtp, nextPaymentDate } from '../src/modules/company-payout
  */
 const SQL = readFileSync(new URL('../../db/proposed/084_marketing_company_payment_otp.sql', import.meta.url), 'utf8');
 let h: Harness; let c: Awaited<ReturnType<typeof cast>>;
-let fixed = ''; let comm = ''; let noApp = ''; let tFixed = ''; let tComm = '';
+let fixed = ''; let comm = ''; let noApp = ''; let tFixed = '';
 const IMG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 5)]).toString('base64');
 const hrBox = async () => (await h.call(c.t.hr, 'GET', '/cash/summary')).body.hr.bookBalance;
 
@@ -32,7 +32,7 @@ before(async () => {
   h = await harness('2026-03-10T08:00:00Z'); c = await cast(h);
   await h.call(c.t.owner, 'POST', '/cash/adjustments', { cashbox: 'hr', kind: 'opening', amount: 100000, reason: 'رصيد افتتاحي' });
   ({ id: fixed, token: tFixed } = await company('ميديا ثابت', 'fixed', { monthlyFee: 800 }, 'fixed@media.test'));
-  ({ id: comm, token: tComm } = await company('ميديا عمولة', 'commission', { defaultPct: 1 }, 'comm@media.test'));
+  ({ id: comm } = await company('ميديا عمولة', 'commission', { defaultPct: 1 }, 'comm@media.test'));
   ({ id: noApp } = await company('شركة من غير تطبيق', 'fixed', { monthlyFee: 500 }));
   // what the commission company earned: a contracted unit it brought (1% of 300,000)
   const proj = (await h.db.query(`INSERT INTO commission_projects (name, kind, total_pct, sales_pct, manager_pct, company_pct, created_by)

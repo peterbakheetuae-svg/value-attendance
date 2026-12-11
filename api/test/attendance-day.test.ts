@@ -10,7 +10,6 @@ let h: Harness; let c: Awaited<ReturnType<typeof cast>>;
 before(async () => { h = await harness('2026-03-10T08:00:00Z'); c = await cast(h); });
 after(async () => { await h.close(); });
 const at = (iso: string) => { h.now.value = new Date(iso); };
-const names = (rows: any[]) => rows.map((r) => r.fullName).sort();
 
 test('late, absent, on leave: tile counts = filtered list lengths = the monthly report', async () => {
   // e1 on time, e2 40 min late, e3 40 min late but covered by an approved 1-hour permission, sm1 on approved leave

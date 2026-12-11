@@ -42,7 +42,7 @@ before(async () => {
   // an approved advance with two hand-set deductions: December 2025 and January 2026
   const adv = await h.db.query(`INSERT INTO advance_requests (employee_id, kind, period, amount_egp, status, created_by, decided_by, decided_at)
                                 VALUES ($1,'advance','2025-12-01',6000,'confirmed',$1,$2,now()) RETURNING id`, [c.ids.e2, c.ids.owner]);
-  for (const [k, month] of [['ded25', '2025-12'], ['ded26', '2026-01']]) {
+  for (const [, month] of [['ded25', '2025-12'], ['ded26', '2026-01']]) {
     const d = await h.call(c.t.hr, 'POST', `/advances/${adv.rows[0].id}/deductions`, { month, amount: 3000 });
     assert.equal(d.status, 201, JSON.stringify(d.body));
   }

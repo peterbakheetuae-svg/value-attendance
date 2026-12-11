@@ -567,9 +567,3 @@ export const commissionsModule: Module = (r, { db, clock }) => {
   });
 };
 
-/** Commissions of one employee for one payroll month (approved, not cancelled). */
-export async function commissionsFor(q: Q, employeeId: string, period: string): Promise<number> {
-  const r = await one(q, `SELECT COALESCE(sum(amount_egp), 0) AS s FROM commission_entitlements
-                           WHERE employee_id = $1 AND period = $2 AND status = 'active'`, [employeeId, period]);
-  return Number(r.s);
-}

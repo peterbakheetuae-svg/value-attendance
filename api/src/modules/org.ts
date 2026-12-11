@@ -328,7 +328,7 @@ export const orgModule: Module = (r, { db }) => {
       num(b, 'lateFixedAfterMinutes', { optional: true, int: true, min: 0, max: 59 }) ?? before.late_fixed_after_minutes,
       num(b, 'lateFixedAmount', { optional: true, min: 0, max: 100000 }) ?? before.late_fixed_amount,
       num(b, 'lateHourAmount', { optional: true, min: 0, max: 100000 }) ?? before.late_hour_amount];
-    const s = await one(db, `UPDATE company_settings SET company_name_ar=$1, company_name_en=$2, gps_required=$3,
+    await one(db, `UPDATE company_settings SET company_name_ar=$1, company_name_en=$2, gps_required=$3,
       request_backdate_days=$4, break_minutes=$5, payroll_auto_deductions=$6, day_divisor=$7, deduction_mode=$8,
       late_tiers=$9::jsonb, early_tiers=$10::jsonb, absence_penalty_days=$11, allow_pin=$12, device_binding=$13,
       selfie_required=$14, selfie_retention_days=$15, checkin_reminder_minutes=$16, tracking_enabled=$17,

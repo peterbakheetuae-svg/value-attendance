@@ -66,8 +66,6 @@ async function requireInstalled(q: Q) {
   if (!installed) throw notInstalled();
 }
 const notInstalled = () => new AppError('service_unavailable', 'استمارات المشاريع لسه مش متفعلة على قاعدة البيانات', { reason: 'not_installed' });
-/** for the tests: forget the cached state */
-export const resetProjectFormsInstalled = () => { installed = false; installedAt = 0; };
 
 // ------------------------------------------------------------------ provisioning
 let kindsCache: { at: number; kinds: Kind[] } | null = null;
@@ -79,8 +77,6 @@ async function kindsHere(q: Q): Promise<Kind[]> {
   kindsCache = { at: Date.now(), kinds };
   return kinds;
 }
-/** for the tests: forget the cached kinds */
-export const resetProjectFormKinds = () => { kindsCache = null; };
 /**
  * The project's two default templates, created once (each with its version 1, current). Safe to call any number of
  * times and from two requests at once: the second insert finds the default already there and does nothing.

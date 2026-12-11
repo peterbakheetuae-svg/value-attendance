@@ -90,7 +90,6 @@ export const FIELDS: FieldDef[] = [
   F('cancellation', 'refund_paid_on', 'تاريخ صرف المبلغ المسترد', 'date', 'رد العربون ← التاريخ'),
   F('document', 'today', 'تاريخ اليوم', 'date', 'تاريخ إنشاء المستند'),
 ];
-export const FIELD_KEYS = new Set(FIELDS.map((f) => f.key));
 export const FIELD_BY_KEY = new Map(FIELDS.map((f) => [f.key, f]));
 
 export const BLANK = '……';

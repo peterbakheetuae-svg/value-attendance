@@ -14,3 +14,7 @@ app/android/app/release/
 *.keystore
 dist/
 .vercel/
+
+# Python bytecode (the audit skills under .claude/skills run Python scripts)
+__pycache__/
+*.py[cod]
