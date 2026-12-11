@@ -87,6 +87,8 @@ class AppMenu {
       MenuEntry('commissions', 'العمولات', Icons.workspace_premium_rounded, page: () => const CommissionsPage(requestsOnly: true)),
       if (office || ApiService.can('cash.hr_operate')) MenuEntry('developers', 'المطورين', Icons.business_rounded, page: () => const DevelopersPage()),
       if (sales) MenuEntry('clients', 'العملاء', Icons.people_alt_rounded, page: () => const ClientsPage()),
+      // «الملاك» (2026-12-11, owner): out of the projects' bar, a page of its own after العملاء / المطورين
+      if (sales) MenuEntry('owners', 'الملاك', Icons.badge_rounded, page: () => const OwnersPage()),
     ];
   }
 

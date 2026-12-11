@@ -249,10 +249,14 @@ class _ProjectsListState extends State<ProjectsList> {
         const SizedBox(height: 4),
         Text(_loading ? '...' : '${_items.length} مشروع · $active شغال', style: TextStyle(fontSize: 13.5, color: Glass.muted(isDark))),
       ]);
+      // 2026-12-11 (owner): the archived projects (= «محذوفة») — an icon at the top end (left), brought back from there
+      final archivedBtn = _manage
+          ? IconButton.outlined(tooltip: 'المشاريع المؤرشفة', onPressed: _archived, icon: const Icon(Icons.archive_outlined))
+          : null;
       final addBtn = _manage
           ? SizedBox(
               width: wide ? 190 : double.infinity,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [SizedBox(
+              child: SizedBox(
               height: 44,
               child: ElevatedButton.icon(
                 onPressed: _add,
@@ -267,9 +271,7 @@ class _ProjectsListState extends State<ProjectsList> {
                 ),
               ),
             ),
-            // 2026-12-11 (owner): the archived projects (= «محذوفة») — brought back from here
-            TextButton.icon(onPressed: _archived, icon: const Icon(Icons.archive_outlined, size: 18), label: const Text('المؤرشفة')),
-          ]))
+            )
           : null;
       // الكل / حصري / تسويق — the kind is the GM's and the accountant's only
       final tabBar = _seesKind()
@@ -291,7 +293,7 @@ class _ProjectsListState extends State<ProjectsList> {
           ? GlassSegments(
               isDark: isDark,
               expand: !wide,
-              items: const [('المشاريع', null), ('إعادة بيع', null), ('إيجار', null), ('الملاك', null)],
+              items: const [('المشاريع', null), ('إعادة بيع', null), ('إيجار', null)],
               selected: _section,
               onTap: (i) => setState(() => _section = i),
             )
@@ -318,21 +320,6 @@ class _ProjectsListState extends State<ProjectsList> {
         onTap: (i) => setState(() => _grid = i == 0),
       );
 
-      // «الملاك»: the owners of the listed properties (name + phone) — opening one shows all his rentals / resales
-      if (showSections && _section == 3) {
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(pad, 6, pad, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              title,
-              const SizedBox(height: 14),
-              if (tabBar != null) ...[Align(alignment: AlignmentDirectional.centerStart, child: tabBar), const SizedBox(height: 12)],
-              Align(alignment: AlignmentDirectional.centerStart, child: sectionBar!),
-            ]),
-          ),
-          Expanded(child: PropertyOwnersView(isDark: isDark)),
-        ]);
-      }
       // إعادة بيع / إيجار: the same header (title, bars, search, sort, view) and the deals under it
       if (showSections && _section != 0) {
         final dealSort = GlassSegments(
@@ -403,9 +390,13 @@ class _ProjectsListState extends State<ProjectsList> {
         onRefresh: _load,
         child: ListView(padding: EdgeInsets.fromLTRB(pad, 6, pad, 120), children: [
           if (wide)
-            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: title), if (addBtn != null) addBtn])
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(child: title),
+              if (addBtn != null) addBtn,
+              if (archivedBtn != null) ...[const SizedBox(width: 10), archivedBtn],
+            ])
           else ...[
-            title,
+            if (archivedBtn == null) title else Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: title), archivedBtn]),
             if (addBtn != null) ...[const SizedBox(height: 14), addBtn],
           ],
           const SizedBox(height: 14),
