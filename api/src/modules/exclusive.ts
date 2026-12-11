@@ -1687,11 +1687,19 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       SELECT s.id, s.project_id, s.buyer_name, s.buyer_phone, s.unit_no, s.total_price, s.status, s.created_at, p.name AS project_name, p.kind,
              COALESCE((SELECT sum(r.amount_egp) FROM cash_receipts r WHERE r.sale_id = s.id AND r.status = 'posted'), 0) AS paid
         FROM unit_sales s JOIN commission_projects p ON p.id = s.project_id WHERE s.status IN ('pending','active')`)).rows : [];
+    // 2026-12-11 (owner): one client = one card, whatever number of units he reserved, under the name the sales board has now
+    // (a unit made from a lead is that lead's client: grouped by the lead, named after it)
+    const leadIds = [...new Set(units.map((u) => u.lead_id).filter(Boolean))];
+    const leadNames = new Map<string, string>((leadIds.length ? (await db.query(`SELECT id, full_name FROM leads WHERE id = ANY($1::uuid[])`, [leadIds])).rows : [])
+      .map((l) => [l.id as string, l.full_name as string]));
     const clients = new Map<string, any>();
-    const put = (name: string, phone: string, unit: any) => {
+    const byPhone = new Map<string, string>();
+    const put = (name: string, phone: string, unit: any, leadId: string | null = null) => {
       const digits = String(phone ?? '').replace(/\D/g, '');
-      const key = digits.length >= 8 ? digits.slice(-10) : String(name).trim().toLowerCase();
-      const c = clients.get(key) ?? { name, phone, units: [], total: 0, paid: 0, remaining: 0 };
+      const phoneKey = digits.length >= 8 ? digits.slice(-10) : '';
+      const key = (leadId ? `lead:${leadId}` : '') || (phoneKey && byPhone.get(phoneKey)) || phoneKey || String(name).trim().toLowerCase();
+      if (phoneKey && !byPhone.has(phoneKey)) byPhone.set(phoneKey, key);
+      const c = clients.get(key) ?? { name, phone, leadId, units: [], total: 0, paid: 0, remaining: 0 };
       c.units.push(unit);
       if (unit.status !== 'cancelled') {
         c.total = r2(c.total + unit.price); c.paid = r2(c.paid + unit.paid);
@@ -1700,11 +1708,13 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       if (!c.phone && phone) c.phone = phone;
       clients.set(key, c);
     };
-    for (const u of units) {
+    // a lead's units first, so a legacy deal / a lead-less unit with the same phone joins the lead's card
+    for (const u of [...units].sort((x, y) => Number(!x.lead_id) - Number(!y.lead_id))) {
       const status = u.completed ? 'completed' : u.status;
-      put(u.client_name, canClient(a) ? u.client_phone : '', { id: u.id, source: 'unit', projectName: u.project_name, projectKind: u.project_kind, unitNo: u.unit_no,
+      const leadName = u.lead_id ? leadNames.get(u.lead_id) : undefined;
+      put(leadName ?? u.client_name, canClient(a) ? u.client_phone : '', { id: u.id, source: 'unit', projectName: u.project_name, projectKind: u.project_kind, unitNo: u.unit_no,
         price: n(u.unit_price), paid: r2(n(u.collected) - n(u.refunded)), status, statusAr: STATUS_AR[status], salesId: u.sales_id, salesName: u.sales_name,
-        projectId: u.project_id, at: u.created_at });
+        projectId: u.project_id, at: u.created_at, clientName: u.client_name }, u.lead_id && leadName ? u.lead_id : null);
     }
     for (const s of legacy) {
       put(s.buyer_name, canClient(a) ? s.buyer_phone : '', { id: s.id, source: 'sale', projectName: s.project_name, projectKind: s.kind, unitNo: s.unit_no,

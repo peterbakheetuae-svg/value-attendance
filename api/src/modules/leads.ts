@@ -1399,13 +1399,23 @@ export async function leadFromUnit(q: Q, unitId: string, event: 'reserved' | 'de
     contract: `تم التعاقد على وحدة ${u.unit_no} — ${u.project_name} 🎉`,
     cancel: `اتلغى حجز وحدة ${u.unit_no}`,
   }[event];
-  const stage: Stage = event === 'contract' ? 'done_deal' : event === 'cancel' ? 'following' : 'reservation';
-  const next = event === 'cancel' ? new Date(now.getTime() + 24 * 3600_000) : null;
+  let stage: Stage = event === 'contract' ? 'done_deal' : event === 'cancel' ? 'following' : 'reservation';
+  let text2 = text;
+  if (event === 'cancel') {
+    // 2026-12-11 (owner): a client who still holds another unit stays «حجز» (or «تم البيع») — only the last cancelled unit sends him back to متابعة
+    const rest = (await q.query(`SELECT unit_no, status FROM ex_units WHERE lead_id = $1 AND id <> $2 AND status <> 'cancelled' ORDER BY created_at`,
+      [l.id, u.id])).rows;
+    if (rest.length) {
+      stage = rest.some((x) => x.status === 'contracted') ? 'done_deal' : 'reservation';
+      text2 = `${text} — لسه حاجز ${rest.map((x) => `وحدة ${x.unit_no}`).join('، ')}`;
+    }
+  }
+  const next = event === 'cancel' && stage === 'following' ? new Date(now.getTime() + 24 * 3600_000) : null;
   await q.query(`INSERT INTO lead_actions (lead_id, stage, answered, comment, next_at, ex_unit_id, auto, by_id, created_at) VALUES ($1,$2,true,$3,$4,$5,true,$6,$7)`,
-    [l.id, stage, text, next, u.id, byId, now]);
+    [l.id, stage, text2, next, u.id, byId, now]);
   await q.query(`UPDATE leads SET stage = $2, stage_changed_at = CASE WHEN stage = $2 THEN stage_changed_at ELSE $3 END, next_at = $4, reminded_at = NULL,
       last_action_at = $3, last_action_by = COALESCE($5, last_action_by), last_comment = $6, updated_at = $3 WHERE id = $1`,
-    [l.id, stage, now, next, byId, text]);
+    [l.id, stage, now, next, byId, text2]);
 }
 
 /** the reservation form asks for a lead: may this person reserve for it? (its salesman / his manager / the distributor) */
