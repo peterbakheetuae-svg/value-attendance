@@ -57,7 +57,7 @@ test('cancelling one of two reservations keeps the lead «حجز»; the last one
 
   assert.equal((await h.call(c.t.e1, 'POST', `/exclusive/units/${a.id}/delete`, {})).status, 200);
   assert.equal(await stage(leadId), 'reservation', 'K-2 is still reserved');
-  const act = (await h.db.query(`SELECT comment, stage, next_at FROM lead_actions WHERE lead_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [leadId])).rows[0];
+  const act = (await h.db.query(`SELECT comment, stage, next_at FROM lead_actions WHERE lead_id = $1 AND comment LIKE 'اتلغى حجز وحدة K-1%'`, [leadId])).rows[0];
   assert.equal(act.stage, 'reservation');
   assert.ok(String(act.comment).includes('K-2'), act.comment);
   assert.equal(act.next_at, null);
