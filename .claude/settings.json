@@ -1,0 +1,20 @@
+{
+  "enabledPlugins": {
+    "code-audit@code-audit": true,
+    "managing-dependencies@managing-dependencies": true
+  },
+  "extraKnownMarketplaces": {
+    "code-audit": {
+      "source": {
+        "source": "github",
+        "repo": "JeremyMorgan/code-review-skills"
+      }
+    },
+    "managing-dependencies": {
+      "source": {
+        "source": "github",
+        "repo": "andrew/managing-dependencies"
+      }
+    }
+  }
+}
