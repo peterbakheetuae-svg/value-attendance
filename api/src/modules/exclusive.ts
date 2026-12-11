@@ -375,11 +375,12 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     if (!canReserve(a) && !canSeeAll(a)) throw forbidden();
     const kind = req.query.get('kind') ?? 'exclusive';
     const kindSql = kind === 'all' ? 'true' : kind === 'marketing' ? `kind = 'marketing'` : `kind = 'exclusive'`;
-    // 117: an archived project is in no list; who sets projects up sees them apart (?archived=1) to restore one
+    // 117: an archived project («حذف») is in no list; who sets projects up sees them apart (?archived=1) to restore one;
+    // 118: a merged one is in neither
     const archived = req.query.get('archived') === '1' && canSetup(a);
     const rows = await db.query(`SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
                                   LEFT JOIN project_images pi ON pi.project_id = p.id
-                                  WHERE ${kindSql.replace(/\bkind\b/g, 'p.kind')} AND p.status ${archived ? `= 'archived'` : `<> 'archived'`}
+                                  WHERE ${kindSql.replace(/\bkind\b/g, 'p.kind')} AND p.status ${archived ? `= 'archived'` : `NOT IN ('archived', 'merged')`}
                                   ${canManage(a) ? '' : `AND p.status = 'active'`} ORDER BY p.status = 'active' DESC, p.created_at DESC`);
     const st = canFinance(a) ? (await projectStats(db, rows.rows.map((p) => p.id))).stats : {};
     return ok({ projects: rows.rows.map((p) => shapeProject(p, st[p.id], a)), canManage: canManage(a), canSetup: canSetup(a), canReserve: canReserve(a),
@@ -435,7 +436,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const b = obj(req.body);
     const p = await db.tx(async (q) => {
       const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 FOR UPDATE`, [req.params.id]);
-      if (!o) throw notFound();
+      if (!o || o.status === 'merged') throw notFound();
       const name = b.name !== undefined ? str(b, 'name', { min: 2, max: 120 })!.trim() : o.name;
       if (name.toLowerCase() !== String(o.name).trim().toLowerCase()
           && await one(q, `SELECT 1 FROM commission_projects WHERE lower(trim(name)) = lower(trim($1)) AND id <> $2`, [name, o.id])) {
@@ -475,8 +476,12 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const p = await db.tx(async (q) => {
       const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 FOR UPDATE`, [req.params.id]);
       if (!o) throw notFound();
-      if (!undo && o.status !== 'archived' && await inUse(q, o.id)) {
-        throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتأرشفش', { reason: 'project_in_use' });
+      // 118: a merged project is gone (its contents are in the other one) — never archived nor brought back
+      if (o.status === 'merged') throw notFound();
+      // 2026-12-11 (owner): «حذف» refuses a project that has reservations — any, a cancelled one too — or money on it
+      if (!undo && o.status !== 'archived' && (await inUse(q, o.id)
+          || (await one(q, `SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1) AS x`, [o.id]))?.x)) {
+        throw new AppError('conflict', 'المشروع ده عليه حجوزات — مايتحذفش', { reason: 'project_in_use' });
       }
       const status = undo ? (o.status === 'archived' ? 'active' : o.status) : 'archived';
       const x = await one(q, `UPDATE commission_projects SET status = $2, updated_at = now() WHERE id = $1 RETURNING *`, [o.id, status]);
@@ -504,8 +509,9 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const rows = (await q.query(`SELECT * FROM commission_projects WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [[req.params.id, into]])).rows;
       const s0 = rows.find((x) => x.id === req.params.id), t = rows.find((x) => x.id === into);
       if (!s0) throw notFound();
-      if (!t || t.status === 'archived') throw invalid('اختار المشروع اللي هيتدمج فيه', { field: 'intoId' });
-      if (s0.status === 'archived') throw conflict('المشروع ده مؤرشف');
+      if (!t || t.status === 'archived' || t.status === 'merged') throw invalid('اختار المشروع اللي هيتدمج فيه', { field: 'intoId' });
+      if (s0.status === 'merged') throw conflict('المشروع ده اتدمج قبل كده');
+      if (s0.status === 'archived') throw conflict('المشروع ده محذوف (في المؤرشفة) — رجّعه الأول');
       if (await inUse(q, s0.id)) throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتدمجش', { reason: 'project_in_use' });
       const counts = { unitsMoved: 0, unitsJoined: 0, unitsKept: 0, leads: 0, campaigns: 0, requests: 0, deals: 0, routes: 0, valueAqar: 0 };
       const inv = (await q.query(`SELECT * FROM ex_inventory WHERE project_id = $1 ORDER BY created_at, id`, [s0.id])).rows;
@@ -533,10 +539,12 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       counts.deals = await move('deals');
       counts.routes = await move('lead_routes');
       counts.valueAqar = await move('partner_projects');
-      const x = await one(q, `UPDATE commission_projects SET status = 'archived', name = left($2, 120), updated_at = now() WHERE id = $1 RETURNING *`,
-        [s0.id, `${s0.name} (اتدمج في ${t.name})`]);
+      // 118: 'merged' — out of every list, «المؤرشفة» included; one «(اتدمج في …)» in its name, never two
+      const base = String(s0.name).replace(/( \(اتدمج في [^()]*\))+$/u, '');
+      const x = await one(q, `UPDATE commission_projects SET status = 'merged', name = left($2, 120), updated_at = now() WHERE id = $1 RETURNING *`,
+        [s0.id, `${base} (اتدمج في ${t.name})`]);
       await audit(q, a.id, 'exclusive.project.merge', 'commission_project', s0.id, { name: s0.name, status: s0.status },
-        { status: 'archived', into: t.id, intoName: t.name, ...counts });
+        { status: 'merged', into: t.id, intoName: t.name, ...counts });
       return { project: x, into: t, counts };
     });
     return ok({ project: shapeProject(out.project), into: shapeProject(out.into), counts: out.counts });
