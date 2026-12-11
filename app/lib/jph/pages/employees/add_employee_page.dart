@@ -14,6 +14,7 @@ import '../../theme/app_colors.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class AddEmployeePage extends StatefulWidget {
   final String currentUserId;
@@ -150,14 +151,14 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
           _existingUids = existingUids;
         });
       } else {
-        print('Failed to fetch owners: ${response["message"]}');
+        devLog('Failed to fetch owners: ${response["message"]}');
         setState(() {
           _ownersList = [];
           _existingUids = [];
         });
       }
     } catch (e) {
-      print('Error fetching owners: $e');
+      devLog('Error fetching owners: $e');
       setState(() {
         _ownersList = [];
         _existingUids = [];
@@ -376,7 +377,7 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
         'active': _isActive ? '1' : '0',
       };
 
-      print('📤 إرسال بيانات الموظف الجديد: $newEmployeeData');
+      devLog('📤 إرسال بيانات الموظف الجديد: $newEmployeeData');
 
       final response = await EmployeesApi.addEmployee(
         data: newEmployeeData,

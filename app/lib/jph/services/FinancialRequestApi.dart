@@ -1,26 +1,27 @@
 // lib/services/financial_request_api.dart
 import 'dart:convert';
 import './api_service.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class FinancialRequestApi {
   static Future<Map<String, dynamic>> getAllFinancialRequests() async {
     try {
-      print('📡 جلب جميع الطلبات المالية...');
+      devLog('📡 جلب جميع الطلبات المالية...');
 
       // استخدام ApiService.post مباشرة
       final response = await ApiService.post({
         'action': 'getAllFinancialRequests',
       });
 
-      print('📊 استجابة السرفر: ${response.toString()}');
+      devLog('📊 استجابة السرفر: ${response.toString()}');
 
       // تأكد من أن response هو Map<String, dynamic>
       if (response is Map<String, dynamic>) {
         if (response["success"] == true) {
-          print('✅ تم جلب البيانات بنجاح');
+          devLog('✅ تم جلب البيانات بنجاح');
           return response;
         } else {
-          print('❌ فشل في جلب البيانات: ${response["message"]}');
+          devLog('❌ فشل في جلب البيانات: ${response["message"]}');
           return {
             "success": false,
             "message": response["message"] ?? "فشل في جلب البيانات",
@@ -37,7 +38,7 @@ class FinancialRequestApi {
           };
         }
       } else {
-        print('❌ استجابة غير صالحة: $response');
+        devLog('❌ استجابة غير صالحة: $response');
         return {
           "success": false,
           "message": "استجابة غير صالحة من الخادم",
@@ -54,7 +55,7 @@ class FinancialRequestApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في getAllFinancialRequests: $e');
+      devLog('❌ خطأ في getAllFinancialRequests: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e",
@@ -74,7 +75,7 @@ class FinancialRequestApi {
 
   static Future<Map<String, dynamic>> approveLoanRequest(String requestId, String uid) async {
     try {
-      print('✅ محاولة الموافقة على الطلب المالي: $requestId');
+      devLog('✅ محاولة الموافقة على الطلب المالي: $requestId');
 
       // ترميز requestId للتأكد من سلامة النقل
       final encodedId = Uri.encodeComponent(requestId);
@@ -85,7 +86,7 @@ class FinancialRequestApi {
         'uid': uid,
       });
 
-      print('📊 استجابة الموافقة: ${response.toString()}');
+      devLog('📊 استجابة الموافقة: ${response.toString()}');
 
       if (response is Map<String, dynamic>) {
         return response;
@@ -96,7 +97,7 @@ class FinancialRequestApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في approveLoanRequest: $e');
+      devLog('❌ خطأ في approveLoanRequest: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -106,7 +107,7 @@ class FinancialRequestApi {
 
   static Future<Map<String, dynamic>> rejectLoanRequest(String requestId, String uid) async {
     try {
-      print('❌ محاولة رفض الطلب المالي: $requestId');
+      devLog('❌ محاولة رفض الطلب المالي: $requestId');
 
       // ترميز requestId للتأكد من سلامة النقل
       final encodedId = Uri.encodeComponent(requestId);
@@ -117,7 +118,7 @@ class FinancialRequestApi {
         'uid': uid,
       });
 
-      print('📊 استجابة الرفض: ${response.toString()}');
+      devLog('📊 استجابة الرفض: ${response.toString()}');
 
       if (response is Map<String, dynamic>) {
         return response;
@@ -128,7 +129,7 @@ class FinancialRequestApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في rejectLoanRequest: $e');
+      devLog('❌ خطأ في rejectLoanRequest: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -142,7 +143,7 @@ class FinancialRequestApi {
       String uid
       ) async {
     try {
-      print('🚫 محاولة إلغاء الطلب المالي: $requestId');
+      devLog('🚫 محاولة إلغاء الطلب المالي: $requestId');
 
       // ترميز requestId للتأكد من سلامة النقل
       final encodedId = Uri.encodeComponent(requestId);
@@ -154,7 +155,7 @@ class FinancialRequestApi {
         'is_cancel': true, // أضف علامة للإلغاء إذا كان السيرفر يدعمها
       });
 
-      print('📊 استجابة الإلغاء: ${response.toString()}');
+      devLog('📊 استجابة الإلغاء: ${response.toString()}');
 
       if (response is Map<String, dynamic>) {
         return response;
@@ -165,7 +166,7 @@ class FinancialRequestApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في cancelFinancialRequest: $e');
+      devLog('❌ خطأ في cancelFinancialRequest: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"

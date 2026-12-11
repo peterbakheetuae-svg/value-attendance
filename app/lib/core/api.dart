@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 /// API base URL is injected at build time:
 ///   flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8095
@@ -50,7 +51,7 @@ class ApiException implements Exception {
       : status = 0, message = kNetworkErrorMessage, details = null, diagnostic = redactDiagnostic(cause) {
     assert(() {
       // ignore: avoid_print
-      print('[api] network failure ($code): $diagnostic');
+      devLog('[api] network failure ($code): $diagnostic');
       return true;
     }());
   }

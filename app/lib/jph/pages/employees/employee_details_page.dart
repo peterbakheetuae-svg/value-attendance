@@ -15,6 +15,7 @@ import '../../widgets/app_background.dart';
 import '../../widgets/glass_dialog.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class EmployeeDetailsPage extends StatefulWidget {
   final Map<String, dynamic> employeeData;
@@ -234,13 +235,13 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
           _gmList = gms;
         });
       } else {
-        print('Failed to fetch employees: ${response["message"]}');
+        devLog('Failed to fetch employees: ${response["message"]}');
         setState(() {
           _ownersList = [];
         });
       }
     } catch (e) {
-      print('Error fetching owners: $e');
+      devLog('Error fetching owners: $e');
       setState(() {
         _ownersList = [];
       });

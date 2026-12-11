@@ -44,6 +44,7 @@ import '../../widgets/presence_box.dart';
 import '../../widgets/new_leads_box.dart';
 import '../../../core/platform_info.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class DashboardPageTeam extends StatefulWidget {
   final String uid;
@@ -176,10 +177,10 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
       if (widget.uid.isNotEmpty) {
         // لا نستخدم القيمة المرجعة، فقط نتحقق من عدم حدوث خطأ
         await NotificationService().sendTokenIfNeeded(widget.uid);
-        print('✅ تم إرسال FCM Token للمستخدم ${widget.uid} عند فتح لوحة التحكم');
+        devLog('✅ تم إرسال FCM Token للمستخدم ${widget.uid} عند فتح لوحة التحكم');
       }
     } catch (e) {
-      print('⚠️ فشل إرسال FCM Token: $e');
+      devLog('⚠️ فشل إرسال FCM Token: $e');
     }
   }
 
@@ -238,7 +239,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         await prefs.remove('${widget.uid}_break_start');
       }
     } catch (e) {
-      print('❌ خطأ في حفظ حالة المؤقتات: $e');
+      devLog('❌ خطأ في حفظ حالة المؤقتات: $e');
     }
   }
 
@@ -256,7 +257,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         _localBreakStart = DateTime.fromMillisecondsSinceEpoch(breakStartMillis);
       }
     } catch (e) {
-      print('❌ خطأ في استعادة حالة المؤقتات: $e');
+      devLog('❌ خطأ في استعادة حالة المؤقتات: $e');
     }
   }
 
@@ -265,7 +266,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('${widget.uid}_break_start');
     } catch (e) {
-      print('❌ خطأ في مسح وقت الاستراحة: $e');
+      devLog('❌ خطأ في مسح وقت الاستراحة: $e');
     }
   }
 
@@ -274,7 +275,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('${widget.uid}_work_start');
     } catch (e) {
-      print('❌ خطأ في مسح وقت العمل: $e');
+      devLog('❌ خطأ في مسح وقت العمل: $e');
     }
   }
 
@@ -431,7 +432,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         await _audioPlayer.play(AssetSource('sounds/bell_sound.mp3'));
       }
     } catch (e) {
-      print('Error playing sound: $e');
+      devLog('Error playing sound: $e');
       await _audioPlayer.play(AssetSource('sounds/notification.mp3'));
     }
   }

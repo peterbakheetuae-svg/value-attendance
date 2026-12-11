@@ -48,6 +48,7 @@ import '../../widgets/windows_attendance_card.dart';
 import '../../widgets/presence_box.dart';
 import '../../../core/platform_info.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class DashboardPage extends StatefulWidget {
   final String uid;
@@ -154,7 +155,7 @@ class _DashboardPageState extends State<DashboardPage>
         final notificationService = NotificationService();
         await notificationService.sendTokenIfNeeded(widget.uid);
       } catch (e) {
-        print('⚠️ فشل إرسال التوكن في لوحة التحكم: $e');
+        devLog('⚠️ فشل إرسال التوكن في لوحة التحكم: $e');
       }
     });
 
@@ -239,7 +240,7 @@ class _DashboardPageState extends State<DashboardPage>
         await prefs.remove('${widget.uid}_break_start');
       }
     } catch (e) {
-      print('❌ خطأ في حفظ حالة المؤقتات: $e');
+      devLog('❌ خطأ في حفظ حالة المؤقتات: $e');
     }
   }
 
@@ -258,7 +259,7 @@ class _DashboardPageState extends State<DashboardPage>
         _localBreakStart = DateTime.fromMillisecondsSinceEpoch(breakStartMillis);
       }
     } catch (e) {
-      print('❌ خطأ في استعادة حالة المؤقتات: $e');
+      devLog('❌ خطأ في استعادة حالة المؤقتات: $e');
     }
   }
 
@@ -268,7 +269,7 @@ class _DashboardPageState extends State<DashboardPage>
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('${widget.uid}_break_start');
     } catch (e) {
-      print('❌ خطأ في مسح وقت الاستراحة: $e');
+      devLog('❌ خطأ في مسح وقت الاستراحة: $e');
     }
   }
 
@@ -278,7 +279,7 @@ class _DashboardPageState extends State<DashboardPage>
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('${widget.uid}_work_start');
     } catch (e) {
-      print('❌ خطأ في مسح وقت العمل: $e');
+      devLog('❌ خطأ في مسح وقت العمل: $e');
     }
   }
 
@@ -419,7 +420,7 @@ class _DashboardPageState extends State<DashboardPage>
         final r = await f;
         if (r["success"] == true && mounted) setState(() => use(r));
       } catch (e) {
-        print('❌ خطأ في تحميل البيانات الإضافية: $e');
+        devLog('❌ خطأ في تحميل البيانات الإضافية: $e');
       }
     }
     await Future.wait([
@@ -1365,7 +1366,7 @@ class _DashboardPageState extends State<DashboardPage>
   // ✅ دوال للموافقة والرفض - محدثة
   Future<void> _approveLeaveRequest(String requestId) async {
     try {
-      print('✅ محاولة الموافقة على طلب الإجازة: $requestId');
+      devLog('✅ محاولة الموافقة على طلب الإجازة: $requestId');
 
       // تعيين حالة المعالجة
       setState(() {
@@ -1373,7 +1374,7 @@ class _DashboardPageState extends State<DashboardPage>
       });
 
       final result = await DashboardApi.approveLeaveRequest(requestId, widget.uid);
-      print('📊 نتيجة الموافقة على الإجازة: $result');
+      devLog('📊 نتيجة الموافقة على الإجازة: $result');
 
       // إزالة حالة المعالجة
       setState(() {
@@ -1413,7 +1414,7 @@ class _DashboardPageState extends State<DashboardPage>
         }
       }
     } catch (e) {
-      print('❌ خطأ في الموافقة على طلب الإجازة: $e');
+      devLog('❌ خطأ في الموافقة على طلب الإجازة: $e');
       setState(() {
         _processingRequests.remove('leave_$requestId');
       });
@@ -1432,7 +1433,7 @@ class _DashboardPageState extends State<DashboardPage>
 
   Future<void> _rejectLeaveRequest(String requestId) async {
     try {
-      print('❌ محاولة رفض طلب الإجازة: $requestId');
+      devLog('❌ محاولة رفض طلب الإجازة: $requestId');
 
       // تعيين حالة المعالجة
       setState(() {
@@ -1440,7 +1441,7 @@ class _DashboardPageState extends State<DashboardPage>
       });
 
       final result = await DashboardApi.rejectLeaveRequest(requestId, widget.uid);
-      print('📊 نتيجة رفض الإجازة: $result');
+      devLog('📊 نتيجة رفض الإجازة: $result');
 
       // إزالة حالة المعالجة
       setState(() {
@@ -1480,7 +1481,7 @@ class _DashboardPageState extends State<DashboardPage>
         }
       }
     } catch (e) {
-      print('❌ خطأ في رفض طلب الإجازة: $e');
+      devLog('❌ خطأ في رفض طلب الإجازة: $e');
       setState(() {
         _processingRequests.remove('leave_$requestId');
       });
@@ -1499,7 +1500,7 @@ class _DashboardPageState extends State<DashboardPage>
 
   Future<void> _approveLoanRequest(String requestId) async {
     try {
-      print('✅ محاولة الموافقة على طلب السلف: $requestId');
+      devLog('✅ محاولة الموافقة على طلب السلف: $requestId');
 
       // تعيين حالة المعالجة
       setState(() {
@@ -1507,7 +1508,7 @@ class _DashboardPageState extends State<DashboardPage>
       });
 
       final result = await DashboardApi.approveLoanRequest(requestId, widget.uid);
-      print('📊 نتيجة الموافقة على السلف: $result');
+      devLog('📊 نتيجة الموافقة على السلف: $result');
 
       // إزالة حالة المعالجة
       setState(() {
@@ -1547,7 +1548,7 @@ class _DashboardPageState extends State<DashboardPage>
         }
       }
     } catch (e) {
-      print('❌ خطأ في الموافقة على طلب السلف: $e');
+      devLog('❌ خطأ في الموافقة على طلب السلف: $e');
       setState(() {
         _processingRequests.remove('loan_$requestId');
       });
@@ -1566,7 +1567,7 @@ class _DashboardPageState extends State<DashboardPage>
 
   Future<void> _rejectLoanRequest(String requestId) async {
     try {
-      print('❌ محاولة رفض طلب السلف: $requestId');
+      devLog('❌ محاولة رفض طلب السلف: $requestId');
 
       // تعيين حالة المعالجة
       setState(() {
@@ -1574,7 +1575,7 @@ class _DashboardPageState extends State<DashboardPage>
       });
 
       final result = await DashboardApi.rejectLoanRequest(requestId, widget.uid);
-      print('📊 نتيجة رفض السلف: $result');
+      devLog('📊 نتيجة رفض السلف: $result');
 
       // إزالة حالة المعالجة
       setState(() {
@@ -1614,7 +1615,7 @@ class _DashboardPageState extends State<DashboardPage>
         }
       }
     } catch (e) {
-      print('❌ خطأ في رفض طلب السلف: $e');
+      devLog('❌ خطأ في رفض طلب السلف: $e');
       setState(() {
         _processingRequests.remove('loan_$requestId');
       });

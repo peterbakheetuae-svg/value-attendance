@@ -15,6 +15,7 @@ import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 import '../widgets/app_search_field.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class PublicHolidaysPage extends StatefulWidget {
   final String uid;
@@ -101,7 +102,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
     });
 
     try {
-      print('📅 بدء تحميل العطلات الرسمية...');
+      devLog('📅 بدء تحميل العطلات الرسمية...');
 
       // جلب العطلات والإحصائيات معاً
       final [holidaysRes, statsRes] = await Future.wait([
@@ -109,15 +110,15 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
         PublicHolidaysApi.getHolidaysStats(),
       ]);
 
-      print('📊 استجابة API للعطلات: ${holidaysRes.toString()}');
-      print('📊 استجابة API للإحصائيات: ${statsRes.toString()}');
+      devLog('📊 استجابة API للعطلات: ${holidaysRes.toString()}');
+      devLog('📊 استجابة API للإحصائيات: ${statsRes.toString()}');
 
       if (!mounted) return;
 
       if (holidaysRes["success"] == true && statsRes["success"] == true) {
-        print('✅ تم تحميل البيانات بنجاح');
-        print('📊 عدد العطلات: ${holidaysRes["holidays"]?.length ?? 0}');
-        print('📊 الإحصائيات: ${statsRes["stats"]}');
+        devLog('✅ تم تحميل البيانات بنجاح');
+        devLog('📊 عدد العطلات: ${holidaysRes["holidays"]?.length ?? 0}');
+        devLog('📊 الإحصائيات: ${statsRes["stats"]}');
 
         final holidays = List<dynamic>.from(holidaysRes["holidays"] ?? []);
         final stats = Map<String, dynamic>.from(statsRes["stats"] ?? {
@@ -145,10 +146,10 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
           _expandedCards = newExpandedCards;
         });
 
-        print('✅ تم تحميل ${_holidays.length} عطلة رسمية');
+        devLog('✅ تم تحميل ${_holidays.length} عطلة رسمية');
       } else {
         final errorMsg = holidaysRes["message"] ?? statsRes["message"] ?? "فشل في جلب البيانات";
-        print('❌ فشل في جلب البيانات: $errorMsg');
+        devLog('❌ فشل في جلب البيانات: $errorMsg');
         setState(() {
           _hasError = true;
           _errorMessage = errorMsg;
@@ -156,7 +157,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
         });
       }
     } catch (e) {
-      print('❌ خطأ غير متوقع في _loadHolidays: $e');
+      devLog('❌ خطأ غير متوقع في _loadHolidays: $e');
       if (!mounted) return;
 
       setState(() {
@@ -241,7 +242,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
         _filteredHolidays = filtered;
       });
     } catch (e) {
-      print('❌ خطأ في تطبيق الفلاتر: $e');
+      devLog('❌ خطأ في تطبيق الفلاتر: $e');
     }
   }
 
@@ -1439,7 +1440,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
             : '${diff.toString()} ${AppLocalizations.of(context, 'days')}';
       }
     } catch (e) {
-      print('❌ خطأ في تحليل التاريخ: $e');
+      devLog('❌ خطأ في تحليل التاريخ: $e');
     }
 
     final cardId = holiday['id']?.toString() ?? 'card_$index';

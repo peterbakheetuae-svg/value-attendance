@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'api_service.dart';
 import '../widgets/glass_ui.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
@@ -28,7 +29,7 @@ class NotificationService {
 
   Future<void> initialize({Function(String)? onNotificationTapCallback}) async {
     try {
-      print('🚀 بدء تهيئة خدمة الإشعارات...');
+      devLog('🚀 بدء تهيئة خدمة الإشعارات...');
 
       this.onNotificationTap = onNotificationTapCallback;
 
@@ -36,9 +37,9 @@ class NotificationService {
       await _setupFirebaseMessaging();
       await _requestPermissions();
 
-      print('✅ تم تهيئة خدمة الإشعارات بنجاح');
+      devLog('✅ تم تهيئة خدمة الإشعارات بنجاح');
     } catch (e) {
-      print('❌ خطأ في تهيئة خدمة الإشعارات: $e');
+      devLog('❌ خطأ في تهيئة خدمة الإشعارات: $e');
     }
   }
 
@@ -56,7 +57,7 @@ class NotificationService {
 
   Future<void> _setupLocalNotifications() async {
     try {
-      print('⚙️ تهيئة الإشعارات المحلية...');
+      devLog('⚙️ تهيئة الإشعارات المحلية...');
 
       const AndroidInitializationSettings androidSettings =
       AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -118,9 +119,9 @@ class NotificationService {
             ?.createNotificationChannel(channel);
       }
 
-      print('✅ تم تهيئة الإشعارات المحلية');
+      devLog('✅ تم تهيئة الإشعارات المحلية');
     } catch (e) {
-      print('❌ خطأ في تهيئة الإشعارات المحلية: $e');
+      devLog('❌ خطأ في تهيئة الإشعارات المحلية: $e');
     }
   }
 
@@ -135,9 +136,9 @@ class NotificationService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('fcm_token', token);
-      print('💾 تم حفظ FCM Token محلياً');
+      devLog('💾 تم حفظ FCM Token محلياً');
     } catch (e) {
-      print('❌ خطأ في حفظ التوكن: $e');
+      devLog('❌ خطأ في حفظ التوكن: $e');
     }
   }
 
@@ -151,7 +152,7 @@ class NotificationService {
     Map<String, dynamic>? data,
   }) async {
     try {
-      print('📤 عرض إشعار محلي: $title');
+      devLog('📤 عرض إشعار محلي: $title');
 
       // استخدام قائمة ثابتة لـ vibrationPattern
       final vibrationPattern = Int64List.fromList([0, 1000, 500, 1000]);
@@ -213,14 +214,14 @@ class NotificationService {
       );
 
 
-      print('✅ تم عرض الإشعار بنجاح');
+      devLog('✅ تم عرض الإشعار بنجاح');
     } catch (e) {
-      print('❌ خطأ في عرض الإشعار المحلي: $e');
+      devLog('❌ خطأ في عرض الإشعار المحلي: $e');
     }
   }
 
   void _handleNotificationTap(String payload) {
-    print('🖱️ تم النقر على إشعار من نوع: $payload');
+    devLog('🖱️ تم النقر على إشعار من نوع: $payload');
 
     if (onNotificationTap != null) {
       onNotificationTap!(payload);
@@ -272,7 +273,7 @@ class NotificationService {
   // دالة لإرسال التوكن إلى السيرفر - محسنة مع معالجة الأخطاء
   Future<Map<String, dynamic>> sendTokenToServer(String userId, String token) async {
     try {
-      print('📤 إرسال التوكن إلى السيرفر للمستخدم: $userId');
+      devLog('📤 إرسال التوكن إلى السيرفر للمستخدم: $userId');
 
       final response = await ApiService.post({
         'action': 'updateFcmToken',
@@ -281,7 +282,7 @@ class NotificationService {
       });
 
       if (response['success'] == true) {
-        print('✅ تم إرسال التوكن بنجاح');
+        devLog('✅ تم إرسال التوكن بنجاح');
 
         // حفظ حالة الإرسال في SharedPreferences
         final prefs = await SharedPreferences.getInstance();
@@ -293,7 +294,7 @@ class NotificationService {
           'message': 'تم تحديث التوكن بنجاح'
         };
       } else {
-        print('❌ فشل إرسال التوكن: ${response['error'] ?? response['message']}');
+        devLog('❌ فشل إرسال التوكن: ${response['error'] ?? response['message']}');
         return {
           'success': false,
           'message': response['error'] ?? response['message'] ?? 'فشل في إرسال التوكن',
@@ -301,7 +302,7 @@ class NotificationService {
         };
       }
     } catch (e) {
-      print('❌ خطأ في إرسال FCM Token: $e');
+      devLog('❌ خطأ في إرسال FCM Token: $e');
       return {
         'success': false,
         'error': 'خطأ في الاتصال بالخادم: $e'
@@ -315,7 +316,7 @@ class NotificationService {
       final prefs = await SharedPreferences.getInstance();
       return prefs.getBool('fcm_token_sent_$userId') ?? false;
     } catch (e) {
-      print('❌ خطأ في التحقق من حالة التوكن: $e');
+      devLog('❌ خطأ في التحقق من حالة التوكن: $e');
       return false;
     }
   }
@@ -328,23 +329,23 @@ class NotificationService {
       if (!tokenSent) {
         final token = await getDeviceToken();
         if (token != null) {
-          print('🔄 إرسال التوكن للمستخدم $userId لأول مرة...');
+          devLog('🔄 إرسال التوكن للمستخدم $userId لأول مرة...');
           await sendTokenToServer(userId, token);
         } else {
-          print('⚠️ لا يوجد توكن متاح للإرسال');
+          devLog('⚠️ لا يوجد توكن متاح للإرسال');
         }
       } else {
-        print('✅ التوكن قد تم إرساله مسبقاً للمستخدم: $userId');
+        devLog('✅ التوكن قد تم إرساله مسبقاً للمستخدم: $userId');
       }
     } catch (e) {
-      print('❌ خطأ في إرسال التوكن عند الحاجة: $e');
+      devLog('❌ خطأ في إرسال التوكن عند الحاجة: $e');
     }
   }
 
   // دالة جديدة: إعادة تفعيل الإشعارات
   Future<Map<String, dynamic>> reactivateNotifications(String userId) async {
     try {
-      print('🔄 محاولة إعادة تفعيل الإشعارات للمستخدم: $userId');
+      devLog('🔄 محاولة إعادة تفعيل الإشعارات للمستخدم: $userId');
 
       // 1. الحصول على التوكن الجديد
       final String? newToken = await getDeviceToken();
@@ -372,7 +373,7 @@ class NotificationService {
         return result;
       }
     } catch (e) {
-      print('❌ خطأ في إعادة تفعيل الإشعارات: $e');
+      devLog('❌ خطأ في إعادة تفعيل الإشعارات: $e');
       return {
         'success': false,
         'error': 'خطأ في إعادة التفعيل: $e'
@@ -413,19 +414,19 @@ class NotificationService {
         final tokenSent = await isTokenSent(lastUserId);
 
         if (!tokenSent) {
-          print('🔄 إرسال التوكن المحدث للمستخدم: $lastUserId');
+          devLog('🔄 إرسال التوكن المحدث للمستخدم: $lastUserId');
           await sendTokenToServer(lastUserId, token);
         }
       }
     } catch (e) {
-      print('❌ خطأ في إرسال التوكن عند التحديث: $e');
+      devLog('❌ خطأ في إرسال التوكن عند التحديث: $e');
     }
   }
 
   // دالة لجلب إشعارات المستخدم من السيرفر
   Future<Map<String, dynamic>> getUserNotifications(String userId, {int limit = 50}) async {
     try {
-      print('📡 جلب إشعارات للمستخدم: $userId');
+      devLog('📡 جلب إشعارات للمستخدم: $userId');
 
       final response = await ApiService.post({
         'action': 'getUserNotifications',
@@ -433,7 +434,7 @@ class NotificationService {
         'limit': limit,
       });
 
-      print('📥 استجابة API للإشعارات: ${response.toString()}');
+      devLog('📥 استجابة API للإشعارات: ${response.toString()}');
 
       if (response['success'] == true) {
         List<Map<String, dynamic>> notifications = [];
@@ -444,7 +445,7 @@ class NotificationService {
               if (notif is Map<String, dynamic>) {
                 final bool readStatus = _convertToBool(notif['read']);
 
-                print('🔍 تحويل حقل read: "${notif['read']}" → $readStatus');
+                devLog('🔍 تحويل حقل read: "${notif['read']}" → $readStatus');
 
                 notifications.add({
                   'id': notif['id']?.toString() ?? '',
@@ -457,28 +458,28 @@ class NotificationService {
                 });
               }
             } catch (e) {
-              print('⚠️ خطأ في تحويل إشعار: $e');
-              print('⚠️ بيانات الإشعار المضطرب: $notif');
+              devLog('⚠️ خطأ في تحويل إشعار: $e');
+              devLog('⚠️ بيانات الإشعار المضطرب: $notif');
               continue;
             }
           }
         }
 
-        print('✅ تم جلب ${notifications.length} إشعار للمستخدم $userId');
+        devLog('✅ تم جلب ${notifications.length} إشعار للمستخدم $userId');
         return {
           'success': true,
           'notifications': notifications,
           'count': notifications.length,
         };
       } else {
-        print('❌ فشل جلب إشعارات المستخدم: ${response['message']}');
+        devLog('❌ فشل جلب إشعارات المستخدم: ${response['message']}');
         return {
           'success': false,
           'message': response['message'] ?? 'فشل في جلب الإشعارات'
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب إشعارات المستخدم: $e');
+      devLog('❌ خطأ في جلب إشعارات المستخدم: $e');
       return {
         'success': false,
         'error': e.toString(),
@@ -491,7 +492,7 @@ class NotificationService {
   // دالة لتعليم إشعار كمقروء
   Future<Map<String, dynamic>> markNotificationAsRead(String notificationId) async {
     try {
-      print('📝 تعليم الإشعار كمقروء: $notificationId');
+      devLog('📝 تعليم الإشعار كمقروء: $notificationId');
 
       final response = await ApiService.post({
         'action': 'markNotificationAsRead',
@@ -499,14 +500,14 @@ class NotificationService {
       });
 
       if (response['success'] == true) {
-        print('✅ تم تعليم الإشعار كمقروء');
+        devLog('✅ تم تعليم الإشعار كمقروء');
         return {'success': true, 'message': 'تم تعليم الإشعار كمقروء'};
       } else {
-        print('❌ فشل تعليم الإشعار كمقروء: ${response['message']}');
+        devLog('❌ فشل تعليم الإشعار كمقروء: ${response['message']}');
         return {'success': false, 'message': response['message'] ?? 'فشل في تحديث حالة الإشعار'};
       }
     } catch (e) {
-      print('❌ خطأ في تعليم الإشعار كمقروء: $e');
+      devLog('❌ خطأ في تعليم الإشعار كمقروء: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -514,7 +515,7 @@ class NotificationService {
   // دالة لتعليم جميع إشعارات المستخدم كمقروءة
   Future<Map<String, dynamic>> markAllNotificationsAsRead(String userId) async {
     try {
-      print('📝 تعليم جميع إشعارات المستخدم كمقروءة: $userId');
+      devLog('📝 تعليم جميع إشعارات المستخدم كمقروءة: $userId');
 
       final response = await ApiService.post({
         'action': 'markAllNotificationsAsRead',
@@ -522,14 +523,14 @@ class NotificationService {
       });
 
       if (response['success'] == true) {
-        print('✅ تم تعليم جميع الإشعارات كمقروءة');
+        devLog('✅ تم تعليم جميع الإشعارات كمقروءة');
         return {'success': true, 'message': 'تم تعليم جميع الإشعارات كمقروءة'};
       } else {
-        print('❌ فشل تعليم جميع الإشعارات كمقروءة: ${response['message']}');
+        devLog('❌ فشل تعليم جميع الإشعارات كمقروءة: ${response['message']}');
         return {'success': false, 'message': response['message'] ?? 'فشل في تحديث حالة الإشعارات'};
       }
     } catch (e) {
-      print('❌ خطأ في تعليم جميع الإشعارات كمقروءة: $e');
+      devLog('❌ خطأ في تعليم جميع الإشعارات كمقروءة: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -537,7 +538,7 @@ class NotificationService {
   // دالة لحذف إشعار
   Future<Map<String, dynamic>> deleteNotification(String notificationId) async {
     try {
-      print('🗑️ حذف الإشعار: $notificationId');
+      devLog('🗑️ حذف الإشعار: $notificationId');
 
       final response = await ApiService.post({
         'action': 'deleteNotification',
@@ -545,14 +546,14 @@ class NotificationService {
       });
 
       if (response['success'] == true) {
-        print('✅ تم حذف الإشعار');
+        devLog('✅ تم حذف الإشعار');
         return {'success': true, 'message': 'تم حذف الإشعار'};
       } else {
-        print('❌ فشل حذف الإشعار: ${response['message']}');
+        devLog('❌ فشل حذف الإشعار: ${response['message']}');
         return {'success': false, 'message': response['message'] ?? 'فشل في حذف الإشعار'};
       }
     } catch (e) {
-      print('❌ خطأ في حذف الإشعار: $e');
+      devLog('❌ خطأ في حذف الإشعار: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -560,7 +561,7 @@ class NotificationService {
   // دالة لحذف جميع إشعارات المستخدم
   Future<Map<String, dynamic>> clearAllNotifications(String userId) async {
     try {
-      print('🗑️ حذف جميع إشعارات المستخدم: $userId');
+      devLog('🗑️ حذف جميع إشعارات المستخدم: $userId');
 
       final response = await ApiService.post({
         'action': 'clearAllNotifications',
@@ -568,14 +569,14 @@ class NotificationService {
       });
 
       if (response['success'] == true) {
-        print('✅ تم حذف جميع الإشعارات');
+        devLog('✅ تم حذف جميع الإشعارات');
         return {'success': true, 'message': 'تم حذف جميع الإشعارات'};
       } else {
-        print('❌ فشل حذف جميع الإشعارات: ${response['message']}');
+        devLog('❌ فشل حذف جميع الإشعارات: ${response['message']}');
         return {'success': false, 'message': response['message'] ?? 'فشل في حذف الإشعارات'};
       }
     } catch (e) {
-      print('❌ خطأ في حذف جميع الإشعارات: $e');
+      devLog('❌ خطأ في حذف جميع الإشعارات: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -590,9 +591,9 @@ class NotificationService {
   Future<void> cancelAllLocalNotifications() async {
     try {
       await _flutterLocalNotificationsPlugin.cancelAll();
-      print('🗑️ تم مسح جميع الإشعارات المحلية');
+      devLog('🗑️ تم مسح جميع الإشعارات المحلية');
     } catch (e) {
-      print('❌ خطأ في مسح الإشعارات المحلية: $e');
+      devLog('❌ خطأ في مسح الإشعارات المحلية: $e');
     }
   }
 
@@ -619,7 +620,7 @@ class NotificationService {
         'vibrationEnabled': prefs.getBool('notification_vibration') ?? true,
       };
     } catch (e) {
-      print('❌ خطأ في الحصول على إعدادات الإشعارات: $e');
+      devLog('❌ خطأ في الحصول على إعدادات الإشعارات: $e');
       return {
         'pushEnabled': true,
         'soundEnabled': true,
@@ -649,16 +650,16 @@ class NotificationService {
         await prefs.setBool('notification_vibration', vibrationEnabled);
       }
 
-      print('⚙️ تم تحديث إعدادات الإشعارات');
+      devLog('⚙️ تم تحديث إعدادات الإشعارات');
     } catch (e) {
-      print('❌ خطأ في تحديث إعدادات الإشعارات: $e');
+      devLog('❌ خطأ في تحديث إعدادات الإشعارات: $e');
     }
   }
 
   // تسجيل مستخدم جديد في نظام الإشعارات
   Future<Map<String, dynamic>> registerUserForNotifications(String userId, String name) async {
     try {
-      print('👤 تسجيل مستخدم للإشعارات: $userId');
+      devLog('👤 تسجيل مستخدم للإشعارات: $userId');
 
       // الحصول على التوكن
       final String? deviceToken = await getDeviceToken();
@@ -679,7 +680,7 @@ class NotificationService {
 
       return {'success': true, 'message': 'تم تسجيل المستخدم للإشعارات بنجاح'};
     } catch (e) {
-      print('❌ خطأ في تسجيل المستخدم للإشعارات: $e');
+      devLog('❌ خطأ في تسجيل المستخدم للإشعارات: $e');
       return {'success': false, 'error': e.toString()};
     }
   }
@@ -687,14 +688,14 @@ class NotificationService {
   // إلغاء تسجيل مستخدم من نظام الإشعارات
   Future<Map<String, dynamic>> unregisterUserFromNotifications(String userId) async {
     try {
-      print('👤 إلغاء تسجيل مستخدم من الإشعارات: $userId');
+      devLog('👤 إلغاء تسجيل مستخدم من الإشعارات: $userId');
 
       // إلغاء الاشتراك من المواضيع
       await unsubscribeFromTopics(userId);
 
       return {'success': true, 'message': 'تم إلغاء تسجيل المستخدم من الإشعارات'};
     } catch (e) {
-      print('❌ خطأ في إلغاء تسجيل المستخدم من الإشعارات: $e');
+      devLog('❌ خطأ في إلغاء تسجيل المستخدم من الإشعارات: $e');
       return {'success': false, 'error': e.toString()};
     }
   }

@@ -1,5 +1,6 @@
 // services/advance_request_api.dart
 import 'api_service.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class AdvanceRequestApi {
   // إرسال طلب سلف/مصاريف جديد (للموظف نفسه)
@@ -21,14 +22,14 @@ class AdvanceRequestApi {
       "image": image ?? "",
     };
 
-    print('📤 إرسال طلب سلفة/مصاريف:');
-    print('  action: ${data["action"]}');
-    print('  uid: $uid');
-    print('  requestType: $requestType');
-    print('  month: $month');
-    print('  amount: $amount');
-    print('  note: ${note.length} حرف');
-    print('  image: ${image != null ? "موجود" : "غير موجود"}');
+    devLog('📤 إرسال طلب سلفة/مصاريف:');
+    devLog('  action: ${data["action"]}');
+    devLog('  uid: $uid');
+    devLog('  requestType: $requestType');
+    devLog('  month: $month');
+    devLog('  amount: $amount');
+    devLog('  note: ${note.length} حرف');
+    devLog('  image: ${image != null ? "موجود" : "غير موجود"}');
 
     return ApiService.post(data);
   }
@@ -59,24 +60,24 @@ class AdvanceRequestApi {
       "status": status,
     };
 
-    print('📤 إرسال طلب سلفة/مصاريف من قبل المدير:');
-    print('  action: ${data["action"]}');
-    print('  uid (المدير): $uid');
-    print('  employeeId: $employeeId');
-    print('  requestType: $requestType');
-    print('  month: $month');
-    print('  amount: $amount');
-    print('  note: ${note.length} حرف');
-    print('  image: ${image != null ? "موجود" : "غير موجود"}');
-    print('  ceoConfirm: $ceoConfirm');
-    print('  status: $status');
+    devLog('📤 إرسال طلب سلفة/مصاريف من قبل المدير:');
+    devLog('  action: ${data["action"]}');
+    devLog('  uid (المدير): $uid');
+    devLog('  employeeId: $employeeId');
+    devLog('  requestType: $requestType');
+    devLog('  month: $month');
+    devLog('  amount: $amount');
+    devLog('  note: ${note.length} حرف');
+    devLog('  image: ${image != null ? "موجود" : "غير موجود"}');
+    devLog('  ceoConfirm: $ceoConfirm');
+    devLog('  status: $status');
 
     return ApiService.post(data);
   }
 
   // جلب طلبات السلف والمصاريف للمستخدم
   static Future<Map<String, dynamic>> getAdvanceRequests(String uid) async {
-    print('📤 جلب طلبات السلف/المصاريف لـ UID: $uid');
+    devLog('📤 جلب طلبات السلف/المصاريف لـ UID: $uid');
 
     final result = await ApiService.post({
       "action": "getAdvanceRequests",
@@ -112,9 +113,9 @@ class AdvanceRequestApi {
     required String uid,
     required String requestId,
   }) async {
-    print('🗑️ إلغاء طلب السلف/المصاريف:');
-    print('  uid: $uid');
-    print('  requestId: $requestId');
+    devLog('🗑️ إلغاء طلب السلف/المصاريف:');
+    devLog('  uid: $uid');
+    devLog('  requestId: $requestId');
 
     return ApiService.post({
       "action": "cancelAdvanceRequest",
@@ -126,13 +127,13 @@ class AdvanceRequestApi {
   // جلب جميع طلبات السلف والمصاريف (للمدير/صاحب العمل)
   static Future<Map<String, dynamic>> getAllAdvanceRequests() async {
     try {
-      print('👔 جلب جميع طلبات السلف/المصاريف (للمدير)');
+      devLog('👔 جلب جميع طلبات السلف/المصاريف (للمدير)');
 
       final result = await ApiService.post({
         "action": "getAllAdvanceRequests",
       });
 
-      print('📊 استجابة جلب جميع طلبات السلف/المصاريف: ${result.toString()}');
+      devLog('📊 استجابة جلب جميع طلبات السلف/المصاريف: ${result.toString()}');
 
       if (result["success"] == true) {
         final stats = result["stats"] ?? {};
@@ -168,7 +169,7 @@ class AdvanceRequestApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب جميع طلبات السلف/المصاريف: $e');
+      devLog('❌ خطأ في جلب جميع طلبات السلف/المصاريف: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال بالخادم: $e",
@@ -189,14 +190,14 @@ class AdvanceRequestApi {
   // الموافقة على طلب سلف/مصاريف
   static Future<Map<String, dynamic>> approveAdvanceRequest(String requestId, String uid) async {
     try {
-      print('✅ الموافقة على طلب سلفة/مصاريف: $requestId بواسطة $uid');
+      devLog('✅ الموافقة على طلب سلفة/مصاريف: $requestId بواسطة $uid');
       return await ApiService.post({
         "action": "approveAdvanceRequest",
         "requestId": requestId,
         "uid": uid,
       });
     } catch (e) {
-      print('❌ خطأ في الموافقة على طلب السلفة/المصاريف: $e');
+      devLog('❌ خطأ في الموافقة على طلب السلفة/المصاريف: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -207,14 +208,14 @@ class AdvanceRequestApi {
   // رفض طلب سلف/مصاريف
   static Future<Map<String, dynamic>> rejectAdvanceRequest(String requestId, String uid) async {
     try {
-      print('❌ رفض طلب سلفة/مصاريف: $requestId بواسطة $uid');
+      devLog('❌ رفض طلب سلفة/مصاريف: $requestId بواسطة $uid');
       return await ApiService.post({
         "action": "rejectAdvanceRequest",
         "requestId": requestId,
         "uid": uid,
       });
     } catch (e) {
-      print('❌ خطأ في رفض طلب السلفة/المصاريف: $e');
+      devLog('❌ خطأ في رفض طلب السلفة/المصاريف: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -225,14 +226,14 @@ class AdvanceRequestApi {
   // تأكيد استلام طلب سلف/مصاريف
   static Future<Map<String, dynamic>> confirmReceiptAdvanceRequest(String requestId, String uid) async {
     try {
-      print('✅ تأكيد استلام طلب سلفة/مصاريف: $requestId بواسطة $uid');
+      devLog('✅ تأكيد استلام طلب سلفة/مصاريف: $requestId بواسطة $uid');
       return await ApiService.post({
         "action": "confirmReceiptAdvanceRequest",
         "requestId": requestId,
         "uid": uid,
       });
     } catch (e) {
-      print('❌ خطأ في تأكيد استلام طلب السلفة/المصاريف: $e');
+      devLog('❌ خطأ في تأكيد استلام طلب السلفة/المصاريف: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"

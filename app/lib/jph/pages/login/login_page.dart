@@ -21,6 +21,7 @@ import 'forgot_password_page.dart';
 import '../../widgets/glass_ui.dart';
 import '../attendance/attendance_report_page.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -155,7 +156,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
           await prefs.setString('last_logged_in_user', response["uid"]?.toString() ?? '');
         }
       } catch (tokenError) {
-        print('⚠️ فشل إرسال التوكن: $tokenError');
+        devLog('⚠️ فشل إرسال التوكن: $tokenError');
       }
 
       if (!mounted) return;

@@ -1,4 +1,5 @@
 import 'api_service.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class NotificationApi {
   /// إرسال إشعار جديد
@@ -11,11 +12,11 @@ class NotificationApi {
     required String content,
   }) async {
     try {
-      print('📤 إرسال إشعار جديد:');
-      print('  المرسل: $senderName ($senderId)');
-      print('  الفئة: $category');
-      print('  المستلمين: ${recipients.length}');
-      print('  العنوان: $title');
+      devLog('📤 إرسال إشعار جديد:');
+      devLog('  المرسل: $senderName ($senderId)');
+      devLog('  الفئة: $category');
+      devLog('  المستلمين: ${recipients.length}');
+      devLog('  العنوان: $title');
 
       final data = {
         "action": "sendNotification",
@@ -29,7 +30,7 @@ class NotificationApi {
 
       return await ApiService.post(data);
     } catch (e) {
-      print('❌ خطأ في إرسال الإشعار: $e');
+      devLog('❌ خطأ في إرسال الإشعار: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -40,14 +41,14 @@ class NotificationApi {
   /// جلب الإشعارات المرسلة من قبل مستخدم
   static Future<Map<String, dynamic>> getSentNotifications(String senderId) async {
     try {
-      print('📤 جلب الإشعارات المرسلة للمستخدم: $senderId');
+      devLog('📤 جلب الإشعارات المرسلة للمستخدم: $senderId');
 
       final result = await ApiService.post({
         "action": "getSentNotifications",
         "senderId": senderId,
       });
 
-      print('📊 استجابة جلب الإشعارات المرسلة: ${result.toString()}');
+      devLog('📊 استجابة جلب الإشعارات المرسلة: ${result.toString()}');
 
       if (result["success"] == true) {
         return {
@@ -65,7 +66,7 @@ class NotificationApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب الإشعارات المرسلة: $e');
+      devLog('❌ خطأ في جلب الإشعارات المرسلة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e",
@@ -78,14 +79,14 @@ class NotificationApi {
   /// جلب إشعارات مستلمة لمستخدم
   static Future<Map<String, dynamic>> getReceivedNotifications(String userId) async {
     try {
-      print('📤 جلب الإشعارات المستلمة للمستخدم: $userId');
+      devLog('📤 جلب الإشعارات المستلمة للمستخدم: $userId');
 
       final result = await ApiService.post({
         "action": "getReceivedNotifications",
         "userId": userId,
       });
 
-      print('📊 استجابة جلب الإشعارات المستلمة: ${result.toString()}');
+      devLog('📊 استجابة جلب الإشعارات المستلمة: ${result.toString()}');
 
       if (result["success"] == true) {
         return {
@@ -103,7 +104,7 @@ class NotificationApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب الإشعارات المستلمة: $e');
+      devLog('❌ خطأ في جلب الإشعارات المستلمة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e",
@@ -116,14 +117,14 @@ class NotificationApi {
   /// تعليم إشعار كمقروء
   static Future<Map<String, dynamic>> markAsRead(String notificationId, String userId) async {
     try {
-      print('✅ تعليم إشعار كمقروء: $notificationId');
+      devLog('✅ تعليم إشعار كمقروء: $notificationId');
       return await ApiService.post({
         "action": "markNotificationAsRead",
         "notificationId": notificationId,
         "userId": userId,
       });
     } catch (e) {
-      print('❌ خطأ في تعليم الإشعار كمقروء: $e');
+      devLog('❌ خطأ في تعليم الإشعار كمقروء: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -134,14 +135,14 @@ class NotificationApi {
   /// حذف إشعار
   static Future<Map<String, dynamic>> deleteNotification(String notificationId, String userId) async {
     try {
-      print('🗑️ حذف إشعار: $notificationId');
+      devLog('🗑️ حذف إشعار: $notificationId');
       return await ApiService.post({
         "action": "deleteNotification",
         "notificationId": notificationId,
         "userId": userId,
       });
     } catch (e) {
-      print('❌ خطأ في حذف الإشعار: $e');
+      devLog('❌ خطأ في حذف الإشعار: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"

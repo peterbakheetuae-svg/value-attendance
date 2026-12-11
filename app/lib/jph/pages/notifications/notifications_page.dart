@@ -12,6 +12,7 @@ import 'Send_Notifications_Page.dart'; // 🔥 استيراد صفحة إرسا�
 import '../../widgets/glass_dialog.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class NotificationsPage extends StatefulWidget {
   final String uid;
@@ -100,7 +101,7 @@ class NotificationItem {
         parsedTimestamp = DateTime.now();
       }
     } catch (e) {
-      print('⚠️ خطأ في تحويل التاريخ: $ts');
+      devLog('⚠️ خطأ في تحويل التاريخ: $ts');
       parsedTimestamp = DateTime.now();
     }
 
@@ -231,7 +232,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     });
 
     try {
-      print('📡 جلب الإشعارات للمستخدم: ${widget.uid}');
+      devLog('📡 جلب الإشعارات للمستخدم: ${widget.uid}');
 
       // استخدام NotificationService لجلب الإشعارات
       final response = await _notificationService.getUserNotifications(widget.uid, limit: 50);
@@ -255,9 +256,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
         // 🔥 تحديث حالة الإشعارات في AppController
         final appController = Provider.of<AppController>(context, listen: false);
         appController.updateNotificationStatus(unreadCount > 0, notifications.isNotEmpty);
-        print('✅ تم تحديث AppController: unread=${unreadCount > 0}, any=${notifications.isNotEmpty}');
+        devLog('✅ تم تحديث AppController: unread=${unreadCount > 0}, any=${notifications.isNotEmpty}');
 
-        print('✅ تم تحميل ${notifications.length} إشعار');
+        devLog('✅ تم تحميل ${notifications.length} إشعار');
       } else {
         setState(() {
           hasError = true;
@@ -265,11 +266,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
           loading = false;
         });
 
-        print('❌ خطأ في جلب الإشعارات: $errorMessage');
+        devLog('❌ خطأ في جلب الإشعارات: $errorMessage');
 
       }
     } catch (e) {
-      print('❌ خطأ غير متوقع: $e');
+      devLog('❌ خطأ غير متوقع: $e');
 
       if (!mounted) return;
 
@@ -311,7 +312,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         _showErrorSnackbar(result['message'] ?? 'فشل في تحديث حالة الإشعار');
       }
     } catch (e) {
-      print('❌ خطأ في تحديث حالة الإشعار: $e');
+      devLog('❌ خطأ في تحديث حالة الإشعار: $e');
       _showErrorSnackbar('فشل في تحديث حالة الإشعار');
     }
   }
@@ -343,7 +344,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         _showErrorSnackbar(result['message'] ?? 'فشل في تعليم جميع الإشعارات كمقروءة');
       }
     } catch (e) {
-      print('❌ خطأ في تعليم جميع الإشعارات كمقروءة: $e');
+      devLog('❌ خطأ في تعليم جميع الإشعارات كمقروءة: $e');
       _showErrorSnackbar('فشل في تعليم جميع الإشعارات كمقروءة');
     }
   }
@@ -366,7 +367,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         _showErrorSnackbar(result['message'] ?? 'فشل في حذف الإشعار');
       }
     } catch (e) {
-      print('❌ خطأ في حذف الإشعار: $e');
+      devLog('❌ خطأ في حذف الإشعار: $e');
       _showErrorSnackbar('فشل في حذف الإشعار');
     }
   }
@@ -403,7 +404,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   _showErrorSnackbar(result['message'] ?? 'فشل في حذف جميع الإشعارات');
                 }
               } catch (e) {
-                print('❌ خطأ في حذف جميع الإشعارات: $e');
+                devLog('❌ خطأ في حذف جميع الإشعارات: $e');
                 _showErrorSnackbar('فشل في حذف جميع الإشعارات');
               }
             },

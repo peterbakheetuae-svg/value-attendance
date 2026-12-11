@@ -1,4 +1,5 @@
 import 'api_service.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class LeaveRequestApi {
   static Future<Map<String, dynamic>> submitLeaveRequest({
@@ -20,10 +21,10 @@ class LeaveRequestApi {
         "image": image ?? "",
       };
 
-      print('📤 إرسال طلب إجازة: $data');
+      devLog('📤 إرسال طلب إجازة: $data');
       return await ApiService.post(data);
     } catch (e) {
-      print('❌ خطأ في إرسال طلب الإجازة: $e');
+      devLog('❌ خطأ في إرسال طلب الإجازة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -33,14 +34,14 @@ class LeaveRequestApi {
 
   static Future<Map<String, dynamic>> getLeaveRequests(String uid) async {
     try {
-      print('📤 جلب طلبات الإجازة لـ UID: $uid');
+      devLog('📤 جلب طلبات الإجازة لـ UID: $uid');
 
       final result = await ApiService.post({
         "action": "getLeaveRequests",
         "uid": uid,
       });
 
-      print('📊 استجابة جلب طلبات الإجازة للمستخدم: ${result.toString()}');
+      devLog('📊 استجابة جلب طلبات الإجازة للمستخدم: ${result.toString()}');
 
       // تحسين معالجة الاستجابة
       if (result["success"] == true) {
@@ -72,7 +73,7 @@ class LeaveRequestApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب طلبات الإجازة للمستخدم: $e');
+      devLog('❌ خطأ في جلب طلبات الإجازة للمستخدم: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e",
@@ -114,15 +115,15 @@ class LeaveRequestApi {
       "status": "مقبؤل",
     };
 
-    print('📤 إرسال طلب إجازة من قبل المدير:');
-    print('  action: ${data["action"]}');
-    print('  uid (المدير): $uid');
-    print('  employeeId: $employeeId');
-    print('  leaveType: $leaveType');
-    print('  fromDate: $fromDate');
-    print('  toDate: $toDate');
-    print('  reason: $reason');
-    print('  image: ${image != null ? "موجود" : "غير موجود"}');
+    devLog('📤 إرسال طلب إجازة من قبل المدير:');
+    devLog('  action: ${data["action"]}');
+    devLog('  uid (المدير): $uid');
+    devLog('  employeeId: $employeeId');
+    devLog('  leaveType: $leaveType');
+    devLog('  fromDate: $fromDate');
+    devLog('  toDate: $toDate');
+    devLog('  reason: $reason');
+    devLog('  image: ${image != null ? "موجود" : "غير موجود"}');
 
     return ApiService.post(data);
   }
@@ -132,13 +133,13 @@ class LeaveRequestApi {
   /// ✅ جلب جميع طلبات الإجازة (للمدير/صاحب العمل)
   static Future<Map<String, dynamic>> getAllLeaveRequests() async {
     try {
-      print('👔 جلب جميع طلبات الإجازة (للمدير)');
+      devLog('👔 جلب جميع طلبات الإجازة (للمدير)');
 
       final result = await ApiService.post({
         "action": "getAllLeaveRequests",
       });
 
-      print('📊 استجابة جلب جميع طلبات الإجازة: ${result.toString()}');
+      devLog('📊 استجابة جلب جميع طلبات الإجازة: ${result.toString()}');
 
       // تحسين معالجة الاستجابة بناءً على تنسيق ReqBin
       if (result["success"] == true) {
@@ -172,7 +173,7 @@ class LeaveRequestApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب جميع طلبات الإجازة: $e');
+      devLog('❌ خطأ في جلب جميع طلبات الإجازة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال بالخادم: $e",
@@ -191,14 +192,14 @@ class LeaveRequestApi {
   /// ✅ الموافقة على طلب إجازة
   static Future<Map<String, dynamic>> approveLeaveRequest(String requestId, String uid) async {
     try {
-      print('✅ الموافقة على طلب إجازة: $requestId بواسطة $uid');
+      devLog('✅ الموافقة على طلب إجازة: $requestId بواسطة $uid');
       return await ApiService.post({
         "action": "approve_leave_request",
         "request_id": requestId,
         "uid": uid,
       });
     } catch (e) {
-      print('❌ خطأ في الموافقة على طلب الإجازة: $e');
+      devLog('❌ خطأ في الموافقة على طلب الإجازة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -209,14 +210,14 @@ class LeaveRequestApi {
   /// ✅ رفض طلب إجازة
   static Future<Map<String, dynamic>> rejectLeaveRequest(String requestId, String uid) async {
     try {
-      print('❌ رفض طلب إجازة: $requestId بواسطة $uid');
+      devLog('❌ رفض طلب إجازة: $requestId بواسطة $uid');
       return await ApiService.post({
         "action": "reject_leave_request",
         "request_id": requestId,
         "uid": uid,
       });
     } catch (e) {
-      print('❌ خطأ في رفض طلب الإجازة: $e');
+      devLog('❌ خطأ في رفض طلب الإجازة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"
@@ -230,9 +231,9 @@ class LeaveRequestApi {
     required String requestId,
   }) async {
     try {
-      print('🗑️ إلغاء طلب الإجازة:');
-      print('  uid: $uid');
-      print('  requestId: $requestId');
+      devLog('🗑️ إلغاء طلب الإجازة:');
+      devLog('  uid: $uid');
+      devLog('  requestId: $requestId');
 
       return await ApiService.post({
         "action": "cancelLeaveRequest",
@@ -240,7 +241,7 @@ class LeaveRequestApi {
         "requestId": requestId,
       });
     } catch (e) {
-      print('❌ خطأ في إلغاء طلب الإجازة: $e');
+      devLog('❌ خطأ في إلغاء طلب الإجازة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e"

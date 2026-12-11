@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 import 'uuid_v4.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class CaptureResult {
   final File file;
@@ -128,10 +129,10 @@ class CameraService {
         format: CompressFormat.jpeg,
       );
 
-      print('📸 حجم الصورة: ${originalBytes.length ~/ 1024}KB -> ${compressedBytes.length ~/ 1024}KB');
+      devLog('📸 حجم الصورة: ${originalBytes.length ~/ 1024}KB -> ${compressedBytes.length ~/ 1024}KB');
       return compressedBytes;
     } catch (e) {
-      print('⚠️ خطأ في ضغط الصورة: $e');
+      devLog('⚠️ خطأ في ضغط الصورة: $e');
       // في حالة فشل الضغط، إرجاع الصورة الأصلية
       return originalBytes;
     }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'api_service.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class DashboardApi {
   /// 🟢 بيانات لوحة التحكم الأساسية
@@ -134,7 +135,7 @@ class DashboardApi {
 
   /// 🟢 ديبق: طباعة تفاصيل الطلب
   static void debugRequest(String requestId, String uid, String action) {
-    print('''
+    devLog('''
 📋 === ديبق طلب API ===
 🔍 الإجراء: $action
 🆔 معرف الطلب: $requestId
@@ -146,7 +147,7 @@ class DashboardApi {
 
   /// 🟢 ديبق: طباعة النتيجة
   static void debugResponse(Map<String, dynamic> result, String action) {
-    print('''
+    devLog('''
 📋 === ديبق نتيجة API ===
 🔍 الإجراء: $action
 ✅ النجاح: ${result["success"]}

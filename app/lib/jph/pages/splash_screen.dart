@@ -12,6 +12,7 @@ import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import '../widgets/logo_orbit.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class SplashScreen extends StatefulWidget {
   final int splashDuration;
@@ -105,7 +106,7 @@ class _SplashScreenState extends State<SplashScreen>
       unawaited(_checkForUpdates());
 
     } catch (e) {
-      print('❌ خطأ في تهيئة التطبيق: $e');
+      devLog('❌ خطأ في تهيئة التطبيق: $e');
       _dataLoaded = true; // حتى في حالة الخطأ، نستمر
     } finally {
       if (mounted) {
@@ -135,7 +136,7 @@ class _SplashScreenState extends State<SplashScreen>
         _showUpdateDialog(updateInfo);
       }
     } catch (e) {
-      print('❌ خطأ في التحقق من التحديثات: $e');
+      devLog('❌ خطأ في التحقق من التحديثات: $e');
     }
   }
 
@@ -202,7 +203,7 @@ class _SplashScreenState extends State<SplashScreen>
       await UpdateService.downloadAndInstallWithProgress(url, context, updateInfo);
 
     } catch (e) {
-      print('❌ فشل التحديث: $e');
+      devLog('❌ فشل التحديث: $e');
     }
   }
 

@@ -20,6 +20,7 @@ import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 import '../widgets/app_search_field.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class LeaveSummaryPage extends StatefulWidget {
   final String uid;
@@ -96,21 +97,21 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
     });
 
     try {
-      print('🚀 بدء تحميل جميع طلبات الإجازة...');
-      print('👤 دور المستخدم: ${widget.role}');
-      print('👤 UID: ${widget.uid}');
+      devLog('🚀 بدء تحميل جميع طلبات الإجازة...');
+      devLog('👤 دور المستخدم: ${widget.role}');
+      devLog('👤 UID: ${widget.uid}');
 
       // استخدام API واحد لجلب جميع الطلبات بدون تمييز
       Map<String, dynamic> res = await LeaveRequestApi.getAllLeaveRequests();
 
-      print('📊 استجابة API: ${res.toString()}');
+      devLog('📊 استجابة API: ${res.toString()}');
 
       if (!mounted) return;
 
       if (res["success"] == true) {
-        print('✅ تم تحميل البيانات بنجاح');
-        print('📊 عدد الطلبات: ${res["requests"]?.length ?? 0}');
-        print('📊 الإحصائيات: ${res["stats"]}');
+        devLog('✅ تم تحميل البيانات بنجاح');
+        devLog('📊 عدد الطلبات: ${res["requests"]?.length ?? 0}');
+        devLog('📊 الإحصائيات: ${res["stats"]}');
 
         final requests = List<dynamic>.from(res["requests"] ?? []);
         final stats = Map<String, dynamic>.from(res["stats"] ?? {
@@ -166,10 +167,10 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
         });
         _applyFilters(month: false);
 
-        print('✅ تم تحميل ${_leaveRequests.length} طلب');
-        print('📊 الإحصائيات: $_stats');
+        devLog('✅ تم تحميل ${_leaveRequests.length} طلب');
+        devLog('📊 الإحصائيات: $_stats');
       } else {
-        print('❌ فشل في جلب البيانات: ${res["message"]}');
+        devLog('❌ فشل في جلب البيانات: ${res["message"]}');
         setState(() {
           _hasError = true;
           _errorMessage = res["message"]?.toString() ?? "فشل في جلب البيانات";
@@ -177,7 +178,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
         });
       }
     } catch (e) {
-      print('❌ خطأ غير متوقع في _loadLeaveRequests: $e');
+      devLog('❌ خطأ غير متوقع في _loadLeaveRequests: $e');
       if (!mounted) return;
 
       setState(() {
@@ -262,7 +263,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
         _updateFilteredStats();
       });
     } catch (e) {
-      print('❌ خطأ في تطبيق الفلاتر: $e');
+      devLog('❌ خطأ في تطبيق الفلاتر: $e');
     }
   }
 
@@ -303,7 +304,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
         };
       });
     } catch (e) {
-      print('❌ خطأ في تحديث الإحصائيات: $e');
+      devLog('❌ خطأ في تحديث الإحصائيات: $e');
     }
   }
 

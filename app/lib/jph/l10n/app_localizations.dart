@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class AppLocalizations {
   final Locale locale;
@@ -21,7 +22,7 @@ class AppLocalizations {
 
   Future<void> load() async {
     try {
-      print('🌍 تحميل ترجمة للغة: ${locale.languageCode}');
+      devLog('🌍 تحميل ترجمة للغة: ${locale.languageCode}');
 
       // تحميل من ملف JSON
       String jsonString = await rootBundle.loadString(
@@ -35,9 +36,9 @@ class AppLocalizations {
         _localizedStrings![key] = value.toString();
       });
 
-      print('✅ تم تحميل ${_localizedStrings!.length} كلمة للغة ${locale.languageCode}');
+      devLog('✅ تم تحميل ${_localizedStrings!.length} كلمة للغة ${locale.languageCode}');
     } catch (e) {
-      print('❌ خطأ في تحميل الترجمة: $e');
+      devLog('❌ خطأ في تحميل الترجمة: $e');
       _localizedStrings = _getDefaultTranslations();
     }
   }
@@ -137,7 +138,7 @@ class AppLocalizations {
   static String get(BuildContext context, String key) {
     final localizations = instance(context);
     if (localizations == null) {
-      print('⚠️ AppLocalizations غير متوفرة في context');
+      devLog('⚠️ AppLocalizations غير متوفرة في context');
       return key;
     }
     return localizations.translate(key);

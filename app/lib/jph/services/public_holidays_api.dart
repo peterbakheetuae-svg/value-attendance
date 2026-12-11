@@ -1,16 +1,17 @@
 import 'api_service.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class PublicHolidaysApi {
   // جلب جميع العطلات الرسمية
   static Future<Map<String, dynamic>> getAllHolidays() async {
     try {
-      print('📅 جلب جميع العطلات الرسمية');
+      devLog('📅 جلب جميع العطلات الرسمية');
 
       final result = await ApiService.post({
         "action": "getAllPublicHolidays",
       });
 
-      print('📊 استجابة جلب العطلات: ${result.toString()}');
+      devLog('📊 استجابة جلب العطلات: ${result.toString()}');
 
       if (result["success"] == true) {
         return {
@@ -28,7 +29,7 @@ class PublicHolidaysApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب العطلات: $e');
+      devLog('❌ خطأ في جلب العطلات: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال بالخادم: $e",
@@ -46,11 +47,11 @@ class PublicHolidaysApi {
     String? description,
   }) async {
     try {
-      print('➕ إضافة عطلة جديدة');
-      print('  من تاريخ: $fromDate');
-      print('  إلى تاريخ: $toDate');
-      print('  نوع الإجازة: $holidayType');
-      print('  الوصف: ${description ?? "لا يوجد"}');
+      devLog('➕ إضافة عطلة جديدة');
+      devLog('  من تاريخ: $fromDate');
+      devLog('  إلى تاريخ: $toDate');
+      devLog('  نوع الإجازة: $holidayType');
+      devLog('  الوصف: ${description ?? "لا يوجد"}');
 
       return await ApiService.post({
         "action": "addPublicHoliday",
@@ -60,7 +61,7 @@ class PublicHolidaysApi {
         "description": description ?? "",
       });
     } catch (e) {
-      print('❌ خطأ في إضافة العطلة: $e');
+      devLog('❌ خطأ في إضافة العطلة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e",
@@ -77,11 +78,11 @@ class PublicHolidaysApi {
     String? description,
   }) async {
     try {
-      print('✏️ تحديث العطلة: $holidayId');
-      print('  من تاريخ: $fromDate');
-      print('  إلى تاريخ: $toDate');
-      print('  نوع الإجازة: $holidayType');
-      print('  الوصف: ${description ?? "لا يوجد"}');
+      devLog('✏️ تحديث العطلة: $holidayId');
+      devLog('  من تاريخ: $fromDate');
+      devLog('  إلى تاريخ: $toDate');
+      devLog('  نوع الإجازة: $holidayType');
+      devLog('  الوصف: ${description ?? "لا يوجد"}');
 
       return await ApiService.post({
         "action": "updatePublicHoliday",
@@ -92,7 +93,7 @@ class PublicHolidaysApi {
         "description": description ?? "",
       });
     } catch (e) {
-      print('❌ خطأ في تحديث العطلة: $e');
+      devLog('❌ خطأ في تحديث العطلة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e",
@@ -105,14 +106,14 @@ class PublicHolidaysApi {
     required String holidayId,
   }) async {
     try {
-      print('🗑️ حذف العطلة: $holidayId');
+      devLog('🗑️ حذف العطلة: $holidayId');
 
       return await ApiService.post({
         "action": "deletePublicHoliday",
         "holidayId": holidayId,
       });
     } catch (e) {
-      print('❌ خطأ في حذف العطلة: $e');
+      devLog('❌ خطأ في حذف العطلة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال: $e",
@@ -125,7 +126,7 @@ class PublicHolidaysApi {
     required int year,
   }) async {
     try {
-      print('📅 جلب العطلات للسنة: $year');
+      devLog('📅 جلب العطلات للسنة: $year');
 
       final result = await ApiService.post({
         "action": "getHolidaysByYear",
@@ -148,7 +149,7 @@ class PublicHolidaysApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب العطلات حسب السنة: $e');
+      devLog('❌ خطأ في جلب العطلات حسب السنة: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال بالخادم: $e",
@@ -161,7 +162,7 @@ class PublicHolidaysApi {
   // جلب إحصائيات العطلات
   static Future<Map<String, dynamic>> getHolidaysStats() async {
     try {
-      print('📊 جلب إحصائيات العطلات');
+      devLog('📊 جلب إحصائيات العطلات');
 
       final result = await ApiService.post({
         "action": "getHolidaysStats",
@@ -193,7 +194,7 @@ class PublicHolidaysApi {
         };
       }
     } catch (e) {
-      print('❌ خطأ في جلب إحصائيات العطلات: $e');
+      devLog('❌ خطأ في جلب إحصائيات العطلات: $e');
       return {
         "success": false,
         "message": "حدث خطأ في الاتصال بالخادم: $e",

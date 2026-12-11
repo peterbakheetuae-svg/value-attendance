@@ -22,6 +22,7 @@ import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 import '../widgets/app_search_field.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class FinancialSummaryPage extends StatefulWidget {
   final String uid;
@@ -119,21 +120,21 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
     });
 
     try {
-      print('🚀 بدء تحميل جميع الطلبات المالية...');
-      print('👤 دور المستخدم: ${widget.role}');
+      devLog('🚀 بدء تحميل جميع الطلبات المالية...');
+      devLog('👤 دور المستخدم: ${widget.role}');
 
       Map<String, dynamic> res = await FinancialRequestApi.getAllFinancialRequests();
       // a newer load started meanwhile (the month changed again): only the newest one fills the page
       if (seq != _loadSeq) return;
 
-      print('📊 استجابة API: ${res.toString()}');
+      devLog('📊 استجابة API: ${res.toString()}');
 
       if (!mounted) return;
 
       if (res["success"] == true) {
-        print('✅ تم تحميل البيانات بنجاح');
-        print('📊 عدد الطلبات: ${res["requests"]?.length ?? 0}');
-        print('📊 الإحصائيات: ${res["stats"]}');
+        devLog('✅ تم تحميل البيانات بنجاح');
+        devLog('📊 عدد الطلبات: ${res["requests"]?.length ?? 0}');
+        devLog('📊 الإحصائيات: ${res["stats"]}');
 
         final requests = List<dynamic>.from(res["requests"] ?? []);
         final stats = Map<String, dynamic>.from(res["stats"] ?? {
@@ -191,10 +192,10 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
         });
         _applyFilters();
 
-        print('✅ تم تحميل ${_financialRequests.length} طلب مالي');
-        print('📊 الإحصائيات: $_stats');
+        devLog('✅ تم تحميل ${_financialRequests.length} طلب مالي');
+        devLog('📊 الإحصائيات: $_stats');
       } else {
-        print('❌ فشل في جلب البيانات: ${res["message"]}');
+        devLog('❌ فشل في جلب البيانات: ${res["message"]}');
         setState(() {
           _hasError = true;
           _errorMessage = res["message"]?.toString() ?? "فشل في جلب البيانات";
@@ -202,7 +203,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
         });
       }
     } catch (e) {
-      print('❌ خطأ غير متوقع في _loadFinancialRequests: $e');
+      devLog('❌ خطأ غير متوقع في _loadFinancialRequests: $e');
       if (!mounted) return;
 
       setState(() {
@@ -261,7 +262,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
         _updateFilteredStats();
       });
     } catch (e) {
-      print('❌ خطأ في تطبيق الفلاتر: $e');
+      devLog('❌ خطأ في تطبيق الفلاتر: $e');
     }
   }
 
@@ -324,7 +325,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
         };
       });
     } catch (e) {
-      print('❌ خطأ في تحديث الإحصائيات: $e');
+      devLog('❌ خطأ في تحديث الإحصائيات: $e');
     }
   }
 

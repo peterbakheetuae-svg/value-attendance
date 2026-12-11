@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:ui';
 import '../theme/appearance.dart';
+import 'package:jph_real_estate_hr/core/dev_log.dart';
 
 class AppController extends ChangeNotifier with WidgetsBindingObserver {
   ThemeMode _themeMode = ThemeMode.dark; // dark by default
@@ -139,7 +140,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _initWithDefaults() {
-    print('🎯 تهيئة AppController بقيم افتراضية');
+    devLog('🎯 تهيئة AppController بقيم افتراضية');
     _locale = const Locale('ar');
     _isRTL = true;
     _themeMode = ThemeMode.dark;
@@ -220,17 +221,17 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         _availableCompanies = const [];
       }
 
-      print('📱 AppController: اللغة=$languageCode, الثيم=$_themeMode');
-      print('🆔 المستخدم الحالي: ${_userUid ?? "غير مسجل"}');
-      print('🔰 الصلاحية: $_userValidity');
-      print('🏢 الشركة: $_userCompanyId');
-      print('🏢 الشركة الرئيسية: $_homeCompanyId');
-      print('🏢 الشركة الحالية: $currentCompanyId');
-      print('🏢 عدد الشركات المتاحة: ${_availableCompanies.length}');
+      devLog('📱 AppController: اللغة=$languageCode, الثيم=$_themeMode');
+      devLog('🆔 المستخدم الحالي: ${_userUid ?? "غير مسجل"}');
+      devLog('🔰 الصلاحية: $_userValidity');
+      devLog('🏢 الشركة: $_userCompanyId');
+      devLog('🏢 الشركة الرئيسية: $_homeCompanyId');
+      devLog('🏢 الشركة الحالية: $currentCompanyId');
+      devLog('🏢 عدد الشركات المتاحة: ${_availableCompanies.length}');
 
       notifyListeners();
     } catch (e) {
-      print('❌ خطأ في تحميل التفضيلات: $e');
+      devLog('❌ خطأ في تحميل التفضيلات: $e');
     }
   }
 
@@ -242,7 +243,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.setString('user_uid', uid);
       notifyListeners();
     } catch (e) {
-      print('❌ خطأ في حفظ معرف المستخدم: $e');
+      devLog('❌ خطأ في حفظ معرف المستخدم: $e');
     }
   }
 
@@ -254,7 +255,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.setString('user_validity', validity);
       notifyListeners();
     } catch (e) {
-      print('❌ خطأ في حفظ الصلاحية: $e');
+      devLog('❌ خطأ في حفظ الصلاحية: $e');
     }
   }
 
@@ -266,7 +267,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.setString('user_company_id', companyId);
       notifyListeners();
     } catch (e) {
-      print('❌ خطأ في حفظ معرف الشركة: $e');
+      devLog('❌ خطأ في حفظ معرف الشركة: $e');
     }
   }
 
@@ -320,10 +321,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       }
       await prefs.setString('current_company_id', currentCompanyId ?? '');
 
-      print('✅ تم حفظ جميع بيانات المستخدم');
+      devLog('✅ تم حفظ جميع بيانات المستخدم');
       notifyListeners();
     } catch (e) {
-      print('❌ خطأ في حفظ بيانات المستخدم: $e');
+      devLog('❌ خطأ في حفظ بيانات المستخدم: $e');
     }
   }
 
@@ -354,10 +355,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.remove('company_currency');
       await prefs.remove('platform_owner');
       await prefs.remove('available_companies');
-      print('🗑️ تم مسح بيانات المستخدم');
+      devLog('🗑️ تم مسح بيانات المستخدم');
       notifyListeners();
     } catch (e) {
-      print('❌ خطأ في مسح بيانات المستخدم: $e');
+      devLog('❌ خطأ في مسح بيانات المستخدم: $e');
     }
   }
 
@@ -384,14 +385,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     if (match == null) {
-      print('⚠️ switchCompany: companyId $companyId not in available companies');
+      devLog('⚠️ switchCompany: companyId $companyId not in available companies');
       return;
     }
 
     _currentCompanyId = companyId;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('current_company_id', companyId);
-    print('🔄 تم تبديل الشركة إلى: ${match['name']} ($companyId)');
+    devLog('🔄 تم تبديل الشركة إلى: ${match['name']} ($companyId)');
     notifyListeners();
   }
 
@@ -402,7 +403,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.setString('user_photo', photoUrl);
       notifyListeners();
     } catch (e) {
-      print('❌ خطأ في حفظ الصورة: $e');
+      devLog('❌ خطأ في حفظ الصورة: $e');
     }
   }
 
@@ -414,7 +415,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.remove('user_photo');
       notifyListeners();
     } catch (e) {
-      print('❌ خطأ في حذف الصورة: $e');
+      devLog('❌ خطأ في حذف الصورة: $e');
     }
   }
 
@@ -433,7 +434,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       await prefs.setBool('has_unread_notifications', _hasUnreadNotifications);
       await prefs.setBool('has_notifications', _hasNotifications);
     } catch (e) {
-      print('❌ خطأ في حفظ حالة الإشعارات: $e');
+      devLog('❌ خطأ في حفظ حالة الإشعارات: $e');
     }
   }
 
@@ -443,7 +444,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       _hasUnreadNotifications = prefs.getBool('has_unread_notifications') ?? false;
       _hasNotifications = prefs.getBool('has_notifications') ?? false;
     } catch (e) {
-      print('❌ خطأ في تحميل حالة الإشعارات: $e');
+      devLog('❌ خطأ في تحميل حالة الإشعارات: $e');
     }
   }
 
@@ -456,7 +457,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('language_code', languageCode);
     } catch (e) {
-      print('❌ خطأ في حفظ اللغة: $e');
+      devLog('❌ خطأ في حفظ اللغة: $e');
     }
     notifyListeners();
   }
