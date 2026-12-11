@@ -1,1 +1,1 @@
-2026-11-25T10:24:33Z
+db-split phase 4 real-bucket check 2026-12-11 (synthetic, staging/smoke/ only)
