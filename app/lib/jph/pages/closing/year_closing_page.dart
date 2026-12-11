@@ -1341,8 +1341,8 @@ class _ReportTabState extends State<_ReportTab> {
         Expanded(child: _btn(isDark, 'PDF', Icons.picture_as_pdf_rounded, () => _ReportExport.pdf(d), color: Ar.red.shade400)),
         const SizedBox(width: 8),
         Expanded(child: _btn(isDark, 'Excel', Icons.grid_on_rounded, () async {
-          await _ReportExport.xlsx(d);
-          if (context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ ملف الإكسيل ✅'});
+          final saved = await _ReportExport.xlsx(d);
+          if (saved && context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ ملف الإكسيل ✅'});
         }, color: Ar.green.shade600)),
       ]),
       _OverviewCard(isDark: isDark, f: f),
@@ -1670,9 +1670,9 @@ class _ReportExport {
     return out;
   }
 
-  static Future<void> xlsx(Map<String, dynamic> d) async {
+  static Future<bool> xlsx(Map<String, dynamic> d) async {
     final rs = rows(d);
-    await saveXlsx('year-closing-${d['year']}', writeXlsx('التقرير السنوي', ['القسم', 'البند', 'القيمة (جنيه)'], rs));
+    return saveXlsx('year-closing-${d['year']}', writeXlsx('التقرير السنوي', ['القسم', 'البند', 'القيمة (جنيه)'], rs));
   }
 
   static Future<void> pdf(Map<String, dynamic> d) async {

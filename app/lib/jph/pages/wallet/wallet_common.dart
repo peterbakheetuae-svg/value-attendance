@@ -380,8 +380,8 @@ Future<void> openWalletAttachment(BuildContext context, Map<String, dynamic> a) 
   final dot = name.lastIndexOf('.');
   final pdf = wStr(a['mime']) == 'application/pdf';
   Future<void> save() async {
-    await saveBytes(dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : (pdf ? 'pdf' : 'jpg'), bytes);
-    if (context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ الملف ✅'});
+    final saved = await saveBytes(dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : (pdf ? 'pdf' : 'jpg'), bytes);
+    if (saved && context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ الملف ✅'});
   }
 
   if (pdf) return save();
