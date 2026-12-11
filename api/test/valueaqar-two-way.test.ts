@@ -132,6 +132,10 @@ test('an imported listing follows Value Aqar (edits, reserved there) and its wit
   const w = await h.call(c.t.owner, 'POST', `/brokerage/listings/${lid}/withdraw`, {});
   assert.equal(w.status, 200, JSON.stringify(w.body));
   assert.deepEqual((await changes(from)).changes.map((x) => [x.ref, x.kind, x.state]), [[`valueaqar:${L1}`, 'listing', 'withdrawn']]);
+  // withdrawn by mistake → restored here → back on offer on Value Aqar
+  const from2 = await lastId();
+  assert.equal((await h.call(c.t.owner, 'POST', `/brokerage/listings/${lid}/restore`, {})).status, 200);
+  assert.deepEqual((await changes(from2)).changes.map((x) => [x.ref, x.kind, x.state]), [[`valueaqar:${L1}`, 'listing', 'available']]);
 });
 
 test('the link switched off → the feed answers nothing', async () => {

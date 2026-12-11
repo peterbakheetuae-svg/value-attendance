@@ -505,7 +505,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
   List<Map<String, dynamic>> _deals = [];
   List<Map<String, dynamic>> _listings = [];
   List<Map<String, dynamic>> _people = [];
-  int _tab = 0; // المعروض · اتباع / اتأجر · الصفقات
+  int _tab = 0; // المعروض · اتباع / اتأجر · الصفقات · اتشال من العرض (3 — when there is one, 2026-12-11)
   bool get _resale => widget.kind == 'resale';
   String get _title => _resale ? 'إعادة بيع' : 'إيجار';
   bool get _isDark => context.read<AppController>().isDark;
@@ -584,6 +584,9 @@ class _BrokeragePageState extends State<BrokeragePage> {
                             ('المعروض', _listings.where((l) => l['status'] == 'available' || l['status'] == 'pending').length),
                             (_resale ? 'اتباع' : 'اتأجر', _listings.where((l) => l['status'] == 'sold').length),
                             ('الصفقات', _deals.length),
+                            // 2026-12-11 (owner): the withdrawn ones are reached (and brought back) from here
+                            if (_listings.any((l) => l['status'] == 'withdrawn') || _tab == 3)
+                              ('اتشال من العرض', _listings.where((l) => l['status'] == 'withdrawn').length),
                           ],
                           selected: _tab,
                           onTap: (i) => setState(() => _tab = i),
@@ -653,7 +656,9 @@ class _BrokeragePageState extends State<BrokeragePage> {
 
   Widget _listingsView(bool isDark) {
     final shown = _shownListings;
-    final none = _tab == 0 ? 'مفيش عقارات معروضة لل$_title لسه — «إضافة عقار» تعرض أول واحد' : 'مفيش عقارات ${_resale ? 'اتباعت' : 'اتأجرت'} لسه';
+    final none = _tab == 0
+        ? 'مفيش عقارات معروضة لل$_title لسه — «إضافة عقار» تعرض أول واحد'
+        : _tab == 3 ? 'مفيش عقارات متشالة من العرض' : 'مفيش عقارات ${_resale ? 'اتباعت' : 'اتأجرت'} لسه';
     return _cards(isDark, shown.length, (i) => _listingCard(isDark, shown[i]), _listings.isEmpty || widget.query.trim().isEmpty ? none : 'مفيش عقار بالبحث ده');
   }
 
@@ -672,7 +677,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
     final q = widget.query.trim();
     final list = _listings.where((l) {
       final st = l['status'];
-      final inTab = _tab == 0 ? (st == 'available' || st == 'pending') : st == 'sold';
+      final inTab = _tab == 0 ? (st == 'available' || st == 'pending') : _tab == 3 ? st == 'withdrawn' : st == 'sold';
       return inTab && (q.isEmpty || [l['title'], l['address'], l['description'], _map(l['listedBy'])['name']].any((v) => '${v ?? ''}'.contains(q)));
     }).toList();
     if (widget.sort == 1) list.sort((a, b) => _n(b['price']).compareTo(_n(a['price'])));
@@ -999,6 +1004,9 @@ class _BrokeragePageState extends State<BrokeragePage> {
                       _btn(isDark, 'تعديل', Icons.edit_rounded, () => Navigator.pop(ctx, action = 'edit'), outlined: true),
                     if (can['withdraw'] == true)
                       _btn(isDark, 'شيل من العرض', Icons.visibility_off_rounded, () => Navigator.pop(ctx, action = 'withdraw'), outlined: true, color: Colors.red),
+                    // 2026-12-11 (owner): a listing taken off by mistake comes back (and on Value Aqar too)
+                    if (can['restore'] == true)
+                      _btn(isDark, 'رجّعه للعرض', Icons.visibility_rounded, () => Navigator.pop(ctx, action = 'restore')),
                   ]),
                 ),
               ]),
@@ -1021,6 +1029,10 @@ class _BrokeragePageState extends State<BrokeragePage> {
         await _editListing(isDark, l);
       case 'withdraw':
         final r = await _send('/brokerage/listings/${l['id']}/withdraw', {}, ok: 'اتشال من العرض');
+        if (mounted) JphUi.toast(context, r);
+        _load();
+      case 'restore':
+        final r = await _send('/brokerage/listings/${l['id']}/restore', {}, ok: 'رجع للعرض ✅');
         if (mounted) JphUi.toast(context, r);
         _load();
     }

@@ -627,6 +627,8 @@ export const brokerageModule: Module = (r, { db, clock }) => {
       can: {
         edit: l.status === 'available' && (own || all),
         withdraw: l.status === 'available' && (own || all),
+        // 2026-12-11 (owner): a listing taken off by mistake comes back (and, imported from Value Aqar, shows there again)
+        restore: l.status === 'withdrawn' && (own || all),
         sell: l.status === 'available' && !l.external_state && canPropose(a),
       },
     };
@@ -760,6 +762,25 @@ export const brokerageModule: Module = (r, { db, clock }) => {
       const l = await editable(q, a, req.params.id);
       await q.query(`UPDATE brokerage_listings SET status = 'withdrawn', updated_at = $2 WHERE id = $1`, [l.id, clock()]);
       await audit(q, a.id, 'brokerage.listing.withdraw', 'brokerage_listing', l.id, { status: 'available' }, { status: 'withdrawn' });
+    });
+    return ok({ listing: (await loadListings(db, a, 'WHERE l.id = $1', [req.params.id]))[0] });
+  });
+
+  /**
+   * «رجّعه للعرض» (owner 2026-12-11): a withdrawn listing is available again — its lister or the administration, as for
+   * «شيل من العرض». An imported Value Aqar listing then shows on the site again (116 sends «available» there).
+   */
+  r.post('/brokerage/listings/:id/restore', async (req) => {
+    const a = await authenticate(db, req);
+    await db.tx(async (q) => {
+      await needListings(q);
+      if (!isUuid(req.params.id)) throw notFound();
+      const l = await one(q, `SELECT * FROM brokerage_listings WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!l) throw notFound();
+      if (!(l.listed_by === a.id || canViewAll(a) || canApprove(a) || canCollect(a))) throw forbidden();
+      if (l.status !== 'withdrawn') throw conflict('العقار ده مش متشال من العرض');
+      await q.query(`UPDATE brokerage_listings SET status = 'available', updated_at = $2 WHERE id = $1`, [l.id, clock()]);
+      await audit(q, a.id, 'brokerage.listing.restore', 'brokerage_listing', l.id, { status: 'withdrawn' }, { status: 'available' });
     });
     return ok({ listing: (await loadListings(db, a, 'WHERE l.id = $1', [req.params.id]))[0] });
   });
