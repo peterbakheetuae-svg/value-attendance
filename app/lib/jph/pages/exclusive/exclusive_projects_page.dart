@@ -852,10 +852,10 @@ Future<(String, List<Map<String, dynamic>>)?> _pickUnitsSheet(BuildContext conte
 
 /// «نموذج الشيت»: an empty sheet with the columns, ready to fill
 Future<void> _downloadUnitsTemplate(BuildContext context) async {
-  await saveXlsx('units-template', writeXlsx('الوحدات', _unitTemplate, [
+  final saved = await saveXlsx('units-template', writeXlsx('الوحدات', _unitTemplate, [
     ['A-101', 'سكني', '1', 95, 110, 25000, '', 'شقة', 'مثال — امسح الصف ده'],
   ]));
-  if (context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتنزل نموذج الشيت ✅'});
+  if (saved && context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتنزل نموذج الشيت ✅'});
 }
 
 /// send the units to the project; the result (added / skipped with why) in a dialog

@@ -88,8 +88,8 @@ Future<void> exportTable(BuildContext context, String kind, String fileName, Lis
     if (context.mounted) JphUi.toast(context, log);
     return;
   }
-  await saveXlsx(fileName, writeXlsx(kind, head, rows));
-  if (context.mounted) JphUi.toast(context, {'success': true, 'message': tr('اتحفظ ملف الإكسيل ✅')});
+  final saved = await saveXlsx(fileName, writeXlsx(kind, head, rows));
+  if (saved && context.mounted) JphUi.toast(context, {'success': true, 'message': tr('اتحفظ ملف الإكسيل ✅')});
 }
 
 // ==================================================================== location (وصلت الميتنج)
@@ -328,8 +328,8 @@ class _LeadExtraState extends State<LeadExtra> {
     }
     final name = '${r['fileName']}';
     final dot = name.lastIndexOf('.');
-    await saveBytes(dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : 'bin', base64Decode('${r['data']}'));
-    if (mounted) JphUi.toast(context, {'success': true, 'message': tr('اتحفظ الملف ✅')});
+    final saved = await saveBytes(dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : 'bin', base64Decode('${r['data']}'));
+    if (saved && mounted) JphUi.toast(context, {'success': true, 'message': tr('اتحفظ الملف ✅')});
   }
 
   Future<void> _delete(Map<String, dynamic> f) async {
