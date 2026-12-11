@@ -7,11 +7,15 @@
 #   X1  a Windows deploy (remote-deploy-windows.sh) changes nothing outside valunivo/windows/ (web, Android, WordPress)
 #   X2  the Windows deploy refuses tampered / unexpected / path-traversal input before changing anything
 #   X3  web deploy → Windows deploy → web deploy: both stay intact
+#   X4  WordPress's page caches rewritten during a Windows deploy do not fail it; any other WordPress file still does
+#   K1  only the live + the previous APK / installer stay on the server (deploys and remote-prune.sh delete older ones;
+#       e.g. 1.0.96 published over 1.0.95 → 1.0.94 deleted)
 set -uo pipefail
 WEBZIP=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 HERE=$(cd "$(dirname "$0")" && pwd)
 WEBDEPLOY="$HERE/../../deploy/hostinger/remote-deploy.sh"
 WINDEPLOY="$HERE/../../deploy/hostinger/remote-deploy-windows.sh"
+PRUNE="$HERE/../../deploy/hostinger/remote-prune.sh"
 FAKE=$(mktemp -d); trap 'rm -rf "$FAKE"' EXIT
 export HOME="$FAKE"
 ROOT="$FAKE/domains/jaurea.com/public_html"; APP="$ROOT/valunivo"
@@ -19,17 +23,20 @@ FAILS=0
 pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; FAILS=$((FAILS+1)); }
 tree_hash() { (cd "$1" 2>/dev/null && find . -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
-outside_windows() { (cd "$ROOT" && find . -path ./valunivo/windows -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
+not_apps() { (cd "$ROOT" && find . \( -path ./valunivo/android -o -path ./value-attendance/android -o -path ./valunivo/windows -o -path ./wp-content/cache -o -path ./wp-content/litespeed \) -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
+outside_windows() { (cd "$ROOT" && find . \( -path ./valunivo/windows -o -path ./wp-content/cache -o -path ./wp-content/litespeed \) -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
 
 # --- the "live" server: WordPress + web app + Android update + old address + Windows update
 mkdir -p "$APP/android" "$APP/windows" "$ROOT/value-attendance/android"
 echo '<?php // WordPress' > "$ROOT/index.php"; echo 'wp-config' > "$ROOT/wp-config.php"; echo '# WordPress' > "$ROOT/.htaccess"
+mkdir -p "$ROOT/wp-content/litespeed/css" "$ROOT/wp-content/cache" "$ROOT/wp-content/themes/site"
+echo 'body{}' > "$ROOT/wp-content/litespeed/css/a.css"; echo 'page' > "$ROOT/wp-content/cache/p.html"; echo '<?php' > "$ROOT/wp-content/themes/site/x.php"
 (cd "$APP" && unzip -q "$WEBZIP")
-head -c 3000 /dev/urandom > "$APP/android/value-attendance-1.0.118.apk"
+head -c 3000 /dev/urandom > "$APP/android/value-attendance-1.0.118.apk"; head -c 300 /dev/urandom > "$APP/android/value-attendance-1.0.117.apk"
 echo '{"version":"1.0.118","build":118,"apk":"value-attendance-1.0.118.apk"}' > "$APP/android/latest.json"
 cp "$APP/android/"* "$ROOT/value-attendance/android/"
-head -c 5000 /dev/urandom > "$APP/windows/VALUNIVO-Setup-1.0.5.exe"; cp "$APP/windows/VALUNIVO-Setup-1.0.5.exe" "$APP/windows/VALUNIVO-Setup.exe"
-echo '{"format":1,"manifest":"{\"version\":\"1.0.5\"}","sig":"x"}' > "$APP/windows/latest.json"
+head -c 5000 /dev/urandom > "$APP/windows/VALUNIVO-Setup-1.0.5.exe"; head -c 500 /dev/urandom > "$APP/windows/VALUNIVO-Setup-1.0.4.exe"; cp "$APP/windows/VALUNIVO-Setup-1.0.5.exe" "$APP/windows/VALUNIVO-Setup.exe"
+echo '{"format":1,"manifest":"{\"version\":\"1.0.5\",\"installer\":\"VALUNIVO-Setup-1.0.5.exe\"}","sig":"x"}' > "$APP/windows/latest.json"
 echo 'RewriteEngine Off' > "$APP/windows/.htaccess"
 WP0=$(cd "$ROOT" && sha256sum index.php wp-config.php .htaccess)
 
@@ -45,7 +52,7 @@ stage_win() {  # $1 version
   head -c 6000 /dev/urandom > "$FAKE/va-win-staging/$n"
   local sha; sha=$(sha256sum "$FAKE/va-win-staging/$n" | cut -d' ' -f1)
   echo "$n $sha" > "$FAKE/va-win-staging/release.txt"
-  echo "{\"format\":1,\"manifest\":\"{\\\"version\\\":\\\"$1\\\",\\\"sha256\\\":\\\"$sha\\\"}\",\"sig\":\"x\"}" > "$FAKE/va-win-staging/latest.json"
+  echo "{\"format\":1,\"manifest\":\"{\\\"version\\\":\\\"$1\\\",\\\"installer\\\":\\\"$n\\\",\\\"sha256\\\":\\\"$sha\\\"}\",\"sig\":\"x\"}" > "$FAKE/va-win-staging/latest.json"
 }
 
 # W1 — web + Android deploy leaves valunivo/windows/ untouched
@@ -53,6 +60,11 @@ WIN0=$(tree_hash "$APP/windows"); LIST0=$(cd "$APP/windows" && find . | sort)
 stage_web "$WEBZIP" 1
 if bash "$WEBDEPLOY" > "$FAKE/log" 2>&1; then
   grep -q '"version":"1.0.130"' "$APP/android/latest.json" || fail "W1 web+android deploy did not publish android (test setup)"
+  for d in "$APP/android" "$ROOT/value-attendance/android"; do
+    [ "$(cd "$d" && ls value-attendance-1.*.apk | tr '\n' ' ')" = "value-attendance-1.0.118.apk value-attendance-1.0.130.apk " ] && cmp -s "$d/value-attendance-1.0.130.apk" "$d/value-attendance.apk" \
+      && pass "K1 Android deploy ($(basename "$(dirname "$d")")): 1.0.130 + the previous 1.0.118 kept, 1.0.117 deleted, the fixed link is 1.0.130" || fail "K1 Android deploy in $d: $(cd "$d" && ls | tr '\n' ' ')"
+  done
+  cmp -s "$APP/android/value-attendance-1.0.130.apk" "$APP/android/valunivo.apk" || fail "K1 valunivo.apk is not the new APK"
   [ "$(tree_hash "$APP/windows")" = "$WIN0" ] && [ "$(cd "$APP/windows" && find . | sort)" = "$LIST0" ] \
     && pass "W1 web + Android deploy: valunivo/windows/ byte-identical (same files, same contents)" \
     || fail "W1 web + Android deploy changed valunivo/windows/"
@@ -96,8 +108,9 @@ OUT0=$(outside_windows); WEBV=$(cat "$APP/version.json")
 stage_win 1.0.6
 if bash "$WINDEPLOY" > "$FAKE/log" 2>&1; then
   [ "$(outside_windows)" = "$OUT0" ] && pass "X1 Windows deploy: web, Android, old address and WordPress byte-identical" || fail "X1 Windows deploy changed files outside valunivo/windows/"
-  grep -q '1.0.6' "$APP/windows/latest.json" && [ -s "$APP/windows/VALUNIVO-Setup-1.0.6.exe" ] && [ -s "$APP/windows/VALUNIVO-Setup-1.0.5.exe" ] \
-    && pass "X1 Windows 1.0.6 live; previous installer 1.0.5 kept; latest.prev.json $( [ -s "$APP/windows/latest.prev.json" ] && echo kept)" || fail "X1 Windows update not published correctly"
+  grep -q '1.0.6' "$APP/windows/latest.json" && [ -s "$APP/windows/VALUNIVO-Setup-1.0.6.exe" ] && [ -s "$APP/windows/VALUNIVO-Setup-1.0.5.exe" ] && [ ! -e "$APP/windows/VALUNIVO-Setup-1.0.4.exe" ] \
+    && cmp -s "$APP/windows/VALUNIVO-Setup-1.0.6.exe" "$APP/windows/VALUNIVO-Setup.exe" \
+    && pass "X1 Windows 1.0.6 live; previous 1.0.5 kept, older 1.0.4 deleted; fixed link = 1.0.6; latest.prev.json $( [ -s "$APP/windows/latest.prev.json" ] && echo kept)" || fail "X1 Windows update not published correctly"
   [ "$(cat "$APP/version.json")" = "$WEBV" ] || fail "X1 web version changed"
 else fail "X1 Windows deploy failed: $(tail -2 "$FAKE/log")"; fi
 
@@ -122,6 +135,54 @@ WIN1=$(tree_hash "$APP/windows"); stage_web "$WEBZIP" 0
 bash "$WEBDEPLOY" > "$FAKE/log" 2>&1 && [ "$(tree_hash "$APP/windows")" = "$WIN1" ] && pass "X3 web deploy after a Windows deploy: Windows update intact" || fail "X3 web deploy disturbed the Windows update"
 OUT1=$(outside_windows); stage_win 1.0.8
 bash "$WINDEPLOY" > "$FAKE/log" 2>&1 && [ "$(outside_windows)" = "$OUT1" ] && pass "X3 second Windows deploy: web + Android intact" || fail "X3 second Windows deploy disturbed web / Android"
+[ "$(cd "$APP/windows" && ls VALUNIVO-Setup-1.*.exe | tr '\n' ' ')" = "VALUNIVO-Setup-1.0.6.exe VALUNIVO-Setup-1.0.8.exe " ] \
+  && pass "K1 Windows 1.0.8 over 1.0.6: 1.0.8 + 1.0.6 kept, 1.0.5 deleted" || fail "K1 Windows: $(cd "$APP/windows" && ls | tr '\n' ' ')"
 [ "$(cd "$ROOT" && sha256sum index.php wp-config.php .htaccess)" = "$WP0" ] && pass "WordPress files unchanged throughout" || fail "WordPress files changed"
+
+# K2 — remote-prune.sh on a server full of old files: only the live + previous APK / installer stay, nothing else changes
+WEBH=$(not_apps)
+for v in 101 102 103; do
+  head -c 100 /dev/urandom > "$APP/android/value-attendance-1.0.$v.apk"; head -c 100 /dev/urandom > "$ROOT/value-attendance/android/value-attendance-1.0.$v.apk"
+  head -c 100 /dev/urandom > "$APP/windows/VALUNIVO-Setup-1.0.$v.exe"
+done
+head -c 50 /dev/urandom > "$ROOT/value-attendance/android/value-attendance-1.0.131.apk"   # half-copied by a failed deploy
+head -c 50 /dev/urandom > "$APP/android/valunivo.apk.tmp"
+mkdir -p "$FAKE/va-backups/android-20261101T000000Z/valunivo" "$FAKE/va-backups/android-20261201T000000Z/valunivo"
+head -c 100 /dev/urandom > "$FAKE/va-backups/android-20261101T000000Z/valunivo/x.apk"
+mkdir -p "$FAKE/va-staging/android" && touch -d '2 hours ago' "$FAKE/va-staging"
+LIVEW=$(grep -oE 'VALUNIVO-Setup-[0-9.]+[0-9]\.exe' "$APP/windows/latest.json" | head -1)
+if bash "$PRUNE" > "$FAKE/log" 2>&1; then
+  for d in "$APP/android" "$ROOT/value-attendance/android"; do
+    [ "$(cd "$d" && ls value-attendance-1.*.apk | tr '\n' ' ')" = "value-attendance-1.0.118.apk value-attendance-1.0.130.apk " ] && cmp -s "$d/value-attendance-1.0.130.apk" "$d/value-attendance.apk" \
+      && pass "K2 prune $d: the live 1.0.130 + the previous 1.0.118 left (older and half-copied ones deleted)" || fail "K2 prune $d: $(cd "$d" && ls | tr '\n' ' ')"
+  done
+  [ ! -e "$APP/android/valunivo.apk.tmp" ] && cmp -s "$APP/android/valunivo.apk" "$APP/android/value-attendance-1.0.130.apk" || fail "K2 leftover .tmp / valunivo.apk"
+  [ "$(cd "$APP/windows" && ls VALUNIVO-Setup-1.*.exe | tr '\n' ' ')" = "VALUNIVO-Setup-1.0.6.exe $LIVEW " ] && cmp -s "$APP/windows/$LIVEW" "$APP/windows/VALUNIVO-Setup.exe" \
+    && pass "K2 prune windows: $LIVEW + the previous 1.0.6 left" || fail "K2 prune windows: $(cd "$APP/windows" && ls | tr '\n' ' ')"
+  [ ! -e "$FAKE/va-backups/android-20261101T000000Z" ] && [ -d "$FAKE/va-backups/android-20261201T000000Z" ] && [ ! -e "$FAKE/va-staging" ] && pass "K2 older Android backups (all but the newest) and a stale staging folder deleted" || fail "K2 backups / staging left"
+  [ "$(not_apps)" = "$WEBH" ] \
+    && pass "K2 prune: web app, old address and WordPress byte-identical" || fail "K2 prune changed other files"
+else fail "K2 prune failed: $(tail -3 "$FAKE/log")"; fi
+# K3 — a latest.json naming a missing file: nothing is deleted there
+echo '{"apk":"value-attendance-1.0.999.apk"}' > "$APP/android/latest.json"; head -c 10 /dev/urandom > "$APP/android/value-attendance-1.0.5.apk"
+bash "$PRUNE" > "$FAKE/log" 2>&1 && [ -e "$APP/android/value-attendance-1.0.5.apk" ] && [ -e "$APP/android/value-attendance-1.0.130.apk" ] \
+  && pass "K3 latest.json naming a missing APK: nothing deleted ($(grep -m1 'nothing deleted' "$FAKE/log"))" || fail "K3 deleted files although the live APK is unknown"
+
+# X4 — WordPress rewrites its page caches by itself (LiteSpeed: *.css.tmp written and deleted): a Windows deploy
+# during that is not failed; a change to any other WordPress file during it still is
+churn() {  # $1 = a file to keep rewriting (and a temp next to it written / deleted) until the deploy ends
+  local f="$1"; while :; do echo "$RANDOM" > "$f"; echo x > "$f.tmp"; rm -f "$f.tmp"; done
+}
+stage_win 1.0.9
+churn "$ROOT/wp-content/litespeed/css/a.css" & C1=$!; churn "$ROOT/wp-content/cache/p.html" & C2=$!
+sleep 0.2; bash "$WINDEPLOY" > "$FAKE/log" 2>&1; RC=$?; kill $C1 $C2 2>/dev/null; wait $C1 $C2 2>/dev/null
+[ $RC -eq 0 ] && grep -q '1.0.9' "$APP/windows/latest.json" && pass "X4 Windows deploy while WordPress rewrites its caches: published" \
+  || fail "X4 caches rewritten during the deploy failed it: $(tail -2 "$FAKE/log")"
+stage_win 1.0.10
+churn "$ROOT/wp-content/themes/site/x.php" & C3=$!
+sleep 0.2; bash "$WINDEPLOY" > "$FAKE/log" 2>&1; RC=$?; kill $C3 2>/dev/null; wait $C3 2>/dev/null
+[ $RC -ne 0 ] && grep -q 'files outside valunivo/windows/ changed' "$FAKE/log" && pass "X4 a WordPress theme file changed during the deploy: still refused" \
+  || fail "X4 a change outside the caches was not caught"
+echo '<?php' > "$ROOT/wp-content/themes/site/x.php"
 
 echo "isolation: $FAILS failure(s)"; exit $FAILS

@@ -83,7 +83,7 @@ export const partnerNotify = defineCommand<{ companyId: string; key: string; typ
 });
 
 /** a fixed company's fee for a month: due, paid (posted), waiting for the code, left */
-async function feeOf(q: Q, c: any, period: string) {
+export async function feeOf(q: Q, c: any, period: string) {
   const s = await one(q, `SELECT COALESCE(sum(amount_egp) FILTER (WHERE status = 'posted'), 0) AS paid,
                                  COALESCE(sum(amount_egp) FILTER (WHERE status IN ('awaiting_otp','pending_approval')), 0) AS waiting
                             FROM cash_expenses WHERE marketing_company_id = $1 AND mk_period = $2`, [c.id, period]);
@@ -91,12 +91,16 @@ async function feeOf(q: Q, c: any, period: string) {
   return { due, paid: r2(N(s.paid)), waiting: r2(N(s.waiting)), left: r2(due - N(s.paid) - N(s.waiting)) };
 }
 
+/** 120: a campaign's expense (ad budget handed to the company to spend on the ads) is not its fee / commission */
+export const NOT_ADS = `(to_jsonb(cash_expenses) ->> 'campaign_id') IS NULL`;
 /** a commission company: earned on its contracted units − paid − waiting */
-async function commissionOf(q: Q, c: any) {
+export async function commissionOf(q: Q, c: any) {
   const s = await one(q, `SELECT
-      COALESCE((SELECT sum(u.unit_price * u.mk_pct / 100) FROM ex_units u WHERE u.mk_company_id = $1 AND u.status = 'contracted'), 0) AS earned,
-      COALESCE((SELECT sum(amount_egp) FROM cash_expenses WHERE marketing_company_id = $1 AND status = 'posted'), 0) AS paid,
-      COALESCE((SELECT sum(amount_egp) FROM cash_expenses WHERE marketing_company_id = $1 AND status IN ('awaiting_otp','pending_approval')), 0) AS waiting`, [c.id]);
+      -- its campaigns' leads (mk_pct) + the projects it is the commission partner of (partner_pct, 115)
+      COALESCE((SELECT sum(u.unit_price * u.mk_pct / 100) FROM ex_units u WHERE u.mk_company_id = $1 AND u.status = 'contracted'), 0)
+        + COALESCE((SELECT sum(u.unit_price * u.partner_pct / 100) FROM ex_units u WHERE u.partner_company_id = $1 AND u.status = 'contracted'), 0) AS earned,
+      COALESCE((SELECT sum(amount_egp) FROM cash_expenses WHERE marketing_company_id = $1 AND status = 'posted' AND ${NOT_ADS}), 0) AS paid,
+      COALESCE((SELECT sum(amount_egp) FROM cash_expenses WHERE marketing_company_id = $1 AND status IN ('awaiting_otp','pending_approval') AND ${NOT_ADS}), 0) AS waiting`, [c.id]);
   return { earned: r2(N(s.earned)), paid: r2(N(s.paid)), waiting: r2(N(s.waiting)), left: r2(N(s.earned) - N(s.paid) - N(s.waiting)) };
 }
 

@@ -12,6 +12,7 @@ import '../../widgets/jph_form_ui.dart';
 import '../../widgets/side_sheet.dart';
 import 'leads_tr.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/app_search_field.dart';
 
 /// The language of the leads pages (set with the app's language in main.dart): ar / en / hi / ur.
 class LeadsTr {
@@ -111,6 +112,19 @@ Map<String, String> get stageNames {
 String two(int v) => v.toString().padLeft(2, '0');
 
 /// «السبت 14/11 — 3:30 م»
+/// the next follow-up on a lead's page, always with its weekday and both digits: «الاتنين 07/12 - 03:05 م» /
+/// «Monday 07/12 - 03:05 PM» (the year only when it is not this year)
+String followUpWhen(Object? iso) {
+  final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+  if (d == null) return '--';
+  final days = [tr('الاتنين'), tr('التلات'), tr('الأربع'), tr('الخميس'), tr('الجمعة'), tr('السبت'), tr('الحد')];
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final arabic = LeadsTr.lang == 'ar';
+  final ampm = d.hour < 12 ? (arabic ? 'ص' : 'AM') : (arabic ? 'م' : 'PM');
+  final year = d.year != DateTime.now().year ? '/${d.year}' : '';
+  return '${days[d.weekday - 1]} ${two(d.day)}/${two(d.month)}$year - ${two(h)}:${two(d.minute)} $ampm';
+}
+
 String whenAr(Object? iso, {bool withDay = true}) {
   final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
   if (d == null) return '--';
@@ -253,12 +267,7 @@ Future<List<String>?> pickPeople(BuildContext context, bool isDark, String title
             if (multi)
               Text(tr('لو اخترت أكتر من واحد الليدز بتتوزع عليهم بالدور'), style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
             const SizedBox(height: 8),
-            TextField(
-              controller: search,
-              onChanged: (_) => set(() {}),
-              decoration: InputDecoration(hintText: tr('دوّر بالاسم'), prefixIcon: const Icon(Icons.search_rounded),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)), isDense: true),
-            ),
+            AppSearchField(isDark: isDark, controller: search, onChanged: (_) => set(() {}), hint: 'دوّر بالاسم'),
             const SizedBox(height: 8),
             if (multi)
               Row(children: [

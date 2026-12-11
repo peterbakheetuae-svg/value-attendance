@@ -1,3 +1,4 @@
+import '../../widgets/jph_form_ui.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
@@ -186,7 +187,7 @@ class _LateRulesPageState extends State<LateRulesPage> {
         const SizedBox(height: 14),
         GlassCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Row(children: [
+            Row(children: [
               Icon(Icons.directions_walk_rounded, color: AppColors.primary),
               SizedBox(width: 8),
               Expanded(child: Text('شرائح خروج بدون إذن', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
@@ -237,7 +238,7 @@ class _LateRulesPageState extends State<LateRulesPage> {
         const SizedBox(height: 14),
         GlassCard(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Row(children: [
+            Row(children: [
               Icon(Icons.event_busy_rounded, color: AppColors.primary),
               SizedBox(width: 8),
               Expanded(child: Text('التأخير اللي يتحسب غياب', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
@@ -263,12 +264,7 @@ class _LateRulesPageState extends State<LateRulesPage> {
         ),
       ]);
 
-  InputDecoration _input(String label, {String? suffix}) => InputDecoration(
-        labelText: txs(label),
-        suffixText: txs(suffix),
-        isDense: true,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-      );
+  InputDecoration _input(String label, {String? suffix}) => JphUi.field(Theme.of(context).brightness == Brightness.dark, label, suffixText: suffix, dense: true);
 
   @override
   Widget build(BuildContext context) {
@@ -358,7 +354,7 @@ class _LateRulesPageState extends State<LateRulesPage> {
                   const SizedBox(height: 14),
                   GlassCard(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      const Row(children: [
+                      Row(children: [
                         Icon(Icons.stairs_rounded, color: AppColors.primary),
                         SizedBox(width: 8),
                         Expanded(child: Text('شرايح الخصم (مبلغ ثابت)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),

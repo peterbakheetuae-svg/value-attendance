@@ -5,10 +5,12 @@ import { local } from '../lib/time.ts';
 import { date, isUuid, num, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, has, type Actor, can } from '../auth/context.ts';
 import { canHrOperate, canOffice, hrDesk, hrOperators } from './cash.ts';
+import { applyProjectShares, legacyShares, readPartner, readShares, sharesOf, unitShares } from '../lib/commission-shares.ts';
 import { holdersOf, notify } from './notify.ts';
 import { leadForReservation, leadFromUnit } from './leads.ts';
 import { readFileBytes, storeFile, withFile } from '../lib/files.ts';
 import { sideRead, foreign, pinTo } from '../split/outbox.ts';
+import { provisionNewProject } from './project-forms.ts';
 
 /**
  * المشاريع الحصري — see db/migrations/040_exclusive_projects.sql for the rules.
@@ -124,11 +126,12 @@ function withCommission(u: any) {
   const contracted = u.status === 'contracted';
   // the commission's split (of the unit's total commission): السيلز / مدير السيلز / شركة التسويق / المكتب
   const staff = contracted ? r2(price * (n(u.sales_pct) + n(u.manager_pct)) / 100) : 0;
-  const marketing = contracted ? r2(price * n(u.mk_pct) / 100) : 0;
+  // the marketing company of the lead's campaign + the project's marketing partner (115)
+  const marketing = contracted ? r2(price * (n(u.mk_pct) + n(u.partner_pct)) / 100) : 0;
   const collected = r2(n(u.commission_collected));
   return { ...u, earned: r2(earned), upcoming: r2(upcoming), potential: r2(potential), completed, staff, marketing,
     commissionCollected: collected, receivable: r2(Math.max(earned - collected, 0)),
-    office: contracted ? r2(price * Math.max(total - n(u.sales_pct) - n(u.manager_pct) - n(u.mk_pct), 0) / 100) : 0 };
+    office: contracted ? r2(price * Math.max(total - n(u.sales_pct) - n(u.manager_pct) - n(u.mk_pct) - n(u.partner_pct), 0) / 100) : 0 };
 }
 
 function shapeUnit(u: any, a: Actor) {
@@ -137,6 +140,7 @@ function shapeUnit(u: any, a: Actor) {
   return {
     id: u.id, refNo: Number(u.ref_no), leadId: u.lead_id ?? null, projectId: u.project_id, projectName: u.project_name, projectKind: u.project_kind, unitNo: u.unit_no,
     marketingCompanyId: u.mk_company_id, marketingCompanyName: u.mk_name, marketingPct: canSeeAll(a) ? n(u.mk_pct) : undefined,
+    partnerPct: canSeeAll(a) ? n(u.partner_pct) : undefined, partnerCompanyId: canSeeAll(a) ? u.partner_company_id ?? null : undefined,
     expectedContractDate: u.expected_contract_date ? String(u.expected_contract_date instanceof Date ? u.expected_contract_date.toISOString() : u.expected_contract_date).slice(0, 10) : null,
     depositMethod: u.deposit_method ?? null,
     form: { unitType: u.unit_type, floor: u.floor, areaM2: u.area_m2 == null ? null : n(u.area_m2), activity: u.activity,
@@ -145,7 +149,10 @@ function shapeUnit(u: any, a: Actor) {
       plannedInstallments: u.planned_installments, plannedEveryMonths: u.planned_every_months ?? null, depositPaidOn: isoDay(u.deposit_paid_on), reservedOn: isoDay(u.created_at),
       netAreaM2: u.net_area_m2 == null ? null : n(u.net_area_m2), meterPrice: u.meter_price == null ? null : n(u.meter_price),
       maintenancePct: u.maintenance_pct == null ? null : n(u.maintenance_pct), plannedDownPct: u.planned_down_pct == null ? null : n(u.planned_down_pct),
-      inventoryId: u.inventory_id ?? null },
+      inventoryId: u.inventory_id ?? null,
+      // كاش / تقسيط and the cash discount (111): with a discount unitPrice is the price after it, listPrice the one before
+      plannedPaymentType: u.planned_payment_type ?? null, listPrice: u.list_price == null ? null : n(u.list_price),
+      cashDiscountPct: u.cash_discount_pct == null ? null : n(u.cash_discount_pct), cashDiscountAmount: n(u.cash_discount_amount ?? 0) },
     developerId: u.developer_id ?? null, developerName: u.developer_name ?? null, developerLogoAt: u.developer_logo_at ?? null,
     clientName: u.client_name, clientPhone: canClient(a) ? u.client_phone : null, unitPrice: n(u.unit_price), depositAmount: n(u.deposit_amount),
     salesId: u.sales_id, salesName: u.sales_name, status, statusAr: STATUS_AR[status], notes: u.notes,
@@ -180,7 +187,10 @@ function shapeUnit(u: any, a: Actor) {
       decideCancel: canManage(a) && u.status === 'cancel_pending',
       // السيلز (or the management) edits the reservation / the contract's client details
       edit: (ownUnit(a, u) || canManage(a)) && ['reserving', 'reserved', 'contracted'].includes(u.status),
-      refund: hrDesk(a) && u.status === 'cancelled' && n(u.collected) - n(u.refunded) > 0,
+      // 2026-12-10 (owner): المسؤول الإداري / المحاسب (their cashbox) or المالك / المدير العام (the office's) pay it back
+      refund: (hrDesk(a) || canOffice(a)) && u.status === 'cancelled' && n(u.collected) - n(u.refunded) > 0,
+      // 2026-12-10 (owner): a reservation still waiting for its deposit (nothing collected) is deleted without an approval
+      delete: (ownUnit(a, u) || canManage(a)) && u.status === 'reserving' && n(u.collected) <= 0,
     },
   };
 }
@@ -222,6 +232,42 @@ async function projectStats(q: Q, projectIds: string[]) {
 }
 
 /** «استمارة حجز وحدة» fields (all optional) from a request body → column values. */
+/**
+ * «حجز جديد» (111): كاش أو تقسيط, and for كاش a discount (a % of the price or an amount). [list] is the unit's whole
+ * price; the unit is kept at the price after the discount ([net]) so every commission is reckoned on it.
+ * Not sent → the unit's old choice stays (an edit that only touches other fields).
+ */
+export function cashDiscount(b: Record<string, unknown>, list: number, old?: any) {
+  const raw = b.plannedPaymentType === undefined ? (old?.planned_payment_type ?? null) : b.plannedPaymentType;
+  if (raw != null && raw !== '' && raw !== 'cash' && raw !== 'installments') throw invalid('اختار كاش أو تقسيط', { field: 'plannedPaymentType' });
+  const type = (raw || null) as 'cash' | 'installments' | null;
+  let pct: number | null = null;
+  let amount = 0;
+  if (type === 'cash') {
+    const given = (k: string) => b[k] !== undefined && b[k] !== null && b[k] !== '';
+    if (b.cashDiscountPct !== undefined || b.cashDiscountAmount !== undefined) {
+      if (given('cashDiscountPct')) {
+        pct = Number(b.cashDiscountPct);
+        if (!Number.isFinite(pct) || pct < 0 || pct >= 100) throw invalid('نسبة خصم الكاش لازم تكون من 0 لأقل من 100', { field: 'cashDiscountPct' });
+      } else if (given('cashDiscountAmount')) {
+        amount = Number(b.cashDiscountAmount);
+        if (!Number.isFinite(amount) || amount < 0) throw invalid('راجع مبلغ خصم الكاش', { field: 'cashDiscountAmount' });
+      }
+    } else if (old) {
+      pct = old.cash_discount_pct == null ? null : n(old.cash_discount_pct);
+      amount = pct == null ? n(old.cash_discount_amount ?? 0) : 0;
+    }
+    if (pct != null) amount = r2(list * pct / 100);
+    amount = r2(amount);
+    if (amount >= list) throw invalid('خصم الكاش لازم يكون أقل من سعر الوحدة', { field: pct != null ? 'cashDiscountPct' : 'cashDiscountAmount' });
+  }
+  return { type, pct, amount, list: amount > 0 ? list : null, net: r2(list - amount) };
+}
+async function saveCashDiscount(q: Q, id: string, c: ReturnType<typeof cashDiscount>) {
+  await q.query(`UPDATE ex_units SET planned_payment_type = $2, list_price = $3, cash_discount_pct = $4, cash_discount_amount = $5 WHERE id = $1`,
+    [id, c.type, c.list, c.pct, c.amount]);
+}
+
 function formFields(b: Record<string, unknown>, old?: any) {
   const s = (k: string, max: number) => (b[k] === undefined ? (old ? old[snake(k)] : '') : String(b[k] ?? '').trim().slice(0, max));
   const num0 = (k: string, min: number, max: number) => {
@@ -288,11 +334,14 @@ export async function resolveDeveloper(q: Q, a: Actor, b: Record<string, unknown
   return d;
 }
 
+/** the commission a unit's split is taken from: a حصري project's at the contract, a تسويق project's whole */
+const contractPctOf = (p: any) => (p.kind === 'exclusive' ? p.contract_pct : p.total_pct);
+
 function shapeProject(p: any, stats?: any, a?: Actor) {
   // the office's figures (its % / the owner) are المالك / المدير العام's; the sales team sees its own % only
   if (a && !canSeeAll(a)) {
     // the development company's name shows to the sales team too
-    return { id: p.id, name: p.name, kind: p.kind, status: p.status, salesPct: n(p.sales_pct), createdAt: p.created_at, imageAt: p.image_at ?? null,
+    return { id: p.id, name: p.name, kind: p.kind, status: p.status, salesPct: n(p.sales_pct), salesShare: sharesOf(p).sales, createdAt: p.created_at, imageAt: p.image_at ?? null,
       developerName: p.developer_name ?? null };
   }
   return {
@@ -300,6 +349,9 @@ function shapeProject(p: any, stats?: any, a?: Actor) {
     developerId: p.developer_id ?? null, developerName: p.developer_name ?? null,
     totalPct: n(p.total_pct), contractPct: n(p.contract_pct), installmentPct: n(p.installment_pct),
     salesPct: n(p.sales_pct), managerPct: n(p.manager_pct), companyPct: n(p.company_pct), marketingPct: n(p.marketing_pct),
+    // 115: the split as shares of the commission (عند التعاقد in a حصري project, the whole in a تسويق one)
+    salesShare: sharesOf(p).sales, managerShare: sharesOf(p).manager, mkCampaignShare: sharesOf(p).mkCampaign, mkPartnerShare: sharesOf(p).mkPartner,
+    partnerCompanyId: p.partner_company_id ?? null, partnerCompanyName: p.partner_company_name ?? null,
     createdAt: p.created_at, stats, imageAt: p.image_at ?? null,
   };
 }
@@ -328,9 +380,12 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     if (!canReserve(a) && !canSeeAll(a)) throw forbidden();
     const kind = req.query.get('kind') ?? 'exclusive';
     const kindSql = kind === 'all' ? 'true' : kind === 'marketing' ? `kind = 'marketing'` : `kind = 'exclusive'`;
-    const rows = await db.query(`SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id
+    // 117: an archived project («حذف») is in no list; who sets projects up sees them apart (?archived=1) to restore one;
+    // 118: a merged one is in neither
+    const archived = req.query.get('archived') === '1' && canSetup(a);
+    const rows = await db.query(`SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
                                   LEFT JOIN project_images pi ON pi.project_id = p.id
-                                  WHERE ${kindSql.replace(/\bkind\b/g, 'p.kind')}
+                                  WHERE ${kindSql.replace(/\bkind\b/g, 'p.kind')} AND p.status ${archived ? `= 'archived'` : `NOT IN ('archived', 'merged')`}
                                   ${canManage(a) ? '' : `AND p.status = 'active'`} ORDER BY p.status = 'active' DESC, p.created_at DESC`);
     const st = canFinance(a) ? (await projectStats(db, rows.rows.map((p) => p.id))).stats : {};
     return ok({ projects: rows.rows.map((p) => shapeProject(p, st[p.id], a)), canManage: canManage(a), canSetup: canSetup(a), canReserve: canReserve(a),
@@ -345,12 +400,10 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const kind = oneOf(b, 'kind', ['exclusive', 'marketing'] as const, true) ?? 'exclusive';
     let ownerName = (str(b, 'ownerName', { optional: true, max: 120 }) ?? '').trim();
     let ownerPhone = (str(b, 'ownerPhone', { optional: true, max: 30 }) ?? '').trim();
-    const total = pct(b, 'totalPct', 5), contract = pct(b, 'contractPct', 3), sales = pct(b, 'salesPct', 0.2),
-      manager = pct(b, 'managerPct', 0.1), inst = pct(b, 'installmentPct', 0.5), mkPct = pct(b, 'marketingPct', 0);
-    if (mkPct > total - sales - manager) throw invalid('عمولة شركات التسويق أكبر من نصيب المكتب', { field: 'marketingPct' });
-    if (sales + manager > total) throw invalid('نسبة السيلز + المدير أكبر من إجمالي العمولة', { field: 'salesPct' });
+    // 115: a حصري project 5% (3% at the contract, 0.5% with each installment); a تسويق one 3% — the split in shares of it
+    const total = pct(b, 'totalPct', kind === 'exclusive' ? 5 : 3), contract = pct(b, 'contractPct', 3), inst = pct(b, 'installmentPct', 0.5);
+    const shares = readShares(legacyShares(b, kind === 'exclusive' ? contract : total));
     if (kind === 'exclusive' && contract > total) throw invalid('نسبة التعاقد مينفعش تكون أكبر من إجمالي العمولة', { field: 'contractPct' });
-    if (kind === 'exclusive' && sales + manager > contract) throw invalid('نسبة السيلز + المدير لازم تكون من ضمن نسبة التعاقد', { field: 'salesPct' });
     const p = await db.tx(async (q) => {
       if (await one(q, `SELECT 1 FROM commission_projects WHERE lower(trim(name)) = lower(trim($1))`, [name])) {
         throw invalid('فيه مشروع بنفس الاسم', { field: 'name' });
@@ -359,20 +412,198 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const dev = await resolveDeveloper(q, a, { developerName: ownerName, developerPhone: ownerPhone, ...b });
       if (!dev) throw invalid('اختار المطور', { field: 'developerName' });
       ownerName = String(dev.owner_name ?? '').trim() || dev.name; ownerPhone = ownerPhone || dev.phone;
+      const partner = await readPartner(q, b, null);
       if (kind === 'marketing') {
-        const m = await one(q, `INSERT INTO commission_projects (name, total_pct, sales_pct, manager_pct, company_pct, created_by, kind, marketing_pct, developer_id)
-          VALUES ($1,$2,$3,$4,$5,$6,'marketing',$7,$8) RETURNING *`, [name, total, sales, manager, r2(total - sales - manager), a.id, mkPct, dev.id]);
+        const m0 = await one(q, `INSERT INTO commission_projects (name, total_pct, sales_pct, manager_pct, company_pct, created_by, kind, marketing_pct, developer_id)
+          VALUES ($1,$2,0,0,$2,$3,'marketing',0,$4) RETURNING id`, [name, total, a.id, dev.id]);
+        const m = await applyProjectShares(q, m0.id, shares, partner);
         await audit(q, a.id, 'exclusive.project.create', 'commission_project', m.id, undefined, m);
         return m;
       }
-      const x = await one(q, `INSERT INTO commission_projects (name, total_pct, sales_pct, manager_pct, company_pct, created_by, kind,
+      const x0 = await one(q, `INSERT INTO commission_projects (name, total_pct, sales_pct, manager_pct, company_pct, created_by, kind,
           owner_name, owner_phone, contract_pct, installment_pct, marketing_pct, developer_id)
-        VALUES ($1,$2,$3,$4,$5,$6,'exclusive',$7,$8,$9,$10,$11,$12) RETURNING *`,
-        [name, total, sales, manager, r2(total - sales - manager), a.id, ownerName, ownerPhone, contract, inst, mkPct, dev.id]);
+        VALUES ($1,$2,0,0,$2,$3,'exclusive',$4,$5,$6,$7,0,$8) RETURNING id`,
+        [name, total, a.id, ownerName, ownerPhone, contract, inst, dev.id]);
+      const x = await applyProjectShares(q, x0.id, shares, partner);
       await audit(q, a.id, 'exclusive.project.create', 'commission_project', x.id, undefined, x);
       return x;
     });
+    // استمارات مشاريع: the new project's two default templates (once migration 107 is applied; never fails the creation)
+    await provisionNewProject(db, p.id, a.id);
     return ok({ project: shapeProject(p) }, 201);
+  });
+
+  /** 2026-12-11 (owner): a project's name and its developer — either kind */
+  r.patch('/exclusive/projects/:id/info', async (req) => {
+    const a = await authenticate(db, req);
+    if (!canSetup(a)) throw forbidden();
+    if (!isUuid(req.params.id)) throw notFound();
+    const b = obj(req.body);
+    const p = await db.tx(async (q) => {
+      const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!o || o.status === 'merged') throw notFound();
+      const name = b.name !== undefined ? str(b, 'name', { min: 2, max: 120 })!.trim() : o.name;
+      if (name.toLowerCase() !== String(o.name).trim().toLowerCase()
+          && await one(q, `SELECT 1 FROM commission_projects WHERE lower(trim(name)) = lower(trim($1)) AND id <> $2`, [name, o.id])) {
+        throw invalid('فيه مشروع بنفس الاسم', { field: 'name' });
+      }
+      const dev = b.developerId !== undefined || b.developerName !== undefined ? await resolveDeveloper(q, a, b) : null;
+      if ((b.developerId !== undefined || b.developerName !== undefined) && !dev) throw invalid('اختار المطور', { field: 'developerId' });
+      const x = await one(q, `UPDATE commission_projects SET name = $2, developer_id = $3,
+          owner_name = CASE WHEN kind = 'exclusive' AND $4::text IS NOT NULL THEN $4 ELSE owner_name END,
+          owner_phone = CASE WHEN kind = 'exclusive' AND $5::text <> '' THEN $5 ELSE owner_phone END, updated_at = now() WHERE id = $1 RETURNING *`,
+        [o.id, name, dev?.id ?? o.developer_id, dev ? (String(dev.owner_name ?? '').trim() || dev.name) : null, dev?.phone ?? '']);
+      await audit(q, a.id, 'exclusive.project.info', 'commission_project', o.id, { name: o.name, developerId: o.developer_id },
+        { name: x.name, developerId: x.developer_id });
+      return x;
+    });
+    return ok({ project: shapeProject(p) });
+  });
+
+  /** a project with reservations, money or commission requests on it is never archived nor merged away (its accounts) */
+  const inUse = async (q: Q, id: string) => (await one(q, `
+      SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1 AND u.status <> 'cancelled')
+          OR EXISTS (SELECT 1 FROM cash_receipts r LEFT JOIN ex_units u ON u.id = r.ex_unit_id WHERE r.project_id = $1 OR u.project_id = $1)
+          OR EXISTS (SELECT 1 FROM cash_expenses x LEFT JOIN ex_units u ON u.id = x.ex_unit_id WHERE x.ex_project_id = $1 OR u.project_id = $1)
+          OR EXISTS (SELECT 1 FROM ex_commission_transfers t WHERE t.project_id = $1)
+          OR EXISTS (SELECT 1 FROM commission_requests c WHERE c.project_id = $1)
+          OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [id]))?.used === true;
+
+  /**
+   * «أرشفة» (the owner's «حذف», 2026-12-11): the project leaves every list and picker and stays in the records; undo:
+   * true brings it back. Never for a project with reservations or money on it.
+   */
+  r.post('/exclusive/projects/:id/archive', async (req) => {
+    const a = await authenticate(db, req);
+    if (!canSetup(a)) throw forbidden();
+    if (!isUuid(req.params.id)) throw notFound();
+    const undo = obj(req.body).undo === true;
+    const p = await db.tx(async (q) => {
+      const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!o) throw notFound();
+      // 118: a merged project is gone (its contents are in the other one) — never archived nor brought back
+      if (o.status === 'merged') throw notFound();
+      // 2026-12-11 (owner): «حذف» refuses a project that has reservations — any, a cancelled one too — or money on it
+      if (!undo && o.status !== 'archived' && (await inUse(q, o.id)
+          || (await one(q, `SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1) AS x`, [o.id]))?.x)) {
+        throw new AppError('conflict', 'المشروع ده عليه حجوزات — مايتحذفش', { reason: 'project_in_use' });
+      }
+      const status = undo ? (o.status === 'archived' ? 'active' : o.status) : 'archived';
+      const x = await one(q, `UPDATE commission_projects SET status = $2, updated_at = now() WHERE id = $1 RETURNING *`, [o.id, status]);
+      await audit(q, a.id, undo ? 'exclusive.project.restore' : 'exclusive.project.archive', 'commission_project', o.id, { status: o.status }, { status });
+      return x;
+    });
+    return ok({ project: shapeProject(p) });
+  });
+
+  /**
+   * «دمج» (owner 2026-12-11): a project — e.g. one adopted from Value Aqar — into another one that already exists. Its units
+   * move (a unit number both have: the target keeps its own row, which takes the Value Aqar unit's data and link, so Value
+   * Aqar's later changes keep coming to it), and so do its leads, campaigns, lead requests, deals, lead routing rules and
+   * its Value Aqar link (the next sync lands in the target). The merged project is then archived (its cancelled
+   * reservations stay with it, as history). Never a project with reservations or money on it.
+   */
+  r.post('/exclusive/projects/:id/merge', async (req) => {
+    const a = await authenticate(db, req);
+    if (!canSetup(a)) throw forbidden();
+    if (!isUuid(req.params.id)) throw notFound();
+    const into = str(obj(req.body), 'intoId', { min: 36, max: 36 })!;
+    if (!isUuid(into) || into === req.params.id) throw invalid('اختار المشروع اللي هيتدمج فيه', { field: 'intoId' });
+    const out = await db.tx(async (q) => {
+      // the two locked in one order (never a deadlock between two merges)
+      const rows = (await q.query(`SELECT * FROM commission_projects WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [[req.params.id, into]])).rows;
+      const s0 = rows.find((x) => x.id === req.params.id), t = rows.find((x) => x.id === into);
+      if (!s0) throw notFound();
+      if (!t || t.status === 'archived' || t.status === 'merged') throw invalid('اختار المشروع اللي هيتدمج فيه', { field: 'intoId' });
+      if (s0.status === 'merged') throw conflict('المشروع ده اتدمج قبل كده');
+      if (s0.status === 'archived') throw conflict('المشروع ده محذوف (في المؤرشفة) — رجّعه الأول');
+      if (await inUse(q, s0.id)) throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتدمجش', { reason: 'project_in_use' });
+      const counts = { unitsMoved: 0, unitsJoined: 0, unitsKept: 0, leads: 0, campaigns: 0, requests: 0, deals: 0, routes: 0, valueAqar: 0 };
+      const inv = (await q.query(`SELECT * FROM ex_inventory WHERE project_id = $1 ORDER BY created_at, id`, [s0.id])).rows;
+      for (const u of inv) {
+        const same = await one(q, `SELECT * FROM ex_inventory WHERE project_id = $1 AND lower(trim(unit_no)) = lower(trim($2)) FOR UPDATE`, [t.id, u.unit_no]);
+        if (!same) {
+          await q.query(`UPDATE ex_inventory SET project_id = $2 WHERE id = $1`, [u.id, t.id]);
+          counts.unitsMoved++;
+        } else if (u.external_ref && !same.external_ref) {
+          // the same unit in both: the target's row takes Value Aqar's data and its link; the merged one's stops
+          await q.query(`UPDATE ex_inventory SET external_ref = NULL, active = false WHERE id = $1`, [u.id]);
+          await q.query(`UPDATE ex_inventory SET unit_type = $2, floor = $3, net_area_m2 = $4, area_m2 = $5, meter_price = $6, unit_price = $7,
+              activity = $8, active = $9, external_ref = $10 WHERE id = $1`,
+            [same.id, u.unit_type, u.floor, u.net_area_m2, u.area_m2, u.meter_price, u.unit_price, u.activity, u.active, u.external_ref]);
+          counts.unitsJoined++;
+        } else {
+          await q.query(`UPDATE ex_inventory SET active = false WHERE id = $1`, [u.id]);
+          counts.unitsKept++;
+        }
+      }
+      const move = async (table: string) => (await q.query(`UPDATE ${table} SET project_id = $2 WHERE project_id = $1`, [s0.id, t.id])).rowCount ?? 0;
+      counts.leads = await move('leads');
+      counts.campaigns = await move('lead_campaigns');
+      // 120: a campaign split between projects: the merged project's share joins the target's
+      const splits = await q.query(`SELECT id, project_shares FROM lead_campaigns WHERE (to_jsonb(lead_campaigns) -> 'project_shares') @> $1::jsonb`,
+        [JSON.stringify([{ projectId: s0.id }])]);
+      for (const cp of splits.rows) {
+        const m = new Map<string, number>();
+        for (const x of cp.project_shares as { projectId: string; sharePct: number }[]) {
+          const k = x.projectId === s0.id ? t.id : x.projectId;
+          m.set(k, (m.get(k) ?? 0) + Number(x.sharePct));
+        }
+        const shares = m.size > 1 ? [...m].map(([projectId, sharePct]) => ({ projectId, sharePct })) : [];
+        await q.query(`UPDATE lead_campaigns SET project_shares = $2::jsonb WHERE id = $1`, [cp.id, JSON.stringify(shares)]);
+      }
+      counts.requests = await move('lead_requests');
+      counts.deals = await move('deals');
+      counts.routes = await move('lead_routes');
+      counts.valueAqar = await move('partner_projects');
+      // 118: 'merged' — out of every list, «المؤرشفة» included; one «(اتدمج في …)» in its name, never two
+      const base = String(s0.name).replace(/( \(اتدمج في [^()]*\))+$/u, '');
+      const x = await one(q, `UPDATE commission_projects SET status = 'merged', name = left($2, 120), updated_at = now() WHERE id = $1 RETURNING *`,
+        [s0.id, `${base} (اتدمج في ${t.name})`]);
+      await audit(q, a.id, 'exclusive.project.merge', 'commission_project', s0.id, { name: s0.name, status: s0.status },
+        { status: 'merged', into: t.id, intoName: t.name, ...counts });
+      return { project: x, into: t, counts };
+    });
+    return ok({ project: shapeProject(out.project), into: shapeProject(out.into), counts: out.counts });
+  });
+
+  /**
+   * 2026-12-08 (owner): a project added as «حصري» can be changed to «تسويق» (and back) — only while nothing was sold or
+   * paid on it yet (no reservation / contract, no receipt, expense or commission transfer, no commission request or unit
+   * sale): the money of a «حصري» project is the owner's trust in our safe, that of a «تسويق» one goes to the developer,
+   * so a project with money already on it never changes kind.
+   */
+  r.post('/exclusive/projects/:id/kind', async (req) => {
+    const a = await authenticate(db, req);
+    if (!canSetup(a)) throw forbidden();
+    if (!isUuid(req.params.id)) throw notFound();
+    const kind = oneOf(obj(req.body), 'kind', ['exclusive', 'marketing'] as const)!;
+    const p = await db.tx(async (q) => {
+      const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!o) throw notFound();
+      if (o.kind === kind) return o;
+      const used = await one(q, `
+        SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1 AND u.status <> 'cancelled')
+            OR EXISTS (SELECT 1 FROM cash_receipts r LEFT JOIN ex_units u ON u.id = r.ex_unit_id WHERE r.project_id = $1 OR u.project_id = $1)
+            OR EXISTS (SELECT 1 FROM cash_expenses x LEFT JOIN ex_units u ON u.id = x.ex_unit_id WHERE x.ex_project_id = $1 OR u.project_id = $1)
+            OR EXISTS (SELECT 1 FROM ex_commission_transfers t WHERE t.project_id = $1)
+            OR EXISTS (SELECT 1 FROM commission_requests c WHERE c.project_id = $1)
+            OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [o.id]);
+      if (used?.used) {
+        throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — نوعه مايتغيرش', { reason: 'project_in_use' });
+      }
+      // «حصري» needs its stages (عند التعاقد / مع كل قسط) and the owner: what it had, else the defaults of a new project
+      const contract = kind === 'exclusive' ? (o.contract_pct === null ? Math.min(3, n(o.total_pct)) : n(o.contract_pct)) : o.contract_pct;
+      const inst = kind === 'exclusive' ? (o.installment_pct === null ? 0.5 : n(o.installment_pct)) : o.installment_pct;
+      const dev = o.developer_id ? await one(q, `SELECT name, owner_name, phone FROM developers WHERE id = $1`, [o.developer_id]) : null;
+      const x = await one(q, `UPDATE commission_projects SET kind = $2, contract_pct = $3, installment_pct = $4,
+          owner_name = COALESCE(owner_name, $5), owner_phone = COALESCE(owner_phone, $6), updated_at = now() WHERE id = $1 RETURNING *`,
+        [o.id, kind, contract, inst, dev ? (String(dev.owner_name ?? '').trim() || dev.name) : null, dev?.phone ?? null]);
+      await audit(q, a.id, 'exclusive.project.kind', 'commission_project', o.id, { kind: o.kind }, { kind });
+      // the split's base changes with the kind (the contract's commission ↔ the whole): its % follow the same shares
+      return (await applyProjectShares(q, x.id)) ?? x;
+    });
+    return ok({ project: shapeProject(p) });
   });
 
   r.patch('/exclusive/projects/:id', async (req) => {
@@ -383,15 +614,16 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const p = await db.tx(async (q) => {
       const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 AND kind = 'exclusive' FOR UPDATE`, [req.params.id]);
       if (!o) throw notFound();
-      const total = pct(b, 'totalPct', n(o.total_pct)), contract = pct(b, 'contractPct', n(o.contract_pct)),
-        sales = pct(b, 'salesPct', n(o.sales_pct)), manager = pct(b, 'managerPct', n(o.manager_pct)), inst = pct(b, 'installmentPct', n(o.installment_pct)),
-        mkPct = pct(b, 'marketingPct', n(o.marketing_pct));
-      if (contract > total || sales + manager > contract || mkPct > total - sales - manager) throw invalid('راجع النسب', { field: 'contractPct' });
-      const x = await one(q, `UPDATE commission_projects SET name = $2, owner_name = $3, owner_phone = $4, total_pct = $5, contract_pct = $6,
-          sales_pct = $7, manager_pct = $8, company_pct = $9, installment_pct = $10, status = $11, marketing_pct = $12, updated_at = now() WHERE id = $1 RETURNING *`,
+      const total = pct(b, 'totalPct', n(o.total_pct)), contract = pct(b, 'contractPct', n(o.contract_pct)), inst = pct(b, 'installmentPct', n(o.installment_pct));
+      if (contract > total) throw invalid('نسبة التعاقد مينفعش تكون أكبر من إجمالي العمولة', { field: 'contractPct' });
+      const shares = readShares(legacyShares(b, contract), sharesOf(o));
+      const partner = await readPartner(q, b, o.partner_company_id ?? null);
+      await q.query(`UPDATE commission_projects SET name = $2, owner_name = $3, owner_phone = $4,
+          installment_pct = $5, status = $6, updated_at = now() WHERE id = $1`,
         [o.id, (str(b, 'name', { optional: true, min: 2, max: 120 }) ?? o.name).trim(), (str(b, 'ownerName', { optional: true, min: 2, max: 120 }) ?? o.owner_name).trim(),
-          (str(b, 'ownerPhone', { optional: true, max: 30 }) ?? o.owner_phone).trim(), total, contract, sales, manager, r2(total - sales - manager), inst,
-          oneOf(b, 'status', ['active', 'paused', 'closed'] as const, true) ?? o.status, mkPct]);
+          (str(b, 'ownerPhone', { optional: true, max: 30 }) ?? o.owner_phone).trim(), inst,
+          oneOf(b, 'status', ['active', 'paused', 'closed'] as const, true) ?? o.status]);
+      const x = await applyProjectShares(q, o.id, shares, partner, { total, contract });
       await audit(q, a.id, 'exclusive.project.update', 'commission_project', o.id, o, x);
       return x;
     });
@@ -403,7 +635,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const a = await authenticate(db, req);
     if (!canReserve(a) && !canSeeAll(a)) throw forbidden();
     if (!isUuid(req.params.id)) throw notFound();
-    const p = await one(db, `SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id
+    const p = await one(db, `SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
                                   LEFT JOIN project_images pi ON pi.project_id = p.id
                               WHERE p.id = $1`, [req.params.id]);
     if (!p) throw notFound();
@@ -648,7 +880,8 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
         count = num(b, 'installmentsCount', { min: 1, max: 240, int: true })!;
         every = num(b, 'everyMonths', { min: 1, max: 12, int: true })!;
         first = date(b, 'firstDueDate')!;
-        instPct = num(b, 'installmentPct', { optional: true, min: 0, max: 100 }) ?? n(p.installment_pct);
+        // the unit's own % (kept when it was reserved: a later change to the project is for new sales only)
+        instPct = num(b, 'installmentPct', { optional: true, min: 0, max: 100 }) ?? n(u.installment_pct ?? p.installment_pct);
         if (down >= price) throw invalid('مفيش باقي للأقساط — اختار كاش', { field: 'downPayment' });
       } else {
         down = price; // كاش: the whole price
@@ -718,13 +951,16 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
    * One unit / one client per project: the unit number is never taken twice; a contract (تعاقد جديد) for a client or
    * a unit that already has an open reservation is refused — that reservation is the one to turn into the contract.
    */
-  async function noDuplicate(q: Q, projectId: string, x: { unitNo: string; clientName: string; clientPhone: string }, exceptId: string | null, contract: boolean) {
-    const others = (await q.query(`SELECT id, unit_no, client_name, client_phone, status FROM ex_units
+  async function noDuplicate(q: Q, projectId: string, x: { unitNo: string; clientName: string; clientPhone: string; inventoryId?: string | null },
+      exceptId: string | null, contract: boolean) {
+    const others = (await q.query(`SELECT id, unit_no, client_name, client_phone, status, inventory_id FROM ex_units
                                     WHERE project_id = $1 AND status <> 'cancelled' AND ($2::uuid IS NULL OR id <> $2)`, [projectId, exceptId])).rows;
     const digits = (v: string) => String(v ?? '').replace(/\D/g, '').slice(-10);
     const same = (a: string, b: string) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
-    if (others.some((o) => same(o.unit_no, x.unitNo))) {
-      const o = others.find((o) => same(o.unit_no, x.unitNo))!;
+    // the same unit: the same number, or a reservation made from the same unit of the project's list (renamed since)
+    const hitUnit = (o: any) => same(o.unit_no, x.unitNo) || (!!x.inventoryId && o.inventory_id === x.inventoryId);
+    if (others.some(hitUnit)) {
+      const o = others.find(hitUnit)!;
       throw conflict(['contracted'].includes(o.status) ? 'الوحدة دي متعاقد عليها بالفعل في المشروع ده'
         : contract ? 'الوحدة دي عليها حجز — حوّل الحجز لتعاقد من صفحة الحجز' : 'الوحدة دي محجوزة بالفعل في المشروع ده');
     }
@@ -758,8 +994,15 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const inventoryId = typeof b.inventoryId === 'string' && isUuid(b.inventoryId) ? b.inventoryId : null;
     const inv = inventoryId ? await one(db, `SELECT * FROM ex_inventory WHERE id = $1 AND project_id = $2 AND active`, [inventoryId, projectId]) : null;
     if (inventoryId && !inv) throw invalid('اختار وحدة من وحدات المشروع', { field: 'inventoryId' });
+    if (inv?.external_state) {
+      throw new AppError('conflict', inv.external_state === 'sold' ? 'الوحدة دي اتباعت على فاليو عقار' : 'الوحدة دي محجوزة على فاليو عقار',
+        { reason: 'unit_taken_on_valueaqar' });
+    }
     const unitNo = inv ? String(inv.unit_no) : str(b, 'unitNo', { min: 1, max: 60 })!.trim();
-    const price = num(b, 'unitPrice', { min: 1, max: 10_000_000_000 })!;
+    const listPrice = num(b, 'unitPrice', { min: 1, max: 10_000_000_000 })!;
+    // كاش بخصم: the unit is kept at the price after the cash discount — the commission is reckoned on it
+    const cash = cashDiscount(b, listPrice);
+    const price = cash.net;
     const notes = (str(b, 'notes', { optional: true, max: 1000 }) ?? '').trim();
     const method = oneOf(b, 'paymentMethod', METHODS, true) ?? 'cash';
     const salesId = canManage(a) && typeof b.salesId === 'string' && isUuid(b.salesId) ? b.salesId : a.id;
@@ -786,21 +1029,28 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const deposit = contract ? 0 : exclusive ? num(b, 'depositAmount', { min: 1, max: 10_000_000_000 }) ?? 0
         : num(b, 'depositAmount', { min: 0, max: 10_000_000_000, optional: true }) ?? 0;
       if (deposit > price) throw invalid('العربون أكبر من سعر الوحدة', { field: 'depositAmount' });
-      await noDuplicate(q, p.id, { unitNo, clientName, clientPhone }, null, !!contract);
-      let mkPct = 0;
-      if (mk) {
-        mkPct = n(p.marketing_pct) > 0 ? n(p.marketing_pct) : n(mk.default_pct);
-        if (canManage(a)) mkPct = num(b, 'marketingPct', { optional: true, min: 0, max: 100 }) ?? mkPct;
-        if (mkPct > n(p.company_pct) + 0.00001) throw invalid(`نسبة شركة التسويق أكبر من نصيب المكتب (${n(p.company_pct)}٪)`, { field: 'marketingPct' });
+      await noDuplicate(q, p.id, { unitNo, clientName, clientPhone, inventoryId: inv?.id ?? null }, null, !!contract);
+      // 115 (owner 2026-12-10): the split is a share of the commission — the project's shares, the lead channel's points,
+      // the campaign's marketing company (by commission) and the project's marketing partner, frozen on the unit
+      const sh = await unitShares(q, p, lead, mk);
+      let mkPct = sh.mkPct;
+      if (mk && canManage(a)) mkPct = num(b, 'marketingPct', { optional: true, min: 0, max: 100 }) ?? mkPct;
+      if (sh.salesPct + sh.managerPct + mkPct + sh.partnerPct > n(contractPctOf(p)) + 0.00001) {
+        throw invalid('نسب السيلز والمدير وشركات التسويق أكبر من العمولة', { field: 'marketingPct' });
       }
       // a marketing project earns its whole commission at the contract (no staging on installments)
-      const contractPct = exclusive ? p.contract_pct : p.total_pct;
+      const contractPct = contractPctOf(p);
       const x = await one(q, `INSERT INTO ex_units (project_id, unit_no, client_name, client_phone, unit_price, deposit_amount, sales_id,
-          total_pct, contract_pct, sales_pct, manager_pct, notes, mk_company_id, mk_pct, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
-        [p.id, unitNo, clientName, clientPhone, price, deposit, salesId, p.total_pct, contractPct, p.sales_pct, p.manager_pct, notes, mkId, mkPct,
-          exclusive && deposit > 0 && !contract ? 'reserving' : 'reserved']);
+          total_pct, contract_pct, sales_pct, manager_pct, notes, mk_company_id, mk_pct, status, partner_company_id, partner_pct)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+        [p.id, unitNo, clientName, clientPhone, price, deposit, salesId, p.total_pct, contractPct, sh.salesPct, sh.managerPct, notes, mkId, mkPct,
+          exclusive && deposit > 0 && !contract ? 'reserving' : 'reserved', sh.partnerCompanyId, sh.partnerPct]);
       if (expected) await q.query(`UPDATE ex_units SET expected_contract_date = $2 WHERE id = $1`, [x.id, expected]);
+      // 2026-12-08: the project's commission per installment is kept on the unit too (with its other percentages): editing the
+      // project's commissions later changes new sales only
+      if (exclusive && p.installment_pct != null) await q.query(`UPDATE ex_units SET installment_pct = $2 WHERE id = $1`, [x.id, p.installment_pct]);
       await saveForm(q, x.id, formFields(b), price);
+      await saveCashDiscount(q, x.id, cash);
       if (inv) await q.query(`UPDATE ex_units SET inventory_id = $2 WHERE id = $1`, [x.id, inv.id]);
       await q.query(`UPDATE ex_units SET lead_id = $2 WHERE id = $1`, [x.id, lead.id]);
       if (!contract) await leadFromUnit(q, x.id, 'reserved', a.id, clock()); // a direct contract tells the lead in makeContract
@@ -934,9 +1184,13 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const notes = (str(b, 'notes', { optional: true, max: 1000 }) ?? u.notes).trim();
       const contracted = u.status === 'contracted';
       let unitNo = u.unit_no, price = n(u.unit_price), expected = u.expected_contract_date, mkId = u.mk_company_id, mkPct = n(u.mk_pct), deposit = n(u.deposit_amount);
+      let cash: ReturnType<typeof cashDiscount> | null = null;
       if (!contracted) {
         unitNo = (str(b, 'unitNo', { optional: true, min: 1, max: 60 }) ?? u.unit_no).trim();
-        price = num(b, 'unitPrice', { optional: true, min: 1, max: 10_000_000_000 }) ?? price;
+        // the screen sends the whole price (before a cash discount); the unit keeps the price after it
+        const list = num(b, 'unitPrice', { optional: true, min: 1, max: 10_000_000_000 }) ?? (u.list_price == null ? price : n(u.list_price));
+        cash = cashDiscount(b, list, u);
+        price = cash.net;
         if (b.expectedContractDate !== undefined) expected = date(b, 'expectedContractDate', true) ?? null;
         if (b.marketingCompanyId !== undefined) {
           mkId = typeof b.marketingCompanyId === 'string' && isUuid(b.marketingCompanyId) ? b.marketingCompanyId : null;
@@ -944,7 +1198,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
           if (mkId) {
             const mk = await one(q, `SELECT * FROM marketing_companies WHERE id = $1 AND status = 'active' AND kind = 'commission'`, [mkId]);
             if (!mk) throw invalid('اختار شركة التسويق', { field: 'marketingCompanyId' });
-            mkPct = n(p.marketing_pct) > 0 ? n(p.marketing_pct) : n(mk.default_pct);
+            mkPct = Math.round(n(u.contract_pct) * sharesOf(p).mkCampaign / 100 * 10_000) / 10_000;
           }
         }
         if (b.depositAmount !== undefined && p.kind === 'exclusive') {
@@ -965,6 +1219,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
         [u.id, unitNo, clientName, clientPhone, price, deposit, notes, expected, mkId, mkPct,
           contracted ? (str(b, 'contractNote', { optional: true, max: 1000 }) ?? null) : null]);
       await saveForm(q, u.id, formFields(b, u), price);
+      if (cash) await saveCashDiscount(q, u.id, cash);
       await audit(q, a.id, 'exclusive.unit.edit', 'ex_unit', u.id,
         { unitNo: u.unit_no, clientName: u.client_name, clientPhone: u.client_phone, price: n(u.unit_price), deposit: n(u.deposit_amount) },
         { unitNo, clientName, clientPhone, price, deposit });
@@ -1125,6 +1380,36 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     return ok({ unit: shapeUnit(full, a) });
   });
 
+  /**
+   * حذف الحجز (2026-12-10, owner): a reservation still waiting for its deposit — nothing collected — is taken off at once by
+   * its salesperson or the management (no approval, nothing to refund). Kept as a cancelled row (nothing is ever deleted
+   * from ex_units — the payments, the lead's history and the audit point at it): the unit is free again, the deposit's
+   * pending request is closed and the lead goes back to follow-up.
+   */
+  r.post('/exclusive/units/:id/delete', async (req) => {
+    const a = await authenticate(db, req);
+    if (!isUuid(req.params.id)) throw notFound();
+    await db.tx(async (q) => {
+      const u = await one(q, `SELECT * FROM ex_units WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!u) throw notFound();
+      if (!ownUnit(a, u) && !canManage(a)) throw forbidden();
+      if (u.status !== 'reserving') throw conflict('الحذف للحجز اللي لسه مستني تأكيد العربون بس — بعد كده «إلغاء الحجز»');
+      const paid = await one(q, `SELECT COALESCE(sum(amount_egp), 0) AS s FROM cash_receipts WHERE ex_unit_id = $1 AND status = 'posted'`, [u.id]);
+      if (n(paid.s) > 0) throw conflict('في فلوس اتحصّلت على الحجز ده — استخدم «إلغاء الحجز»');
+      await q.query(`UPDATE ex_units SET status = 'cancelled', previous_status = status, cancel_reason = $2, cancel_requested_by = $3,
+          cancelled_by = $3, cancelled_at = $4 WHERE id = $1`, [u.id, 'اتحذف قبل تأكيد استلام العربون', a.id, clock()]);
+      const closed = (await q.query(`UPDATE ex_payments SET status = 'cancelled' WHERE unit_id = $1 AND status = 'pending' RETURNING id`, [u.id])).rows;
+      await leadFromUnit(q, u.id, 'cancel', a.id, clock());
+      await audit(q, a.id, 'exclusive.unit.deleted', 'ex_unit', u.id, { status: u.status },
+        { status: 'cancelled', reason: 'deleted_before_deposit', closedPayments: closed.map((x) => x.id) });
+      if (u.sales_id && u.sales_id !== a.id) {
+        await notify(q, { to: u.sales_id, type: 'exclusive_cancel_decided', title: `اتحذف حجز وحدة ${u.unit_no}`, body: `${u.client_name} — قبل تأكيد العربون`,
+          entity: 'ex_unit', entityId: u.id, dedupeKey: `ex:${u.id}:deleted` });
+      }
+    });
+    return ok({ deleted: true });
+  });
+
   r.post('/exclusive/units/:id/cancel/decision', async (req) => {
     const a = await authenticate(db, req);
     if (!canManage(a)) throw forbidden();
@@ -1160,10 +1445,14 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
   /** رد العربون: the accountant gives a cancelled reservation's money back (from his cashbox). */
   r.post('/exclusive/units/:id/refund', async (req) => {
     const a = await authenticate(db, req);
-    if (!hrDesk(a)) throw forbidden('رد العربون من المحاسب بس');
+    // 2026-12-10 (owner): paid by المسؤول الإداري (or the accountant) out of their cashbox, or by المالك / المدير العام out of
+    // the office's — نقدي or بنك, chosen by who pays (the cancellation form shows it; nothing is written in by hand)
+    if (!hrDesk(a) && !canOffice(a)) throw forbidden('رد العربون من المسؤول الإداري أو المدير العام أو المالك');
     if (!isUuid(req.params.id)) throw notFound();
     const b = obj(req.body);
     const amount = num(b, 'amount', { min: 0.01, max: 10_000_000_000 })!;
+    const method = oneOf(b, 'paymentMethod', ['cash', 'bank_transfer'] as const)! === 'cash' ? 'cash' : 'bank';
+    const box = hrDesk(a) ? 'hr' : 'office';
     const x = await db.tx(async (q) => {
       await pinTo(q, 'finance');
       const u0 = await one(q, `SELECT id FROM ex_units WHERE id = $1 FOR UPDATE`, [req.params.id]);
@@ -1172,10 +1461,10 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       if (u.status !== 'cancelled') throw conflict('رد العربون بيكون بعد موافقة الإلغاء');
       const left = r2(n(u.collected) - n(u.refunded));
       if (amount > left + 0.001) throw invalid(`الباقي للرد ${fmt(left)}`, { field: 'amount', max: left });
-      const e = await one(q, `INSERT INTO cash_expenses (cashbox, amount_egp, category, reason, beneficiary, notes, occurred_at, recorded_by, status, approved_by, approved_at, ex_unit_id, ex_project_id, ex_kind)
-          VALUES ('hr',$1,'رد عربون حجز',$2,$3,$4,$8,$5,'posted',$5,$8,$6,$7,'refund') RETURNING id, ref_no`,
-        [amount, `${u.project_name} — وحدة ${u.unit_no}`, u.client_name, (str(b, 'notes', { optional: true, max: 500 }) ?? '').trim(), a.id, u.id, u.project_id, clock()]);
-      await audit(q, a.id, 'exclusive.refund', 'cash_expense', e.id, undefined, { unitId: u.id, amount });
+      const e = await one(q, `INSERT INTO cash_expenses (cashbox, amount_egp, category, reason, beneficiary, notes, occurred_at, recorded_by, status, approved_by, approved_at, ex_unit_id, ex_project_id, ex_kind, payment_method)
+          VALUES ($9,$1,'رد عربون حجز',$2,$3,$4,$8,$5,'posted',$5,$8,$6,$7,'refund',$10) RETURNING id, ref_no`,
+        [amount, `${u.project_name} — وحدة ${u.unit_no}`, u.client_name, (str(b, 'notes', { optional: true, max: 500 }) ?? '').trim(), a.id, u.id, u.project_id, clock(), box, method]);
+      await audit(q, a.id, 'exclusive.refund', 'cash_expense', e.id, undefined, { unitId: u.id, amount, cashbox: box, paymentMethod: method });
       return e;
     });
     return ok({ expense: { id: x.id, refNo: Number(x.ref_no) } }, 201);
@@ -1416,11 +1705,19 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       SELECT s.id, s.project_id, s.buyer_name, s.buyer_phone, s.unit_no, s.total_price, s.status, s.created_at, p.name AS project_name, p.kind,
              COALESCE((SELECT sum(r.amount_egp) FROM cash_receipts r WHERE r.sale_id = s.id AND r.status = 'posted'), 0) AS paid
         FROM unit_sales s JOIN commission_projects p ON p.id = s.project_id WHERE s.status IN ('pending','active')`)).rows : [];
+    // 2026-12-11 (owner): one client = one card, whatever number of units he reserved, under the name the sales board has now
+    // (a unit made from a lead is that lead's client: grouped by the lead, named after it)
+    const leadIds = [...new Set(units.map((u) => u.lead_id).filter(Boolean))];
+    const leadNames = new Map<string, string>((leadIds.length ? (await db.query(`SELECT id, full_name FROM leads WHERE id = ANY($1::uuid[])`, [leadIds])).rows : [])
+      .map((l) => [l.id as string, l.full_name as string]));
     const clients = new Map<string, any>();
-    const put = (name: string, phone: string, unit: any) => {
+    const byPhone = new Map<string, string>();
+    const put = (name: string, phone: string, unit: any, leadId: string | null = null) => {
       const digits = String(phone ?? '').replace(/\D/g, '');
-      const key = digits.length >= 8 ? digits.slice(-10) : String(name).trim().toLowerCase();
-      const c = clients.get(key) ?? { name, phone, units: [], total: 0, paid: 0, remaining: 0 };
+      const phoneKey = digits.length >= 8 ? digits.slice(-10) : '';
+      const key = (leadId ? `lead:${leadId}` : '') || (phoneKey && byPhone.get(phoneKey)) || phoneKey || String(name).trim().toLowerCase();
+      if (phoneKey && !byPhone.has(phoneKey)) byPhone.set(phoneKey, key);
+      const c = clients.get(key) ?? { name, phone, leadId, units: [], total: 0, paid: 0, remaining: 0 };
       c.units.push(unit);
       if (unit.status !== 'cancelled') {
         c.total = r2(c.total + unit.price); c.paid = r2(c.paid + unit.paid);
@@ -1429,11 +1726,13 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       if (!c.phone && phone) c.phone = phone;
       clients.set(key, c);
     };
-    for (const u of units) {
+    // a lead's units first, so a legacy deal / a lead-less unit with the same phone joins the lead's card
+    for (const u of [...units].sort((x, y) => Number(!x.lead_id) - Number(!y.lead_id))) {
       const status = u.completed ? 'completed' : u.status;
-      put(u.client_name, canClient(a) ? u.client_phone : '', { id: u.id, source: 'unit', projectName: u.project_name, projectKind: u.project_kind, unitNo: u.unit_no,
+      const leadName = u.lead_id ? leadNames.get(u.lead_id) : undefined;
+      put(leadName ?? u.client_name, canClient(a) ? u.client_phone : '', { id: u.id, source: 'unit', projectName: u.project_name, projectKind: u.project_kind, unitNo: u.unit_no,
         price: n(u.unit_price), paid: r2(n(u.collected) - n(u.refunded)), status, statusAr: STATUS_AR[status], salesId: u.sales_id, salesName: u.sales_name,
-        projectId: u.project_id, at: u.created_at });
+        projectId: u.project_id, at: u.created_at, clientName: u.client_name }, u.lead_id && leadName ? u.lead_id : null);
     }
     for (const s of legacy) {
       put(s.buyer_name, canClient(a) ? s.buyer_phone : '', { id: s.id, source: 'sale', projectName: s.project_name, projectKind: s.kind, unitNo: s.unit_no,
@@ -1470,13 +1769,20 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     meterPrice: x.meter_price == null ? null : n(x.meter_price), unitPrice: x.unit_price == null ? null : n(x.unit_price),
     activity: x.activity, notes: x.notes, active: x.active,
     // فاضية / محجوزة / متعاقد عليها — from the deal on it (not cancelled)
-    state: x.deal_status == null ? 'free' : x.deal_status === 'contracted' ? 'contracted' : 'reserved',
-    stateAr: x.deal_status == null ? 'فاضية' : x.deal_status === 'contracted' ? 'متعاقد عليها' : 'محجوزة',
+    // 116: no deal here, but reserved / sold on Value Aqar → «محجوزة / مباعة على فاليو عقار»
+    state: x.deal_status == null ? (x.external_state === 'sold' ? 'contracted' : x.external_state === 'reserved' ? 'reserved' : 'free')
+      : x.deal_status === 'contracted' ? 'contracted' : 'reserved',
+    stateAr: x.deal_status == null ? (x.external_state === 'sold' ? 'مباعة على فاليو عقار' : x.external_state === 'reserved' ? 'محجوزة على فاليو عقار' : 'فاضية')
+      : x.deal_status === 'contracted' ? 'متعاقد عليها' : 'محجوزة',
+    externalState: x.external_state ?? null,
     ...(!a || canSeeAll(a) || (x.deal_sales === a.id && canReserve(a))
       ? { clientName: x.deal_client ?? null, dealId: x.deal_id ?? null } : { clientName: null, dealId: null }) });
   const invSelect = `SELECT i.*, d.status AS deal_status, d.client_name AS deal_client, d.id AS deal_id, d.sales_id AS deal_sales FROM ex_inventory i
       LEFT JOIN LATERAL (SELECT u.id, u.status, u.client_name, u.sales_id FROM ex_units u WHERE u.project_id = i.project_id AND u.status <> 'cancelled'
-                           AND lower(trim(u.unit_no)) = lower(trim(i.unit_no)) ORDER BY u.created_at DESC LIMIT 1) d ON true`;
+                           -- the reservation made from this unit (its number may have been edited since — 2026-12-10, owner: it stays
+                           -- reserved), or one typed by hand with the same number
+                           AND (u.inventory_id = i.id OR (u.inventory_id IS NULL AND lower(trim(u.unit_no)) = lower(trim(i.unit_no))))
+                         ORDER BY u.created_at DESC LIMIT 1) d ON true`;
   function invBody(b: Record<string, unknown>) {
     const s0 = (k: string, max: number) => (str(b, k, { optional: true, max }) ?? '').trim();
     const n0 = (k: string, min: number, max: number) => (b[k] === undefined || b[k] === null || b[k] === '' ? null : num(b, k, { min, max })!);
@@ -1614,8 +1920,9 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     if (canFinance(a)) {
       const t = await db.query(`
         SELECT m.id,
-          COALESCE((SELECT sum(u.unit_price * u.mk_pct / 100) FROM ex_units u WHERE u.mk_company_id = m.id AND u.status = 'contracted'), 0) AS earned,
-          COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.marketing_company_id = m.id AND x.status = 'posted'), 0) AS paid,
+          COALESCE((SELECT sum(u.unit_price * u.mk_pct / 100) FROM ex_units u WHERE u.mk_company_id = m.id AND u.status = 'contracted'), 0)
+            + COALESCE((SELECT sum(u.unit_price * u.partner_pct / 100) FROM ex_units u WHERE u.partner_company_id = m.id AND u.status = 'contracted'), 0) AS earned,
+          COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.marketing_company_id = m.id AND x.status = 'posted' AND (to_jsonb(x) ->> 'campaign_id') IS NULL), 0) AS paid,  -- 120: not the ad budget
           (SELECT count(*) FROM ex_units u WHERE u.mk_company_id = m.id AND u.status <> 'cancelled')::int AS units
           FROM marketing_companies m`);
       totals = Object.fromEntries(t.rows.map((x) => [x.id, { earned: r2(n(x.earned)), paid: r2(n(x.paid)), units: x.units,

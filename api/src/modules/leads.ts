@@ -8,6 +8,7 @@ import type { Req } from '../http/router.ts';
 import { notify } from './notify.ts';
 import { defineCommand } from '../split/commands.ts';
 import { foreign } from '../split/outbox.ts';
+import { refreshClientInDrafts } from './project-forms.ts';
 
 /**
  * نظام الليدز — see db/migrations/055_leads.sql.
@@ -37,7 +38,6 @@ export const stageShape = (x: any) => ({ key: x.key, name: x.name_ar, kind: x.ki
   alertMinutes: x.alert_minutes, delayMinutes: x.delay_minutes, sort: x.sort, active: x.active, builtin: x.builtin,
   action: x.active && (x.kind === 'action' || x.kind === 'lost') });
 const SM_OF = `NULLIF(COALESCE(e.sales_manager_id, t.manager_id), e.id)`;
-const MAX_IMPORT = 1000;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const n = (v: unknown) => Number(v ?? 0);
@@ -168,6 +168,8 @@ export function shape(l: any, now: Date, pendingMin: number, seesDup = false) {
     lastActionAt: iso(l.last_action_at), lastActionByName: l.last_by_name ?? null, lastComment: l.last_comment, noAnswerCount: l.no_answer_count,
     assignedTo: l.assigned_to ? { id: l.assigned_to, name: l.assigned_name } : null, assignedAt: iso(l.assigned_at),
     project: l.project_id ? { id: l.project_id, name: l.project_name } : null,
+    // «هيتحدد بعد المكالمة» (108) — told apart from a lead that simply has no project (a form, a marketing company …)
+    projectPending: l.project_pending === true,
     channel: l.channel_id ? { id: l.channel_id, name: l.channel_name } : null,
     campaign: l.campaign_id ? { id: l.campaign_id, name: l.campaign_name } : null,
     cancelReason: l.cancel_reason_id ? { id: l.cancel_reason_id, name: l.cancel_reason_name } : null,
@@ -191,7 +193,9 @@ export async function ref(q: Q, table: string, id: unknown, field: string, msg: 
 }
 
 export interface NewLead { fullName: string; phone: string; extraPhones: string[]; email: string; budget: number | null; kind: 'fresh' | 'cold';
-  channelId: string | null; campaignId: string | null; projectId: string | null; notes: string }
+  channelId: string | null; campaignId: string | null; projectId: string | null; notes: string;
+  /** «هيتحدد بعد المكالمة»: no project yet, on purpose (108) */
+  projectPending?: boolean }
 
 export function readLead(b: Record<string, unknown>): NewLead {
   const fullName = str(b, 'fullName', { min: 2, max: 120 })!;
@@ -209,7 +213,7 @@ export function readLead(b: Record<string, unknown>): NewLead {
 }
 
 /** an existing lead with the same number (main or extra) */
-async function findDuplicate(q: Q, phones: string[]) {
+export async function findDuplicate(q: Q, phones: string[]) {
   const norms = [...new Set(phones.map(phoneNorm).filter((p) => p.length >= 7))];
   return one(q, `SELECT l.*, e.full_name AS assigned_name, e.status AS assigned_status FROM leads l LEFT JOIN employees e ON e.id = l.assigned_to
                   WHERE l.duplicate_of IS NULL AND (l.phone_norm = ANY($1::text[]) OR EXISTS (
@@ -274,11 +278,11 @@ export async function insertLead(q: Q, a: Actor | null, x: NewLead, assignTo: st
   let to = assignTo;
   if (!repeat && dup && dup.assigned_to && dup.assigned_status === 'active') to = dup.assigned_to;
   const l = await one(q, `INSERT INTO leads (full_name, phone, phone_norm, extra_phones, email, budget, kind, channel_id, campaign_id, project_id,
-        notes, created_by, created_at, updated_at, stage_changed_at, assigned_to, assigned_at, assigned_by, duplicate_of, assign_pool)
+        notes, created_by, created_at, updated_at, stage_changed_at, assigned_to, assigned_at, assigned_by, duplicate_of, assign_pool, project_pending)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$13,$14,CASE WHEN $14::uuid IS NULL THEN NULL ELSE $13::timestamptz END,
-              CASE WHEN $14::uuid IS NULL THEN NULL ELSE $12::uuid END,$15,$16) RETURNING *`,
+              CASE WHEN $14::uuid IS NULL THEN NULL ELSE $12::uuid END,$15,$16,$17) RETURNING *`,
     [x.fullName, x.phone, phoneNorm(x.phone), x.extraPhones, x.email, x.budget, x.kind, x.channelId, x.campaignId, x.projectId, x.notes, by, now, to,
-      dup?.id ?? null, pool.length > 1 ? pool : []]);
+      dup?.id ?? null, pool.length > 1 ? pool : [], !x.projectId && x.projectPending === true]);
   await log(q, l.id, source, by, {});
   if (dup) await log(q, l.id, 'duplicate', by, { of: dup.id, ofRef: Number(dup.ref_no) });
   if (to) await log(q, l.id, 'assign', by, { to, mode: dup && to === dup.assigned_to ? 'duplicate' : pool.length > 1 ? 'turn' : 'manual', turn: pool.length > 1 });
@@ -421,6 +425,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       x.projectId = await ref(q, 'commission_projects', x.projectId, 'projectId', 'اختار المشروع');
       // «هيتحدد بعد المكالمة»: the project is set later, from the lead
       if (!x.projectId && b.projectLater !== true) throw invalid('اختار المشروع', { field: 'projectId' });
+      x.projectPending = !x.projectId && b.projectLater === true;
       // a number already in the leads is never added again by hand: «الليد ده موجود» — and with whom only for
       // المالك / المدير العام / المسؤول الإداري (the salesmen and the rest are not told who has it)
       const dup = await refuseExisting(q, a.id, [x.phone, ...x.extraPhones], b.confirmDuplicate === true);
@@ -458,65 +463,9 @@ export const leadsModule: Module = (r, { db, clock }) => {
   // ------------------------------------------------------------------ import (Excel rows, sent as JSON by the app)
   r.post('/leads/import', async (req) => {
     const a = await auth(req);
-    if (!has(a, 'leads.import')) throw forbidden('مش مسموح لك تستورد ليدز');
-    const b = obj(req.body);
-    const rows = Array.isArray(b.rows) ? b.rows : [];
-    if (!rows.length) throw invalid('الملف فاضي', { field: 'rows' });
-    if (rows.length > MAX_IMPORT) throw invalid(`أقصى عدد ${MAX_IMPORT} ليد في المرة`, { field: 'rows' });
-    const kind = oneOf(b, 'kind', ['fresh', 'cold'] as const, true) ?? 'fresh';
-    const now = clock();
-    const result = await db.tx(async (q) => {
-      const defProject = await ref(q, 'commission_projects', b.projectId, 'projectId', 'اختار المشروع');
-      const defChannel = await ref(q, 'lead_channels', b.channelId, 'channelId', 'اختار القناة');
-      const defCampaign = await ref(q, 'lead_campaigns', b.campaignId, 'campaignId', 'اختار الحملة');
-      const ids = await pickAssignees(q, a, b);
-      const turn = ids.length ? await rotation(q, ids) : [];
-      const projects = new Map((await q.query(`SELECT id, lower(trim(name)) AS k FROM commission_projects WHERE status = 'active'`)).rows.map((p) => [p.k, p.id]));
-      const channels = new Map((await q.query(`SELECT id, lower(trim(name)) AS k FROM lead_channels WHERE active`)).rows.map((p) => [p.k, p.id]));
-      const seen = new Set<string>();
-      const failed: { row: number; error: string }[] = [];
-      let created = 0, duplicates = 0, k = 0;
-      const perPerson = new Map<string, number>();
-      for (let i = 0; i < rows.length; i++) {
-        const raw = rows[i] && typeof rows[i] === 'object' ? rows[i] as Record<string, unknown> : {};
-        const text = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim());
-        const row: Record<string, unknown> = { ...raw, fullName: text(raw.fullName), phone: text(raw.phone), email: text(raw.email), notes: text(raw.notes) };
-        const budget = Number(String(raw.budget ?? '').replace(/[^\d.]/g, ''));
-        row.budget = text(raw.budget) && Number.isFinite(budget) ? budget : undefined;
-        row.extraPhones = text(raw.phone2) ? [text(raw.phone2)] : [];
-        if (text(row.fullName).length < 2) { failed.push({ row: i + 1, error: 'الاسم ناقص' }); continue; }
-        if (phoneNorm(row.phone).length < 7) { failed.push({ row: i + 1, error: 'رقم الموبايل ناقص أو غلط' }); continue; }
-        await q.query('SAVEPOINT imp');
-        try {
-          const x = readLead({ ...row, kind });
-          const norm = phoneNorm(x.phone);
-          if (seen.has(norm)) { await q.query('RELEASE SAVEPOINT imp'); failed.push({ row: i + 1, error: 'الرقم متكرر في الملف' }); continue; }
-          seen.add(norm);
-          const pName = String(row.project ?? '').trim().toLowerCase(), cName = String(row.channel ?? '').trim().toLowerCase();
-          x.projectId = (pName && projects.get(pName)) || defProject;
-          x.channelId = (cName && channels.get(cName)) || defChannel;
-          x.campaignId = defCampaign;
-          if (!x.projectId) { await q.query('RELEASE SAVEPOINT imp'); failed.push({ row: i + 1, error: 'المشروع مش معروف' }); continue; }
-          const to = turn.length ? turn[k % turn.length] : null;
-          const res = await insertLead(q, a, x, to, now, 'import', ids);
-          await q.query('RELEASE SAVEPOINT imp');
-          if (res.to === to) k++;
-          created++;
-          if (res.duplicate) duplicates++;
-          if (res.to && res.to !== a.id) perPerson.set(res.to, (perPerson.get(res.to) ?? 0) + 1);
-        } catch (e: any) {
-          await q.query('ROLLBACK TO SAVEPOINT imp');
-          failed.push({ row: i + 1, error: e?.message ?? 'خطأ' });
-        }
-      }
-      for (const [to, count] of perPerson) {
-        await notify(q, { to, type: 'lead_assigned', title: `اتوزع عليك ${count} ليد ${kind === 'cold' ? 'كولد' : 'فريش'}`, body: 'ابدأ كلّمهم',
-          entity: 'lead', dedupeKey: `lead:import:${to}:${now.getTime()}` });
-      }
-      await audit(q, a.id, 'lead.import', 'lead', null, undefined, { created, duplicates, failed: failed.length });
-      return { created, duplicates, failed };
-    });
-    return ok(result, 201);
+    const { importLeads } = await import('./leads-import.ts');
+    const r = await importLeads(db, a, req.body, clock());
+    return ok(r.body, r.status);
   });
 
   // ------------------------------------------------------------------ «إضافة أكشن»
@@ -930,7 +879,10 @@ export const leadsModule: Module = (r, { db, clock }) => {
        WHERE l.created_at >= ${F} AND l.created_at < ${T} AND ${scope}
        ${K4} GROUP BY ch.id, ch.name ORDER BY leads DESC`, P);
     const campaigns = await db.query(`
-      SELECT c.id, c.name, c.cost, c.starts_on, c.ends_on, ch.name AS channel_name, p.name AS project_name,
+      SELECT c.id, c.name, c.cost AS budget, c.starts_on, c.ends_on, ch.name AS channel_name, p.name AS project_name,
+             -- 120: the real cost = its posted cashbox expenses; a campaign with none yet keeps the cost typed on it (from before)
+             COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.campaign_id = c.id AND x.status = 'posted'), c.cost) AS cost,
+             EXISTS (SELECT 1 FROM cash_expenses x WHERE x.campaign_id = c.id AND x.status = 'posted') AS cost_from_expenses,
              (SELECT count(*) FROM leads l WHERE l.campaign_id = c.id AND ${scope})::int AS leads,
              (SELECT count(*) FROM ex_units u JOIN leads l ON l.id = u.lead_id WHERE l.campaign_id = c.id AND u.status <> 'cancelled')::int AS reservations,
              (SELECT count(*) FROM ex_units u JOIN leads l ON l.id = u.lead_id WHERE l.campaign_id = c.id AND u.status IN ('contracted','completed'))::int AS deals,
@@ -962,7 +914,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       campaigns: campaigns.rows.map((x) => {
         const cost = n(x.cost), leads = x.leads, deals = x.deals, commission = r2(n(x.commission));
         return { id: x.id, name: x.name, channelName: x.channel_name, projectName: x.project_name, startsOn: iso(x.starts_on)?.slice(0, 10) ?? null,
-          endsOn: iso(x.ends_on)?.slice(0, 10) ?? null, cost, leads, reservations: x.reservations, deals, salesValue: n(x.sales_value), commission,
+          endsOn: iso(x.ends_on)?.slice(0, 10) ?? null, cost, budget: n(x.budget), costFromExpenses: !!x.cost_from_expenses, leads, reservations: x.reservations, deals, salesValue: n(x.sales_value), commission,
           cpl: leads ? r2(cost / leads) : null, cpa: deals ? r2(cost / deals) : null, roi: cost ? r2((commission - cost) / cost * 100) : null };
       }),
       cancelReasons: reasons.rows, funnel: Object.fromEntries(funnel.rows.map((x) => [x.stage, x.n])),
@@ -977,7 +929,8 @@ export const leadsModule: Module = (r, { db, clock }) => {
     if (!canConfig(a) && !a.partner) throw forbidden();
     const pc = a.partner ?? null;   // a marketing company looks (read-only) at its own campaigns only
     const [channels, campaigns, reasons, templates, st] = await Promise.all([
-      db.query(`SELECT id, name, sort, active FROM lead_channels ORDER BY sort, name`),
+      db.query(`SELECT id, name, sort, active, COALESCE((to_jsonb(c) ->> 'sales_adj')::numeric, 0) AS sales_adj,
+                       COALESCE((to_jsonb(c) ->> 'manager_adj')::numeric, 0) AS manager_adj FROM lead_channels c ORDER BY sort, name`),
       db.query(`SELECT c.*, ch.name AS channel_name, p.name AS project_name, mk.name AS company_name,
                        (SELECT count(*) FROM leads l WHERE l.campaign_id = c.id)::int AS leads
                   FROM lead_campaigns c LEFT JOIN lead_channels ch ON ch.id = c.channel_id LEFT JOIN commission_projects p ON p.id = c.project_id
@@ -989,7 +942,11 @@ export const leadsModule: Module = (r, { db, clock }) => {
       one(db, `SELECT lead_auto_reassign_minutes FROM company_settings LIMIT 1`),
     ]);
     return ok({
-      channels: channels.rows, cancelReasons: reasons.rows, pendingMinutes: await pendingMinutes(db), templates: templates.rows,
+      // 115: each channel's points on the salesperson's / the sales manager's share of the commission (who manages commissions)
+      channels: channels.rows.map((c) => ({ id: c.id, name: c.name, sort: c.sort, active: c.active,
+        ...(has(a, 'commission.project_manage') ? { salesAdj: Number(c.sales_adj), managerAdj: Number(c.manager_adj) } : {}) })),
+      canChannelCommission: has(a, 'commission.project_manage'),
+      cancelReasons: reasons.rows, pendingMinutes: await pendingMinutes(db), templates: templates.rows,
       autoReassignMinutes: st?.lead_auto_reassign_minutes ?? null,
       campaigns: campaigns.rows.map((c) => ({ id: c.id, name: c.name, channelId: c.channel_id, channelName: c.channel_name, projectId: c.project_id,
         projectName: c.project_name, startsOn: iso(c.starts_on)?.slice(0, 10) ?? null, endsOn: iso(c.ends_on)?.slice(0, 10) ?? null,
@@ -1032,6 +989,28 @@ export const leadsModule: Module = (r, { db, clock }) => {
     });
   };
   simpleList('/leads/channels', 'lead_channels', 'القناة');
+
+  /**
+   * 115 (owner 2026-12-10): a channel's points on the shares of the commission — e.g. «بيانات الشركة»: السيلز −5 (15% instead of
+   * 20%), the difference stays with the office. Who manages the projects' commissions sets it; it applies to new
+   * reservations (a reserved unit keeps the split it was reserved with).
+   */
+  r.put('/leads/channels/:id/commission', async (req) => {
+    const a = await auth(req);
+    if (!has(a, 'commission.project_manage')) throw forbidden('تعديل عمولة القناة لمدير العمولات بس');
+    if (!isUuid(req.params.id)) throw notFound();
+    const b = obj(req.body);
+    const salesAdj = num(b, 'salesAdj', { min: -100, max: 100 })!, managerAdj = num(b, 'managerAdj', { min: -100, max: 100 })!;
+    const x = await db.tx(async (q) => {
+      const old = await one(q, `SELECT * FROM lead_channels WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!old) throw notFound();
+      const row = await one(q, `UPDATE lead_channels SET sales_adj = $2, manager_adj = $3 WHERE id = $1 RETURNING *`, [old.id, salesAdj, managerAdj]);
+      await audit(q, a.id, 'lead.channel.commission', 'lead_channels', old.id,
+        { salesAdj: Number(old.sales_adj), managerAdj: Number(old.manager_adj) }, { salesAdj, managerAdj });
+      return row;
+    });
+    return ok({ channel: { id: x.id, name: x.name, salesAdj: Number(x.sales_adj), managerAdj: Number(x.manager_adj) } });
+  });
   simpleList('/leads/cancel-reasons', 'lead_cancel_reasons', 'السبب');
 
   const readCampaign = async (q: Q, b: Record<string, unknown>, old?: any) => {
@@ -1191,7 +1170,13 @@ export const leadsModule: Module = (r, { db, clock }) => {
       if (b.kind !== undefined) put('kind', oneOf(b, 'kind', ['fresh', 'cold'] as const), 'kind');
       if (b.rating !== undefined) put('rating', b.rating === null || b.rating === '' ? null : oneOf(b, 'rating', ['hot', 'warm', 'cold'] as const), 'rating');
       if (b.notes !== undefined) put('notes', (str(b, 'notes', { optional: true, max: 2000 }) ?? '').trim(), 'notes');
-      if (b.projectId !== undefined) put('project_id', await ref(q, 'commission_projects', b.projectId, 'projectId', 'اختار المشروع'), 'projectId');
+      if (b.projectLater === true) {
+        // «هيتحدد بعد المكالمة» (108): no project yet, on purpose
+        put('project_id', null, 'projectId'); vals.push(true); set.push(`project_pending = $${vals.length}`);
+      } else if (b.projectId !== undefined) {
+        put('project_id', await ref(q, 'commission_projects', b.projectId, 'projectId', 'اختار المشروع'), 'projectId');
+        vals.push(false); set.push(`project_pending = $${vals.length}`);
+      }
       if (b.extraPhones !== undefined) {
         const extras = Array.isArray(b.extraPhones) ? b.extraPhones.filter((x): x is string => typeof x === 'string' && phoneNorm(x).length >= 7).slice(0, 5) : [];
         put('extra_phones', extras.map((x) => x.trim()), 'extraPhones');
@@ -1210,6 +1195,17 @@ export const leadsModule: Module = (r, { db, clock }) => {
       vals.push(now);
       await q.query(`UPDATE leads SET ${set.join(', ')}, updated_at = $${vals.length} WHERE id = $1`, vals);
       await log(q, l.id, 'edit', a.id, { fields: changed });
+      // 2026-12-10 (owner): the lead's reservations follow its name / phone (a unit of a lead takes its client from the lead),
+      // and so do their forms that are still drafts
+      if (changed.includes('fullName') || changed.includes('phone')) {
+        const nl = await one(q, `SELECT full_name, phone FROM leads WHERE id = $1`, [l.id]);
+        const units = (await q.query(`UPDATE ex_units SET client_name = $2, client_phone = $3 WHERE lead_id = $1 AND status <> 'cancelled'
+            AND (client_name IS DISTINCT FROM $2 OR client_phone IS DISTINCT FROM $3) RETURNING id`, [l.id, nl.full_name, nl.phone])).rows.map((x) => x.id as string);
+        for (const id of units) await audit(q, a.id, 'exclusive.unit.client_from_lead', 'ex_unit', id, undefined, { leadId: l.id, fields: changed });
+        const all = (await q.query(`SELECT id FROM ex_units WHERE lead_id = $1 AND status <> 'cancelled'`, [l.id])).rows.map((x) => x.id as string);
+        await refreshClientInDrafts(q, all, { ...(changed.includes('fullName') ? { client_name: nl.full_name } : {}),
+          ...(changed.includes('phone') ? { client_phone: nl.phone } : {}) }, a.id, now);
+      }
     });
     const [l] = (await db.query(`${LIST_SELECT} WHERE l.id = $1`, [req.params.id])).rows;
     return ok({ lead: shape(l, now, await pendingMinutes(db)) });
@@ -1421,13 +1417,23 @@ const leadUnitEvent = defineCommand<{ unitId: string; event: 'reserved' | 'depos
     contract: `تم التعاقد على وحدة ${u.unit_no} — ${u.project_name} 🎉`,
     cancel: `اتلغى حجز وحدة ${u.unit_no}`,
   }[event];
-  const stage: Stage = event === 'contract' ? 'done_deal' : event === 'cancel' ? 'following' : 'reservation';
-  const next = event === 'cancel' ? new Date(now.getTime() + 24 * 3600_000) : null;
+  let stage: Stage = event === 'contract' ? 'done_deal' : event === 'cancel' ? 'following' : 'reservation';
+  let text2 = text;
+  if (event === 'cancel') {
+    // 2026-12-11 (owner): a client who still holds another unit stays «حجز» (or «تم البيع») — only the last cancelled unit sends him back to متابعة
+    const rest = (await q.query(`SELECT unit_no, status FROM ex_units WHERE lead_id = $1 AND id <> $2 AND status <> 'cancelled' ORDER BY created_at`,
+      [l.id, u.id])).rows;
+    if (rest.length) {
+      stage = rest.some((x) => x.status === 'contracted') ? 'done_deal' : 'reservation';
+      text2 = `${text} — لسه حاجز ${rest.map((x) => `وحدة ${x.unit_no}`).join('، ')}`;
+    }
+  }
+  const next = event === 'cancel' && stage === 'following' ? new Date(now.getTime() + 24 * 3600_000) : null;
   await q.query(`INSERT INTO lead_actions (lead_id, stage, answered, comment, next_at, ex_unit_id, auto, by_id, created_at) VALUES ($1,$2,true,$3,$4,$5,true,$6,$7)`,
-    [l.id, stage, text, next, u.id, byId, now]);
+    [l.id, stage, text2, next, u.id, byId, now]);
   await q.query(`UPDATE leads SET stage = $2, stage_changed_at = CASE WHEN stage = $2 THEN stage_changed_at ELSE $3 END, next_at = $4, reminded_at = NULL,
       last_action_at = $3, last_action_by = COALESCE($5, last_action_by), last_comment = $6, updated_at = $3 WHERE id = $1`,
-    [l.id, stage, now, next, byId, text]);
+    [l.id, stage, now, next, byId, text2]);
 });
 
 /** the reservation form asks for a lead: may this person reserve for it? (its salesman / his manager / the distributor) */

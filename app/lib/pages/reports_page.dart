@@ -37,8 +37,8 @@ class _ReportsPageState extends State<ReportsPage> {
     setState(() => _exporting = true);
     try {
       final bytes = await context.read<Session>().api.bytes('/reports/monthly.xlsx', _query);
-      await saveXlsx('monthly-report-${Fmt.month(_month)}', bytes);
-      if (mounted) showSnack(context, t('export_ready'));
+      final saved = await saveXlsx('monthly-report-${Fmt.month(_month)}', bytes);
+      if (saved && mounted) showSnack(context, t('export_ready'));
     } catch (e) {
       if (mounted) showSnack(context, errorText(e), error: true);
     } finally {
@@ -238,8 +238,8 @@ class _PayrollPageState extends State<PayrollPage> {
       actions: [IconButton(tooltip: t('export_excel'), icon: const Icon(Icons.table_view_rounded), onPressed: () async {
         try {
           final b = await s.api.bytes('/reports/payroll.xlsx', {'month': Fmt.month(_month)});
-          await saveXlsx('payroll-${Fmt.month(_month)}', b);
-          if (context.mounted) showSnack(context, t('export_ready'));
+          final saved = await saveXlsx('payroll-${Fmt.month(_month)}', b);
+          if (saved && context.mounted) showSnack(context, t('export_ready'));
         } catch (e) { if (context.mounted) showSnack(context, errorText(e), error: true); }
       })],
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

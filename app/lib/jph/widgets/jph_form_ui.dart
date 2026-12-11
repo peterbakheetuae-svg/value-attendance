@@ -93,27 +93,39 @@ class JphUi {
   }
 
   /// A tappable field that opens a sheet (project, month, status…).
+  /// A choice that opens a list / sheet / calendar. 2026-12-08 (owner): drawn like [field] — the login screen's outlined
+  /// field — with its name sitting in the border (always up: a picker always shows its value), its icon at the start and
+  /// the drop-down arrow at the end.
   static Widget picker({required bool isDark, required IconData icon, required Color iconColor, required String label,
       required String value, required VoidCallback? onTap}) {
-    return GestureDetector(
+    return InkWell(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        decoration: box(isDark),
-        child: Row(children: [
-          iconTile(isDark, icon, iconColor),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: sub(isDark))),
-              const SizedBox(height: 4),
-              Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: text(isDark))),
-            ]),
-          ),
-          const SizedBox(width: 10),
-          if (onTap != null) Icon(Icons.arrow_drop_down_rounded, color: AppColors.primary, size: 28),
-        ]),
+      borderRadius: BorderRadius.circular(12),
+      child: InputDecorator(
+        isEmpty: false,
+        decoration: field(isDark, label,
+                prefixIcon: Icon(icon, color: iconColor),
+                suffixIcon: onTap != null ? Icon(Icons.arrow_drop_down_rounded, color: AppColors.primary, size: 28) : null)
+            .copyWith(floatingLabelBehavior: FloatingLabelBehavior.always),
+        child: Text(value, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: text(isDark))),
       ),
+    );
+  }
+
+  /// A drop-down list (DropdownButtonFormField) drawn like [field]: its name in the border once a value is chosen.
+  static Widget dropdown<T>({required bool isDark, required String label, required T? value,
+      required List<DropdownMenuItem<T>> items, required ValueChanged<T?>? onChanged, IconData? icon, String? hint, bool dense = false}) {
+    return DropdownButtonFormField<T>(
+      value: value,
+      items: items,
+      onChanged: onChanged,
+      isExpanded: true,
+      icon: Icon(Icons.arrow_drop_down_rounded, color: AppColors.primary, size: 28),
+      dropdownColor: isDark ? const Color(0xFF2A2A35) : Colors.white,
+      style: TextStyle(fontSize: 16, color: text(isDark)),
+      decoration: field(isDark, label, hint: hint, dense: dense,
+          prefixIcon: icon == null ? null : Icon(icon, color: isDark ? Colors.white70 : Colors.black54)),
     );
   }
 
@@ -123,32 +135,46 @@ class JphUi {
         child: Icon(icon, color: color, size: 22),
       );
 
-  /// A number / text field inside the same box.
+  /// THE data-entry field of the app (2026-12-07) — the design of «اسم المستخدم» / «كلمة المرور» on the login screen,
+  /// the reference: an outlined field (radius 12, a 2-px primary border while it has the focus, padding 16) whose label
+  /// sits inside it while it is empty and moves up into the border, animated, on focus or once it has a value. [hint]
+  /// shows only once the label has moved up. A multi-line field keeps its label at the first line.
+  static InputDecoration field(bool isDark, String label, {String? hint, Widget? prefixIcon, Widget? suffixIcon, String? suffixText,
+      String? prefixText, String? counterText, String? helperText, String? errorText, bool multiline = false, bool dense = false}) {
+    return InputDecoration(
+      labelText: txs(label),
+      hintText: hint == null ? null : txs(hint),
+      floatingLabelBehavior: FloatingLabelBehavior.auto,
+      alignLabelWithHint: multiline,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: sub(isDark).withOpacity(0.3))),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: AppColors.primary, width: 2)),
+      labelStyle: TextStyle(color: sub(isDark)),
+      hintStyle: TextStyle(color: sub(isDark).withOpacity(0.8), fontSize: 14),
+      contentPadding: dense ? const EdgeInsets.symmetric(horizontal: 12, vertical: 12) : const EdgeInsets.all(16),
+      isDense: dense,
+      prefixIcon: prefixIcon,
+      suffixIcon: suffixIcon,
+      suffixText: suffixText == null ? null : txs(suffixText),
+      prefixText: prefixText == null ? null : txs(prefixText),
+      counterText: counterText,
+      helperText: helperText == null ? null : txs(helperText),
+      errorText: errorText,
+    );
+  }
+
+  /// A number / text field — [field]'s floating label (the label is inside the field until it is used).
   static Widget input({required bool isDark, required String label, required TextEditingController controller,
       String? hint, IconData? icon, bool number = false, ValueChanged<String>? onChanged, String? suffix, bool big = true,
       bool obscure = false, ValueChanged<String>? onSubmitted}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: box(isDark),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: sub(isDark))),
-        TextField(
-          controller: controller,
-          onChanged: onChanged,
-          onSubmitted: onSubmitted,
-          obscureText: obscure,
-          keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
-          decoration: InputDecoration(
-            hintText: txs(hint),
-            hintStyle: TextStyle(color: sub(isDark), fontSize: 13.5),
-            border: InputBorder.none,
-            prefixIcon: icon == null ? null : Icon(icon, color: primary(isDark), size: 22),
-            suffixText: txs(suffix),
-            contentPadding: const EdgeInsets.symmetric(vertical: 10),
-          ),
-          style: TextStyle(fontSize: big ? 17 : 14, fontWeight: FontWeight.w800, color: text(isDark)),
-        ),
-      ]),
+    return TextField(
+      controller: controller,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      obscureText: obscure,
+      keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+      decoration: field(isDark, label, hint: hint, suffixText: suffix,
+          prefixIcon: icon == null ? null : Icon(icon, color: primary(isDark), size: 22)),
+      style: TextStyle(fontSize: big ? 16 : 14.5, fontWeight: FontWeight.w700, color: text(isDark)),
     );
   }
 

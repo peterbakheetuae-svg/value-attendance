@@ -1,3 +1,4 @@
+import '../../widgets/jph_form_ui.dart';
 import '../../widgets/side_sheet.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:geolocator/geolocator.dart';
@@ -148,7 +149,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
                 Container(
                   width: 48, height: 48,
                   decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
-                  child: const Icon(Icons.business, color: AppColors.primary, size: 26),
+                  child: Icon(Icons.business, color: AppColors.primary, size: 26),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -247,10 +248,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
     return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
   }
 
-  InputDecoration _input(String label) => InputDecoration(
-        labelText: txs(label),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-      );
+  InputDecoration _input(String label) => JphUi.field(Theme.of(context).brightness == Brightness.dark, label);
 
   Future<void> _editCompany() async {
     final name = TextEditingController(text: '${_company['name'] ?? ''}');

@@ -2,7 +2,7 @@ import type { Q } from '../db.ts';
 import { effectiveSql } from '../auth/permission-admin.ts';
 import { notSettled } from '../auth/context.ts';
 import { pushTo, type PushResult } from '../lib/fcm.ts';
-import { categoryOf, MANDATORY_FOR_HR_OWNER, type Category } from '../lib/notification-categories.ts';
+import { categoryOf, type Category } from '../lib/notification-categories.ts';
 import { splitMark, enqueueNotify } from '../split/outbox.ts';
 
 // notification_preferences (proposed 094): read only once it exists — before, every notification is delivered as today
@@ -23,15 +23,17 @@ export function forgetPrefsTable() { prefsTable = null; }
 export async function suppressedFor(q: Q, to: string, category: Category): Promise<boolean> {
   if (!(await prefsInstalled(q))) return false;
   const r = await q.query<{ off: boolean }>(`
-    SELECT NOT p.enabled AND NOT (e.role_key = 'owner' OR ($3 AND ${effectiveSql('e', `'request.approve_hr'`)})) AS off
-      FROM notification_preferences p JOIN employees e ON e.id = p.employee_id
-     WHERE p.employee_id = $1 AND p.category = $2`, [to, category, MANDATORY_FOR_HR_OWNER.has(category)]);
+    SELECT NOT p.enabled AS off FROM notification_preferences p
+     WHERE p.employee_id = $1 AND p.category = $2`, [to, category]);
   return r.rows[0]?.off === true;
 }
 
 /** Insert a notification exactly once per (recipient, dedupeKey). Returns what the push did (null: a duplicate). */
 export async function notify(q: Q, n: {
   to: string; type: string; title: string; body?: string; entity?: string; entityId?: string; dedupeKey: string;
+  /** 2026-12-07: who is pushed — default every live device; `false` = none (kept in the inbox only); `sessionIds` =
+   *  just those signed-in phones (never a browser) */
+  push?: false | { sessionIds: string[] };
 }): Promise<PushResult | null> {
   // the 4-database split: inside a crm / finance / realestate transaction the notification is an outbox event of THAT
   // transaction — it reaches core (preference, row, push) right after the commit, and never if the change rolled back
@@ -48,7 +50,9 @@ export async function notify(q: Q, n: {
     [n.to, n.type, n.title, n.body ?? '', n.entity ?? null, n.entityId ?? null, n.dedupeKey]);
   // new notification → phone push (rings even when the app is closed); a duplicate never re-rings
   if (!r.rows[0]) return null;
-  return pushTo(q, n.to, { id: r.rows[0].id, type: n.type, title: n.title, body: n.body ?? '', entity: n.entity ?? null, entityId: n.entityId ?? null });
+  if (n.push === false) return { fcm: { devices: 0, sent: 0, failed: 0, removed: 0 }, web: { devices: 0, sent: 0, failed: 0, removed: 0 } };
+  return pushTo(q, n.to, { id: r.rows[0].id, type: n.type, title: n.title, body: n.body ?? '', entity: n.entity ?? null, entityId: n.entityId ?? null },
+    n.push ? { sessionIds: n.push.sessionIds } : undefined);
 }
 
 /** Active holders of a permission (e.g. every HR approver). */

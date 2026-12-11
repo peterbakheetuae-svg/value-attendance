@@ -18,6 +18,7 @@ import 'expense_classes.dart';
 import 'payout_tabs.dart' show pickSignedReceipt;
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/app_search_field.dart';
 
 /// الخزينة — the office cashbox (المدير / owner only) and the HR cashbox.
 /// Tabs by permission: الأرصدة • الحركات • التحويلات • المصروفات • التحصيلات.
@@ -629,7 +630,7 @@ class _LedgerTabState extends State<CashLedgerView> {
 }
 
 // ==================================================================== التحويلات
-const _trStatus = {
+Map<String, (String, MaterialColor)> get _trStatus => {
   'requested': ('مطلوب', Ar.amber), 'approved': ('اتوافق — مستني التسليم', Ar.info),
   'executed': ('اتسلّم — مستني تأكيد الاستلام', Ar.amber), 'received': ('تم', Ar.green),
   'rejected': ('مرفوض', Ar.red), 'cancelled': ('ملغي', Ar.grey),
@@ -1240,7 +1241,7 @@ Future<String?> _askText(BuildContext context, bool isDark, String title, String
       textDirection: ui.TextDirection.rtl,
       child: AlertDialog(
         title: Text(title),
-        content: TextField(controller: c, autofocus: true),
+        content: TextField(controller: c, autofocus: true, decoration: InputDecoration(labelText: txs(title))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
           ElevatedButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('تمام')),
@@ -1628,16 +1629,7 @@ class _ReceiptsTabState extends State<_ReceiptsTab> {
               ]),
         Text('التحصيلات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
         const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: JphUi.box(isDark),
-          child: TextField(
-            controller: _q,
-            onSubmitted: (_) => _load(),
-            decoration: InputDecoration(hintText: txs('ابحث بالاسم أو رقم الإيصال'), border: InputBorder.none,
-                prefixIcon: Icon(Icons.search_rounded, color: JphUi.primary(isDark))),
-          ),
-        ),
+        AppSearchField(isDark: isDark, controller: _q, onSubmitted: (_) => _load(), hint: 'ابحث بالاسم أو رقم الإيصال'),
         const SizedBox(height: 10),
         if (_loading) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
         if (!_loading && _items.isEmpty)

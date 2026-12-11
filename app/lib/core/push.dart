@@ -1,7 +1,10 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'api.dart';
+import 'exit_alarm.dart';
 import 'ring_alert.dart';
 
 /// Phone push (Firebase Cloud Messaging, free): makes alerts ring even when the app is closed.
@@ -15,8 +18,19 @@ const _projectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
 /// App closed / in the background: a "ring" push becomes a full-screen ringing alert.
 @pragma('vm:entry-point')
 Future<void> pushBackgroundHandler(RemoteMessage m) async {
-  if (m.data['ring'] != '1') return;
+  if (m.data['ring'] != '1' || !RingAlert.rings('${m.data['type'] ?? ''}')) return;
   try {
+    // 2026-12-06: the server's push of an exit this phone already rang for (its own tracker, or an earlier push) rings
+    // no second time — one exit, one ring (exit_alarm.dart). A new exit after a confirmed return still rings.
+    if (m.data['type'] == 'unauthorized_exit_self' &&
+        !await ExitAlarm.claim(await SharedPreferences.getInstance(), DateTime.now())) {
+      return;
+    }
+    // 2026-12-08: a manager rang him — the call screen shows who and the message he chose
+    if (m.data['type'] == RingAlert.managerCall) {
+      await RingAlert.rememberCall(await SharedPreferences.getInstance(),
+          id: m.data['id']?.toString(), from: '${m.data['title'] ?? ''}', message: '${m.data['body'] ?? ''}');
+    }
     await RingAlert.init(background: true);
     await RingAlert.show(
       id: '${m.data['id'] ?? m.messageId}'.hashCode & 0x7fffffff,

@@ -1,3 +1,4 @@
+import '../../widgets/jph_form_ui.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
@@ -122,12 +123,7 @@ class _GpsPolicyPageState extends State<GpsPolicyPage> {
     ));
   }
 
-  InputDecoration _input(String label, {String? suffix}) => InputDecoration(
-        labelText: txs(label),
-        suffixText: txs(suffix),
-        isDense: true,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-      );
+  InputDecoration _input(String label, {String? suffix}) => JphUi.field(Theme.of(context).brightness == Brightness.dark, label, suffixText: suffix, dense: true);
 
   Widget _modeTile(String value, String title, String help, TextStyle sub) => RadioListTile<String>(
         contentPadding: EdgeInsets.zero,
@@ -173,7 +169,7 @@ class _GpsPolicyPageState extends State<GpsPolicyPage> {
                             padding: const EdgeInsets.only(bottom: 12),
                             child: GlassCard(
                               child: Row(children: [
-                                const Icon(Icons.lock_outline_rounded, color: AppColors.primary),
+                                Icon(Icons.lock_outline_rounded, color: AppColors.primary),
                                 const SizedBox(width: 8),
                                 Expanded(child: Text('عرض فقط — تعديل سياسة الموقع للمالك والمسؤول الإداري بس', style: sub)),
                               ]),

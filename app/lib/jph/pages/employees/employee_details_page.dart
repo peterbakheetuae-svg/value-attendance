@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart' hide Text;
+import '../../widgets/jph_form_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../services/app_controller.dart';
@@ -1227,62 +1228,17 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
       builder: (context, appController, _) {
         final isDark = appController.isDark;
 
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isDark ? Colors.white70 : Ar.grey[700],
+        final deco = JphUi.field(isDark, label, prefixIcon: Icon(icon, color: isDark ? Colors.white70 : Ar.grey[600]));
+        final style = TextStyle(fontSize: 16, color: isDark ? Colors.white : Colors.black);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: isEditable
+              ? TextField(controller: value, keyboardType: keyboardType, enabled: enabled, style: style, decoration: deco)
+              : InputDecorator(
+                  decoration: deco,
+                  isEmpty: false,
+                  child: Text(value.text.isNotEmpty ? value.text : 'غير محدد', style: style),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Container(
-                decoration: Glass.tile(isDark, r: 12),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        icon,
-                        color: isDark ? Colors.white70 : Ar.grey[600],
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: isEditable
-                            ? TextField(
-                          controller: value,
-                          keyboardType: keyboardType,
-                          enabled: enabled,
-                          style: TextStyle(
-                            fontSize: 16,
-                            color: isDark ? Colors.white : Colors.black,
-                          ),
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(vertical: 16),
-                          ),
-                        )
-                            : Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(
-                            value.text.isNotEmpty ? value.text : 'غير محدد',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: isDark ? Colors.white : Colors.black,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
         );
       },
     );
@@ -1359,68 +1315,23 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
   }) {
     // إزالة القيم الفارغة والتكرارات من القائمة
     List<String> filteredItems = items.where((item) => item.isNotEmpty).toSet().toList();
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              color: isDark ? Colors.white70 : Ar.grey[700],
+    // 2026-12-08: the field's name sits in its border (like «الاسم» / «كلمة المرور»), when shown and when edited
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: !_isEditing
+          ? InputDecorator(
+              isEmpty: false,
+              decoration: JphUi.field(isDark, label, prefixIcon: Icon(icon, color: isDark ? Colors.white70 : Ar.grey[600])),
+              child: Text(value ?? 'غير محدد', style: TextStyle(fontSize: 16, color: isDark ? Colors.white : Colors.black)),
+            )
+          : JphUi.dropdown<String>(
+              isDark: isDark,
+              label: label,
+              icon: icon,
+              value: filteredItems.contains(value) ? value : null,
+              items: [for (final item in filteredItems) DropdownMenuItem<String>(value: item, child: Text(item))],
+              onChanged: isEditable ? onChanged : null,
             ),
-          ),
-          const SizedBox(height: 4),
-          Container(
-            decoration: Glass.tile(isDark, r: 12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
-                    color: isDark ? Colors.white70 : Ar.grey[600],
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: !_isEditing
-                        ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      child: Text(
-                        value ?? 'غير محدد',
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                      ),
-                    )
-                        : DropdownButton<String>(
-                      value: filteredItems.contains(value) ? value : null,
-                      items: filteredItems.map((item) {
-                        return DropdownMenuItem<String>(
-                          value: item,
-                          child: Text(item),
-                        );
-                      }).toList(),
-                      onChanged: isEditable ? onChanged : null,
-                      isExpanded: true,
-                      underline: const SizedBox(),
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: isDark ? Colors.white : Colors.black,
-                      ),
-                      dropdownColor: isDark ? Ar.grey[800] : Colors.white,
-                      hint: Text('اختر $label'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

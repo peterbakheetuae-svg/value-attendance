@@ -11,9 +11,9 @@ import { appUserAgent, appVersionOf, isBrowserRequest, notAPhone } from '../lib/
 import { activeOffices } from './attendance-location.ts';
 import { officePolygon, trackingPlace } from '../lib/geo.ts';
 import { decide, evidenceOf, strongOutside, PENDING_MAX_MIN, type Evidence } from '../lib/tracking-confidence.ts';
-import { markFarSeen, officeWifiPresence, parseSeen, trustedBssids, WIFI_MAX_AGE_S, wifiConflict, wifiSide } from '../lib/office-wifi.ts';
+import { agoSec, atEcho, attendanceState, departureAuthorized, lockExitEpisodes, openExitEpisode, departureProof, wifiFirstDeparture, wifiRingSide, WIFI_DEPARTURE_RUN_MAX_MIN, ECHO_RADIUS_M, gnssFixOf, officeEchoes, markFarSeen, scanReportOf, officeWifiPresence, parseSeen, trustedBssids, WIFI_MAX_AGE_S, wifiDisagreement, wifiSide } from '../lib/office-wifi.ts';
 import { boardInside, isWeakFix, neverPingedDue, silentCause, SILENT_CAUSE_AR, WEAK_GPS_M, weakStreakDue, type SilentCause } from '../lib/tracking-health.ts';
-import { generalManagerOf, holdersOf, notify } from './notify.ts';
+import { generalManagerOf, holdersOf, notify, suppressedFor } from './notify.ts';
 import { WORK_TRACKING_SQL } from './employees.ts';
 import { pushTo, type PushResult } from '../lib/fcm.ts';
 import { leadsSweep } from './leads.ts';
@@ -244,66 +244,14 @@ export async function sweep(q: Q, now: Date) {
         }
       }
     }
-    // the account is open on more than one phone: EVERY phone must be followed, so whichever one leaves the office rings.
-    // A signed-in Android phone that sends no location → that phone alone rings «افتح التطبيق» (opening it starts its follow-up)
-    if (claimed.tracking_enabled && r.work_tracking && inShift && r.att_id && r.check_in_at && !r.check_out_at && !r.on_break) {
-      // never shorter than two of the phone's own reporting intervals (a working phone is never rung)
-      const grace = Math.max(10, stale > 0 ? stale : 15, 2 * (claimed.tracking_interval_minutes ?? 5) + 2);
-      if (now.getTime() - new Date(r.check_in_at).getTime() >= grace * 60000) await nudgeSilentPhones(q, r.id, l.date, now, grace);
-    }
+    // 2026-12-08 (owner): a signed-in phone that sends no location is no longer rung «ابدأ عملك الآن» automatically —
+    // that call is rung only by a manager, on purpose (employee-call.ts)
   }
 }
 
-/** the employee's signed-in Android phones (one row per phone) — optionally only those that sent no location for [grace]
- *  minutes today, and never [except] (the phone the employee is using right now) */
-async function androidPhones(q: Q, employeeId: string, now: Date, opts: { date?: string; grace?: number; except?: string | null } = {}) {
-  return (await q.query<{ session_id: string; label: string | null }>(`
-    SELECT DISTINCT ON (COALESCE(s.device_id, s.id::text)) s.id AS session_id, d.label
-      FROM sessions s JOIN push_tokens p ON p.session_id = s.id AND p.platform = 'android'
-      LEFT JOIN employee_devices d ON d.employee_id = s.employee_id AND d.device_id = s.device_id
-     WHERE s.employee_id = $1 AND s.revoked_at IS NULL AND s.expires_at > $2
-       AND ($5::uuid IS NULL OR (s.id <> $5 AND COALESCE(s.device_id, '') IS DISTINCT FROM
-                                  (SELECT COALESCE(x.device_id, '') FROM sessions x WHERE x.id = $5 AND x.device_id IS NOT NULL)))
-       AND ($4::int IS NULL OR NOT EXISTS (SELECT 1 FROM tracking_state t WHERE t.employee_id = s.employee_id
-              AND t.device_key = COALESCE(s.device_id, '') AND t.work_date = $3 AND t.last_ping_at > $2::timestamptz - make_interval(mins => $4)))
-     ORDER BY COALESCE(s.device_id, s.id::text), s.last_seen_at DESC`,
-    [employeeId, now, opts.date ?? null, opts.grace ?? null, opts.except ?? null])).rows;
-}
-
-/** «Valunivo Call»: rings like an incoming call on those phones only (the app shows its own call screen); one notification
- *  row per phone and [bucket] so it never rings twice for the same thing */
-async function callPhones(q: Q, employeeId: string, phones: { session_id: string; label: string | null }[], type: string,
-  title: string, body: string, bucket: string, auditAction: string) {
-  for (const ph of phones) {
-    const n = await q.query<{ id: string }>(`
-      INSERT INTO notifications (recipient_id, type, title, body, entity, entity_id, dedupe_key)
-      SELECT $1, $6, $2, $3, 'employee', $5, $4 WHERE EXISTS (SELECT 1 FROM employees WHERE id = $1 AND status = 'active')
-      ON CONFLICT (recipient_id, dedupe_key) DO NOTHING RETURNING id`,
-      [employeeId, title, body, `${type}:${ph.session_id}:${bucket}`, employeeId, type]);
-    if (!n.rows[0]) continue;
-    const res = await pushTo(q, employeeId, { id: n.rows[0].id, type, title, body, entity: 'employee', entityId: employeeId }, { sessionIds: [ph.session_id] });
-    await audit(q, employeeId, auditAction, 'employee', employeeId, undefined, { device: ph.label, fcm: res.fcm });
-  }
-}
-
-/** each signed-in Android phone of the employee that sent no location for [grace] minutes: rings on that phone only
- *  (at most once every 3 hours per phone) */
-async function nudgeSilentPhones(q: Q, employeeId: string, date: string, now: Date, grace: number) {
-  const phones = await androidPhones(q, employeeId, now, { date, grace });
-  await callPhones(q, employeeId, phones, 'tracking_phone_off', 'Valunivo Call', 'ابدأ عملك الآن',
-    `${date}:${Math.floor(now.getTime() / 10_800_000)}`, 'tracking.phone_nudged');
-}
-
-/** right after check-in on one phone: every OTHER signed-in Android phone of the account rings like a call («ابدأ عملك
- *  الآن»); answering it opens the app there, so that phone is followed too. Only when he is followed during work. */
-export async function ringOtherPhonesAtCheckIn(q: Q, employeeId: string, exceptSession: string, date: string, now: Date) {
-  try {
-    const e = await trackingEligibility(q, employeeId, now);
-    if (!e.on || e.afterShift) return;
-    const phones = await androidPhones(q, employeeId, now, { except: exceptSession });
-    await callPhones(q, employeeId, phones, 'checkin_other_phone', 'Valunivo Call', 'ابدأ عملك الآن', date, 'tracking.checkin_call');
-  } catch { /* a ring must never undo a check-in */ }
-}
+/* 2026-12-08 (owner): «ابدأ عملك الآن» is never rung automatically — not at check-in on the account's other phones
+ * (was ringOtherPhonesAtCheckIn), not on a phone that sends no location (was nudgeSilentPhones). Only the general manager,
+ * the administrative officer or the sales manager ring it, on purpose (employee-call.ts). */
 
 /**
  * 104 — the automatic check-out: the attendance row gets its check-out at the time he left (never before the check-in),
@@ -311,21 +259,24 @@ export async function ringOtherPhonesAtCheckIn(q: Q, employeeId: string, exceptS
  * he is told. Returns the check-out time, or null when he had already checked out.
  */
 export async function autoCheckOut(q: Q, x: { employeeId: string; attendanceId: string; leftAt: Date; detectedAt: Date; lat: number; lng: number;
-  acc: number | null; sessionId: string; deviceId: string | null; deviceLabel: string | null }): Promise<Date | null> {
+  acc: number | null; sessionId: string; deviceId: string | null; deviceLabel: string | null;
+  /** 2026-12-06: when the server got it (≠ detectedAt for a reading kept offline), whether it was kept offline, and what proved it */
+  receivedAt?: Date; offline?: boolean; proof?: string }): Promise<Date | null> {
+  const offline = x.offline === true, receivedAt = x.receivedAt ?? x.detectedAt;
   const open = await one(q, `SELECT * FROM attendance WHERE id = $1 FOR UPDATE`, [x.attendanceId]);
   if (!open || open.check_out_at) return null;
   const inAt = new Date(open.check_in_at).getTime();
   const at = new Date(Math.max(x.leftAt.getTime(), inAt + 60_000));
   await q.query(`UPDATE attendance SET check_out_at = $2, original_check_out_at = $2, check_out_lat = $3, check_out_lng = $4,
-                   check_out_accuracy_m = $5, check_out_offline = false WHERE id = $1`, [open.id, at, x.lat, x.lng, x.acc]);
+                   check_out_accuracy_m = $5, check_out_offline = $6 WHERE id = $1`, [open.id, at, x.lat, x.lng, x.acc, offline]);
   await audit(q, x.employeeId, 'attendance.auto_check_out', 'attendance', open.id, undefined,
-    { at, detectedAt: x.detectedAt, lat: x.lat, lng: x.lng, acc: x.acc, device: x.deviceLabel });
+    { at, detectedAt: x.detectedAt, receivedAt, offline, proof: x.proof ?? null, lat: x.lat, lng: x.lng, acc: x.acc, device: x.deviceLabel });
   await (await import('./exit-incidents.ts')).closeIncident(q, x.employeeId, at, 'checked_out');
   await q.query(`
     INSERT INTO attendance_events (employee_id, step, server_received_at, used_time, offline, lat, lng, accuracy_m, session_id, device_id,
                                    state, flags, reply_status)
-    VALUES ($1, 'check_out', $2, $3, false, $4, $5, $6, $7, $8, 'accepted', $9, 200)`,
-    [x.employeeId, x.detectedAt, at, x.lat, x.lng, x.acc, x.sessionId, x.deviceId, ['auto_checkout']]);
+    VALUES ($1, 'check_out', $2, $3, $10, $4, $5, $6, $7, $8, 'accepted', $9, 200)`,
+    [x.employeeId, receivedAt, at, x.lat, x.lng, x.acc, x.sessionId, x.deviceId, ['auto_checkout', ...(x.proof ? [`proof:${x.proof}`] : [])], offline]);
   const m = local(at).minutes;
   const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   await notify(q, { to: x.employeeId, type: 'auto_check_out', title: 'اتسجل انصرافك تلقائي ✅',
@@ -336,7 +287,7 @@ export async function autoCheckOut(q: Q, x: { employeeId: string; attendanceId: 
 
 /** 106 installed (the reading's diagnosis columns) — checked once per process, then cached */
 let diagCache: boolean | null = null;
-async function pingDiagnosisInstalled(q: Q): Promise<boolean> {
+export async function pingDiagnosisInstalled(q: Q): Promise<boolean> {
   if (diagCache === true) return true;
   const r = await one(q, `SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'tracking_pings' AND column_name = 'presence'`);
   diagCache = !!r;
@@ -411,6 +362,14 @@ export const trackingModule: Module = (r, { db, clock }) => {
     // an impossible jump, a weak or edge reading is evidence of nothing; a confirmed exit needs a strong reading or two
     const distAll = trackingPlace({ lat, lng, accuracyM: 0 }, await activeOffices(db), cfg.away_margin_m ?? 0, Infinity).distanceM;
     const reading = { lat, lng, acc, at: now };
+    // 2026-12-05: the phone's fresh GPS-provider fix (if any) — the only location that can contradict the office Wi-Fi
+    // 2026-12-06: … unless it sits on the office's network echo (the remote point the Wi-Fi location gives the office
+    // routers): then it is that Wi-Fi location again, not an independent fix — it contradicts nothing, marks nothing
+    const echoes = b.mocked === true ? [] : await officeEchoes(db, now);
+    const gnssRaw = gnssFixOf(b.gnss);
+    const gnssEcho = !!gnssRaw && atEcho(gnssRaw, echoes);
+    const gnss = gnssEcho ? null : gnssRaw;
+    const gnssDist = gnss ? trackingPlace({ lat: gnss.lat, lng: gnss.lng, accuracyM: 0 }, await activeOffices(db), cfg.away_margin_m ?? 0, Infinity).distanceM : null;
     // every phone of the account is followed on its own: any phone that leaves the office raises the alert
     const dv = await one(db, `
       SELECT COALESCE(s.device_id, '') AS key, d.label,
@@ -421,8 +380,13 @@ export const trackingModule: Module = (r, { db, clock }) => {
     const deviceLabel: string | null = dv?.label ?? null;
     const onPhone = (dv?.phones ?? 0) > 1 && deviceLabel ? ` (من جهاز: ${deviceLabel})` : '';
     let departure = false; // this ping opened a new «left the office» event (its record already says localAlarm)
+    // 2026-12-07 (2): the phone's departure claim — a phone that confirmed the employee's departure asks before it rings
+    // (`exitClaim: true`); a current phone always says whether it asks (`exitClaim: false`), an older one says nothing
+    const claimCapable = typeof b.exitClaim === 'boolean', claim = b.exitClaim === true;
+    let exitRing: boolean | null = null, exitReason: string | null = null;
     let inside: boolean | null = null, evidence: Evidence = null, evidenceWhy: string | null = null, recheckSeconds: number | null = null;
     let wifiNow: string = 'unavailable', pendingOut = false, source: string = 'none';
+    let attState: ReturnType<typeof attendanceState> | null = null, officeAps = 0;
     // 104: after the shift (automatic check-out on) the follow-up only waits for him to leave: that records his check-out
     const afterShift = elig.afterShift === true;
     let autoOut: Date | null = null;
@@ -462,19 +426,39 @@ export const trackingModule: Module = (r, { db, clock }) => {
       // 2026-12-03: the Wi-Fi and a precise GPS disagree by hundreds of metres — a fixed office router is not heard that
       // far: the Wi-Fi is not believed for this reading (the GPS decides) and the access point is remembered as heard far
       // away; twice on separate occasions = it travels (a phone hotspot) and stops counting as the office
+      // 2026-12-05: … but only a fresh GPS-provider fix can say so — the fused location indoors is computed from the Wi-Fi
+      // itself (production: the office routers placed 1.9 km away); its disagreement is kept on the reading, the Wi-Fi decides
       let conflict = false;
-      if (wp && wifiConflict(acc, distAll)) {
+      const disagreement = wp ? wifiDisagreement(gnss ? { acc: gnss.acc, distanceM: gnssDist } : null, { acc, distanceM: distAll }) : 'none';
+      if (disagreement === 'gnss') {
         conflict = true;
-        const became = await markFarSeen(q, wp.aps, now);
-        if (became.length) await audit(q, null, 'office_wifi.moving', 'employee', a.id, undefined, { bssids: became, acc, distanceM: Math.round(distAll!) });
+        const became = await markFarSeen(q, wp!.aps, now, a.id);
+        await audit(q, null, 'office_wifi.far_seen', 'employee', a.id, undefined, { bssids: wp!.aps, gnssAcc: gnss!.acc, distanceM: Math.round(gnssDist!) });
+        if (became.length) await audit(q, null, 'office_wifi.moving', 'employee', a.id, undefined, { bssids: became, gnssAcc: gnss!.acc, distanceM: Math.round(gnssDist!) });
         wifi = null;
       }
       wifiNow = conflict ? 'conflict' : wifiSide(wp, b.wifiScan);
+      // 2026-12-07: a fake location never makes the Wi-Fi «absent» — the office access points it heard are read as usual
+      // (for the employee's ring and the reading's history; the GPS side of a fake reading still counts for nothing)
+      if (mocked) wifiNow = wifiSide(await officeWifiPresence(q, b.wifiBssid, b.wifiSeen, now), b.wifiScan);
       const viaWifi = wifi === 'connected' || wifi === 'strong';
       let ev = mocked ? { evidence: 'outside' as Evidence, why: 'mocked' as string | null }
         : viaWifi ? { evidence: 'inside' as Evidence, why: wifi === 'connected' ? 'office_wifi' : 'office_wifi_scan' }
         : evidenceOf(reading, distAll, marginM, hist?.frozen === true, trusted);
       if (conflict) ev = { evidence: ev.evidence, why: ev.why ? `wifi_conflict:${ev.why}` : 'wifi_conflict' };
+      else if (disagreement === 'fused_unverified' && viaWifi) ev = { evidence: ev.evidence, why: `${ev.why}:fused_far` };
+      // 2026-12-06: a reading on the office's network echo is never evidence of having left — whatever the scan said
+      // (stale, failed, off: never a proof of being outside) — unless a fresh, working scan did NOT hear the office then
+      const scanStatus = scanReportOf(b.wifiScan).status;
+      const echoReading = !mocked && !viaWifi && atEcho(reading, echoes) && !(scanStatus === 'ok' && !wp);
+      if (echoReading && ev.evidence === 'outside') ev = { evidence: null, why: 'network_echo' };
+      if (gnssEcho && ev.why) ev = { evidence: ev.evidence, why: `${ev.why}:gnss_echo` };
+      // 2026-12-05 — the same Wi-Fi-first reading of the evidence as at a punch (a label: the decision below is unchanged)
+      const gpsAlone0 = mocked ? null : evidenceOf(reading, distAll, marginM, hist?.frozen === true, trusted).evidence;
+      const gpsAlone = echoReading && gpsAlone0 === 'outside' ? null : gpsAlone0;
+      attState = attendanceState({ mocked, conflict: disagreement, wifi, scan: scanStatus,
+        gnss: gnss ? { acc: gnss.acc, distanceM: gnssDist ?? null } : null, gps: gpsAlone });
+      officeAps = wp?.heard ?? 0;
       // 106 — what decided this reading
       source = mocked ? 'mocked' : viaWifi ? (wifi === 'connected' ? 'wifi_connected' : 'wifi_scan') : ev.evidence ? 'gps' : 'none';
       if (wifi === 'weak' && ev.evidence === 'outside' && !strongOutside(reading, distAll!, marginM)) ev = { evidence: null, why: 'office_wifi_near' };
@@ -495,13 +479,21 @@ export const trackingModule: Module = (r, { db, clock }) => {
       // 104 — after the shift: the confirmed exit (or a phone already confirmed outside, e.g. left a little before the
       // end) records the check-out at the time he left. No exit alarm, no incident, no deduction after the shift; a
       // fake location never checks anyone out.
-      const leftAt = afterShift && !mocked
-        ? (dec.exitAt ?? (dec.state === false && ev.evidence === 'outside' && awaySince ? awaySince : null))
-        : null;
+      // 2026-12-06: the departure is kept as soon as it is confirmed (its time: the first outside reading), back inside
+      // clears it; the check-out itself waits for a reading that PROVES it (departureProof: Wi-Fi first — a stale /
+      // failed / missing scan, the network echo, the fused location alone never do). Uncertain = the record stays open.
+      if (afterShift && !mocked) {
+        if (dec.exitAt) awaySince = dec.exitAt;
+        else if (dec.returned || dec.state === true) awaySince = null;
+      }
+      const proof = afterShift ? departureProof({ mocked, evidence: ev.evidence, echo: echoReading, state: attState?.state ?? null,
+        officeHasWifi: (await activeOffices(q)).some((o) => Array.isArray(o.wifi_networks) && o.wifi_networks.length > 0),
+        gnss: gnss ? { acc: gnss.acc, distanceM: gnssDist ?? null } : null, marginM }) : null;
+      const leftAt = afterShift && proof && dec.state === false ? awaySince : null;
       if (afterShift) {
         if (leftAt) {
-          autoOut = await autoCheckOut(q, { employeeId: a.id, attendanceId: att.id, leftAt, detectedAt: now, lat, lng, acc,
-            sessionId: a.sessionId, deviceId: deviceKey || null, deviceLabel });
+          autoOut = await autoCheckOut(q, { employeeId: a.id, attendanceId: att.id, leftAt, detectedAt: now, receivedAt: clock(), offline,
+            proof: proof!, lat, lng, acc, sessionId: a.sessionId, deviceId: deviceKey || null, deviceLabel });
           if (autoOut) { awaySince = null; inside = false; }
         }
       } else if (dec.exitAt) {
@@ -527,12 +519,10 @@ export const trackingModule: Module = (r, { db, clock }) => {
             sent.push(await notify(q, { to: r, type: 'unauthorized_exit', title: `خروج غير مصرح: ${a.fullName}${onPhone}`, body: `${why}. ${where}.`,
               entity: 'employee', entityId: a.id, dedupeKey: `unauthorized_exit:${event}` }));
           }
-          const self = await notify(q, { to: a.id, type: 'unauthorized_exit_self', title: 'إنت برة المكتب من غير إذن معتمد',
-            body: `لو خارج لشغل أو مشوار اطلب «معاينة» أو «إذن ساعات» من التطبيق.${onPhone}`, entity: 'employee', entityId: a.id,
-            dedupeKey: `unauthorized_exit_self:${event}` });
+          // 2026-12-07: the employee's own ring is no longer sent here — it follows the Wi-Fi-first rule below
           // dispatched → what each push service said (accepted ≠ shown ≠ heard: those happen on the phone)
           await audit(q, a.id, 'tracking.alert_dispatch', 'employee', a.id, undefined,
-            { event, recipients: to.length, employee: pushSum([self]), others: pushSum(sent) });
+            { event, recipients: to.length, others: pushSum(sent) });
         }
       } else if (evidence === 'outside' && wasInside === false && outing && !authorized) {
         // 2026-11-26: he left on an approved permission / visit and its return time passed while he is still outside →
@@ -553,6 +543,59 @@ export const trackingModule: Module = (r, { db, clock }) => {
         awayMinutes += mins; awaySince = null;
         await tellWatchers(q, a.id, 'back_in_office', `${a.fullName} رجع المكتب${onPhone}`, `كان برة ${mins} دقيقة.`,
           `back_in_office:${a.id}:${deviceKey}:${now.getTime()}`, now);
+      }
+      // 2026-12-07 (owner) — THE EMPLOYEE'S RING: only an unauthorized departure, established Wi-Fi FIRST
+      // (lib/office-wifi.ts wifiFirstDeparture): the registered office access points gone from two successful scans a
+      // minute apart, or from one successful scan with the location outside. A failed / stale / missing / switched-off
+      // scan is never a disappearance; GPS alone, a fake location alone, an office with no registered access point never
+      // ring.
+      // 2026-12-07 (2) — ONE RING PER DEPARTURE FOR THE EMPLOYEE, HOWEVER MANY PHONES (lib/office-wifi.ts openExitEpisode):
+      // the departure is the employee's, decided here under a per-employee lock; only the first phone to confirm it gets
+      // «ring» — every other phone, later reading, replay or the 20-minute window sliding on gets «already rung».
+      //  • a current phone rings by itself only once this answer says so (`exitRing`), and is never pushed the ring;
+      //  • an older phone (no `exitClaim`): the server decides; the ring is pushed to THAT phone only (none when it
+      //    already rang by itself, `localAlarm`) — never to every phone of the account nor to a browser.
+      const scanRadioOff = (b.wifiScan as Record<string, unknown> | undefined)?.radioOff === true;
+      const ringSide = wifiRingSide(wifiNow, scanStatus, scanRadioOff);
+      if (!afterShift && ringSide === 'absent') {
+        const officeHasWifi = (await activeOffices(q)).some((o) => trustedBssids(o.wifi_networks, now).length > 0);
+        const run = diag ? await one(q, `
+          SELECT min(at) AS since FROM tracking_pings x
+           WHERE x.employee_id = $1 AND x.device_key = $2 AND x.wifi_side = 'absent' AND x.at < $3
+             AND x.at > $3::timestamptz - make_interval(mins => $4)
+             AND x.at > COALESCE((SELECT max(at) FROM tracking_pings y WHERE y.employee_id = $1 AND y.device_key = $2 AND y.at < $3
+                                    AND y.wifi_side IN ('connected', 'strong', 'weak', 'conflict')), '-infinity')`,
+          [a.id, deviceKey, now, WIFI_DEPARTURE_RUN_MAX_MIN]) : null;
+        const absentSince = run?.since ? new Date(run.since) : null;
+        const serverWhy = wifiFirstDeparture({ officeHasWifi, wifi: ringSide, gpsOutside: !mocked && !echoReading && ev.evidence === 'outside',
+          absentSince, at: now });
+        // a current phone's own confirmation counts (it saw every reading; the server only the ones sent) — on this very
+        // reading being a fresh, successful scan without the office; without its claim a current phone is never rung
+        const ringWhy = claimCapable ? (claim && officeHasWifi ? serverWhy ?? 'phone_confirmed' : null) : serverWhy;
+        const claimAgo = agoSec(b.exitRunStartAgoSec, WIFI_DEPARTURE_RUN_MAX_MIN * 60);
+        const runStart = absentSince ?? (claim && claimAgo !== null ? new Date(now.getTime() - claimAgo * 1000) : now);
+        if (ringWhy && departureAuthorized(outing, runStart)) {
+          exitReason = 'authorized';
+        } else if (ringWhy) {
+          await lockExitEpisodes(q, a.id);
+          const open = await openExitEpisode(q, { employeeId: a.id, deviceKey, now, sameDay: (d) => local(d).date === l.date,
+            presentAgoSec: agoSec(b.wifiPresentAgoSec, 24 * 3600), diag });
+          if (open) {
+            exitReason = 'rung';
+            if (claim || localAlarm) await audit(q, a.id, 'tracking.exit_ring_dup', 'employee', a.id, undefined,
+              { why: ringWhy, episode: open.toISOString(), claim, localAlarm, device: deviceLabel });
+          } else {
+            const self = await notify(q, { to: a.id, type: 'unauthorized_exit_self', title: 'إنت برة المكتب من غير إذن معتمد',
+              body: `لو خارج لشغل أو مشوار اطلب «معاينة» أو «إذن ساعات» من التطبيق.${onPhone}`, entity: 'employee', entityId: a.id,
+              dedupeKey: `unauthorized_exit_self:${a.id}:${runStart.getTime()}`,
+              push: claimCapable || localAlarm ? false : { sessionIds: [a.sessionId] } });
+            // 2026-12-08: he turned off «تنبيهات الخروج بدون إذن» — his phone does not ring for it either
+            exitRing = claim && !(await suppressedFor(q, a.id, 'unauthorized_exit'));
+            exitReason = 'opened';
+            await audit(q, a.id, 'tracking.exit_ring', 'employee', a.id, undefined,
+              { why: ringWhy, by: claimCapable ? 'phone' : localAlarm ? 'phone_local' : 'push', localAlarm, device: deviceLabel, employee: self ? pushSum([self]) : null });
+          }
+        }
       }
       // back inside while out on a permission / visit → it is closed automatically — unless another of his
       // phones is still outside right now (a tablet left at the desk must not end a visit)
@@ -596,7 +639,10 @@ export const trackingModule: Module = (r, { db, clock }) => {
     return ok({ tracking: true, inside: evidence === null ? null : evidence === 'inside', state: inside, evidenceWhy,
       // 2026-12-03: the follow-up's reading of this phone (Wi-Fi first, the GPS second) and what the Wi-Fi side knew
       presence: presenceOf(inside, evidence, pendingOut, wifiNow), wifi: wifiNow,
+      ...((st) => st ? { attendanceState: st.state, stateQualifiers: st.qualifiers, officeAps } : {})(attState as ReturnType<typeof attendanceState> | null),
       intervalMinutes: cfg.tracking_interval_minutes,
+      // 2026-12-07 (2): the answer to the phone's departure claim — ring (this phone, and no other, rings), or why not
+      ...(claim ? { exitRing: exitRing === true, exitReason: exitReason ?? 'not_confirmed' } : {}),
       // an outside reading not confirmed yet: send the next one soon (the exit is confirmed or dropped quickly)
       ...(recheckSeconds ? { recheckSeconds } : {}) });
   });
@@ -614,6 +660,8 @@ export const trackingModule: Module = (r, { db, clock }) => {
       // 104: past the shift end, still followed only for the automatic check-out — the phone never rings «outside» then
       afterShift: elig.afterShift === true, shiftEndsInMinutes: elig.shiftEndsInMinutes ?? null,
       awayMarginM: s.away_margin_m ?? 0, weakFixM: WEAK_GPS_M,
+      // 2026-12-06: the office's network echo points — a reading there never rings «outside» on the phone either
+      networkEchoes: await officeEchoes(db, clock()), echoRadiusM: ECHO_RADIUS_M,
       // + the office Wi-Fi access points: connected to one of them = in the office (103)
       offices: locs.map((l) => ({ lat: l.lat, lng: l.lng, radiusM: l.radius_m, polygon: officePolygon(l),
         wifi: trustedBssids(l.wifi_networks, clock()) })) });

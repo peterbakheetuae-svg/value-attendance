@@ -47,7 +47,7 @@ BEGIN
     'ex_payments','ex_installments','ex_commission_transfers','ex_unit_files','ex_units','developers',
     'company_owners','company_assets',
     'action_otps','partner_email_otps','partner_notifications','meta_seen_campaigns','password_otps',
-    'lead_quality_events','lead_campaign_owners','meta_insights_daily']
+    'lead_quality_events','lead_campaign_owners','meta_insights_daily','campaign_spend_reports']
   LOOP
     IF to_regclass(t) IS NULL THEN CONTINUE; END IF;
     EXECUTE format('SELECT count(*) FROM %I', t) INTO n;
@@ -61,7 +61,7 @@ DO $$
 DECLARE extra text := '';
 BEGIN
   SELECT COALESCE(string_agg(', ' || quote_ident(t), ''), '') INTO extra
-    FROM unnest(ARRAY['lead_quality_events','lead_campaign_owners','meta_insights_daily']) t WHERE to_regclass(t) IS NOT NULL;
+    FROM unnest(ARRAY['lead_quality_events','lead_campaign_owners','meta_insights_daily','campaign_spend_reports']) t WHERE to_regclass(t) IS NOT NULL;
   EXECUTE 'TRUNCATE cash_attachments, deals, lead_whatsapp, lead_exports, lead_targets, lead_checkins, lead_requests, lead_attachments,
   tasks, lead_referrals, lead_logs, lead_actions, leads, lead_campaigns,
   attendance_breaks, attendance_corrections, attendance_selfies, attendance, tracking_pings, tracking_state,

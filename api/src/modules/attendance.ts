@@ -6,7 +6,7 @@ import { date, imageType, monthParam, num, obj, reqStr, time, uuid, isUuid } fro
 import { assertCanRead, audit, authenticate, can, has, notSettled, readableIds, requirePerm, type Actor } from '../auth/context.ts';
 import { cairoInstant, local, nowKey } from '../lib/time.ts';
 import { activeOffices, checkPunchLocation, locationPolicy, officePolygon } from './attendance-location.ts';
-import { trustedBssids } from '../lib/office-wifi.ts';
+import { scanReportOf, trustedBssids } from '../lib/office-wifi.ts';
 import { computeMonth, fetchOuts, metricsWithOutings, type OutingSpan } from './attendance-calc.ts';
 import { classifyDay } from './attendance-day.ts';
 import { notify } from './notify.ts';
@@ -258,9 +258,6 @@ export const attendanceModule: Module = (r, { db, clock }) => {
       await audit(q, a.id, 'attendance.check_in', 'attendance', inserted.id, undefined, { at: now, geofence: g.status, selfie: !!selfie, offline });
       return { ...inserted, _locationCheck: g.check };
     });
-    // the account open on other phones too: they ring like a call so each is opened and followed
-    const { ringOtherPhonesAtCheckIn } = await import('./tracking.ts');
-    await ringOtherPhonesAtCheckIn(db, a.id, a.sessionId, l.date, now);
     const { _locationCheck, ...att } = row;
     return { reply: ok({ attendance: await shapeDay(db, att, l.date) }, 201), usedTime: now, overridden, locationCheck: _locationCheck };
     });
@@ -290,6 +287,12 @@ export const attendanceModule: Module = (r, { db, clock }) => {
     const flags = ['phone_check'];
     if (b.wifiHeard === true) flags.push('office_wifi_heard');
     if (b.wifiConnected === true) flags.push('office_wifi');
+    // 2026-12-05: the scan's fate, the office signal and whether a satellite fix was there (words / numbers only)
+    const scanRep = scanReportOf(b.wifiScan);
+    if (scanRep.status !== 'not_reported') flags.push(`wifi_scan_${scanRep.status}`);
+    const bestRssi = num(b, 'wifiBestRssi', { optional: true, min: -127, max: 0 });
+    if (bestRssi !== undefined) flags.push(`wifi_rssi_${Math.round(bestRssi)}`);
+    if (b.gnss === true) flags.push('gnss_fix');
     if (acc !== null && acc > 200) flags.push('low_accuracy');
     if (lat === null || lng === null) flags.push('no_location');
     const ses = await one(db, `SELECT device_id FROM sessions WHERE id = $1`, [a.sessionId]);

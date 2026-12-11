@@ -22,6 +22,7 @@ import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 import '../widgets/top_banner.dart';
 import '../widgets/incoming_call.dart';
+import '../../core/exit_alarm.dart';
 import '../../core/ring_alert.dart';
 import '../pages/leave_summary.dart';
 import '../pages/advance_request_page.dart';
@@ -40,10 +41,17 @@ class AlertCenter with WidgetsBindingObserver {
   AlertCenter._();
   static final AlertCenter instance = AlertCenter._();
 
-  /// Only these ring (full-screen + sound). Everything else is a normal notification.
+  /// These open their dialog / call screen at once while the app is open. 2026-12-07 (owner): of them, only
+  /// [RingAlert.rings] play the ring tone (the employee's own unauthorized exit; the approver's alerts) — the answer to
+  /// the employee's request and their overdue-return reminder open quietly.
+  /// 2026-12-07 (2): the employee's own departure (`unauthorized_exit_self`) is NOT here — its one ring belongs to the
+  /// phone the server chose (the tracker's claim, or a push to that phone only); in the list it is a quiet banner, so a
+  /// second phone of the account (or this one, reopened) never rings it again.
   static const _ringing = {
     'outing_awaiting', 'outing_extension_awaiting', 'outing_overdue', 'outing_overdue_watch',
-    'outing_approved', 'outing_rejected', 'unauthorized_exit', 'unauthorized_exit_self',
+    'outing_approved', 'outing_rejected', 'unauthorized_exit',
+    // 2026-12-08: a manager rang this employee on purpose — the call screen with his message, on the open app too
+    RingAlert.managerCall,
   };
 
   /// notification id → related record id (filled when the notifications list loads)
@@ -178,7 +186,64 @@ class AlertCenter with WidgetsBindingObserver {
   bool _busy = false;
   bool _showing = false;
   bool _foreground = true;
+  /// the newest notification there was when this app started watching (the server's own time — not the phone's
+  /// clock); null = none yet. Anything up to it is history: never rung or shown again.
+  DateTime? _floor;
   bool _primed = false;
+  String? _who; // whose notifications: another sign-in starts again from its own first look
+
+  /// how recent a notification must be, on the first look after the app starts, to be alerted
+  static const freshWindow = Duration(minutes: 10);
+
+  /// 2026-12-09 (owner: «لوحة التحكم بتعلق عند المالك والمدير العام»): which unread notifications to alert now, oldest
+  /// first — never the unread history.
+  ///
+  /// Before, the first poll skipped the old ones but did not remember the ringing kinds (an employee's exit without
+  /// permission …), so the next poll, 20 s later, opened a ringing dialog for EVERY old unread one, one after the other,
+  /// over the dashboard (the owner had 243 unread). And the list holds only the newest 100 unread: each one read let an
+  /// older one in, shown again as «new». The old ones stay in the notifications page, unread, as they are.
+  ///
+  /// [first]: the first look after start — only the last [freshWindow] (by [now]). After it: only what is newer than
+  /// [floor], the newest one the first look saw (server time, so a wrong phone clock never hides a new alert).
+  static List<Map<String, dynamic>> freshOf(List<Map<String, dynamic>> unread, Set<String> seen,
+      {required bool first, DateTime? floor, required DateTime now}) {
+    return unread.where((n) {
+      if (seen.contains('${n['id']}')) return false;
+      final at = DateTime.tryParse('${n['created_at']}');
+      if (at == null) return false;
+      if (first) return now.difference(at) <= freshWindow;
+      return floor == null || at.isAfter(floor);
+    }).toList().reversed.toList();
+  }
+
+  /// 2026-12-09 (owner): the follow-up alerts about the staff (an exit without permission, back in the office, tracking
+  /// stopped / weak GPS, not checked in / out, late back from a permission). For the owner, the general manager and the
+  /// admin officer they show at the top of the screen for a few seconds and go by themselves — never a dialog in the
+  /// middle with «تمام» (a new exit / late return still sounds its tone once). The financial ones stay as they were.
+  static const trackingTypes = {
+    'unauthorized_exit', 'back_in_office', 'tracking_stopped', 'tracking_weak_gps', 'not_checked_in', 'not_checked_out',
+    'outing_overdue_watch',
+  };
+  static const trackingBannerFor = Duration(seconds: 5);
+
+  /// The first look after start: the follow-up alerts that came BEFORE the app was opened (unread, not shown yet,
+  /// older than [freshWindow]) — told in one banner at the top instead of one dialog each.
+  static List<Map<String, dynamic>> trackingHistoryOf(List<Map<String, dynamic>> unread, Set<String> seen, DateTime now) =>
+      unread.where((n) {
+        if (!trackingTypes.contains(n['type']) || seen.contains('${n['id']}')) return false;
+        final at = DateTime.tryParse('${n['created_at']}');
+        return at != null && now.difference(at) > freshWindow;
+      }).toList();
+
+  /// the newest `created_at` of a list (null for an empty one)
+  static DateTime? newestOf(List<Map<String, dynamic>> list, [DateTime? than]) {
+    var best = than;
+    for (final n in list) {
+      final at = DateTime.tryParse('${n['created_at']}');
+      if (at != null && (best == null || at.isAfter(best))) best = at;
+    }
+    return best;
+  }
   int _ticks = 0;
   bool _wifiBusy = false;
 
@@ -254,6 +319,10 @@ class AlertCenter with WidgetsBindingObserver {
     Future.delayed(const Duration(milliseconds: 800), Push.flushPending);
     // «Valunivo Call»: rung while the app is open → its call screen now; rung before (opened the app / screen locked) → on start
     RingAlert.onCall = (kind) => IncomingCall.show(nav, kind);
+    // the manager's call answered on its screen: it is read (never rung again by the next poll)
+    IncomingCall.onAnswered = (id) async {
+      try { await JphBridge.api.post('/notifications/$id/read', {}); } catch (_) {}
+    };
     Future.delayed(const Duration(milliseconds: 600), () => IncomingCall.check(nav));
     RingAlert.silence(); // opened the app: nothing keeps ringing in the background
     Future.delayed(const Duration(seconds: 3), poll);
@@ -302,14 +371,28 @@ class AlertCenter with WidgetsBindingObserver {
       await Push.sync(JphBridge.api);
       final r = await JphBridge.api.get('/notifications', {'unread': '1'});
       final list = ((r['notifications'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
-      // first poll after start: only alert about the last 10 minutes, not old unread history
-      final fresh = list.where((n) {
-        if (_seen.contains(n['id'])) return false;
-        if (_primed) return true;
-        final at = DateTime.tryParse('${n['created_at']}');
-        return at != null && DateTime.now().difference(at.toLocal()).inMinutes <= 10;
-      }).toList().reversed.toList();
+      // only what came after the app started (not the unread history): see [freshOf]
+      if (JphBridge.myId != _who) {
+        _who = JphBridge.myId;
+        _primed = false;
+        _floor = null;
+      }
+      final first = !_primed;
+      final fresh = freshOf(list, _seen, first: first, floor: _floor, now: DateTime.now());
+      // the follow-up alerts that came while the app was closed: one banner at the top (count + the latest), not a dialog each
+      final missed = first ? trackingHistoryOf(list, _seen, DateTime.now()) : const <Map<String, dynamic>>[];
+      if (!_primed) _floor = newestOf(list);
       _primed = true;
+      if (missed.isNotEmpty && _foreground) {
+        final latest = missed.first; // newest first
+        _queueBanner(
+          title: missed.length == 1 ? '${latest['title']}' : 'وصلك ${missed.length} تنبيه متابعة قبل ما تفتح',
+          body: missed.length == 1 ? '${latest['body'] ?? ''}' : 'آخرهم: ${latest['title']} — اضغط تشوفهم',
+          type: '${latest['type']}',
+          duration: trackingBannerFor,
+          onTap: (c) => missed.length == 1 ? openFor(c, '${latest['type']}', latest['entity_id']?.toString()) : _openList(c),
+        );
+      }
       for (final n in list) {
         if (!_ringing.contains(n['type'])) _seen.add('${n['id']}');
       }
@@ -323,27 +406,19 @@ class AlertCenter with WidgetsBindingObserver {
           if (_foreground && nav != null) await PaymentCode.check(nav);
           continue;
         }
-        if (!_ringing.contains(n['type'])) {
-          // normal notification: a quiet banner while the app is open (no ringing)
+        final type = '${n['type']}';
+        // a follow-up alert about the staff: at the top for a few seconds, gone by itself (no dialog, no «تمام»);
+        // a new exit / late return sounds its tone once (app open) — in the background it stays the phone's notification
+        if (trackingTypes.contains(type) && _foreground) {
+          await _remember('${n['id']}');
+          if (RingAlert.rings(type)) unawaited(_ring());
+          _queueBanner(title: '${n['title']}', body: '${n['body'] ?? ''}', type: type, duration: trackingBannerFor,
+              onTap: (c) => _readAndOpen(c, n));
+          continue;
+        }
+        if (!_ringing.contains(type)) {
           // normal notification: the app's own banner at the top — swipe it away, or tap it to open what it's about
-          final overlay = _nav?.currentState?.overlay;
-          if (_foreground && overlay != null && overlay.mounted) {
-            final type = '${n['type']}';
-            final look = _look(type);
-            TopBanner.show(
-              overlay,
-              title: '${n['title']}',
-              body: '${n['body'] ?? ''}',
-              icon: look.$1,
-              color: look.$2,
-              onTap: () async {
-                final c = _nav?.currentContext;
-                if (c == null || !c.mounted) return;
-                try { await JphBridge.api.post('/notifications/${n['id']}/read', {}); } catch (_) {}
-                if (c.mounted) await openFor(c, type, n['entity_id']?.toString());
-              },
-            );
-          }
+          if (_foreground) _queueBanner(title: '${n['title']}', body: '${n['body'] ?? ''}', type: type, onTap: (c) => _readAndOpen(c, n));
           continue;
         }
         await _remember('${n['id']}');
@@ -353,6 +428,46 @@ class AlertCenter with WidgetsBindingObserver {
       // offline / signed out: try again on the next tick
     } finally {
       _busy = false;
+    }
+  }
+
+  Future<void> _readAndOpen(BuildContext c, Map<String, dynamic> n) async {
+    try { await JphBridge.api.post('/notifications/${n['id']}/read', {}); } catch (_) {}
+    if (c.mounted) await openFor(c, '${n['type']}', n['entity_id']?.toString());
+  }
+
+  Future<void> _openList(BuildContext c) async {
+    final s = JphBridge.session;
+    await Navigator.of(c).push(MaterialPageRoute(builder: (_) => NotificationsPage(
+        uid: s.me?['code']?.toString() ?? '', name: s.name, role: s.me?['role_name_ar']?.toString() ?? '')));
+  }
+
+  /// the banners at the top, one after the other (several in one poll no longer replace each other at once)
+  final List<({String title, String body, String type, Duration duration, Future<void> Function(BuildContext) onTap})> _banners = [];
+  bool _bannerRunning = false;
+
+  void _queueBanner({required String title, String body = '', required String type, Duration duration = const Duration(seconds: 6),
+      required Future<void> Function(BuildContext) onTap}) {
+    _banners.add((title: title, body: body, type: type, duration: duration, onTap: onTap));
+    if (!_bannerRunning) unawaited(_runBanners());
+  }
+
+  Future<void> _runBanners() async {
+    _bannerRunning = true;
+    try {
+      while (_banners.isNotEmpty) {
+        final b = _banners.removeAt(0);
+        final overlay = _nav?.currentState?.overlay;
+        if (!_foreground || overlay == null || !overlay.mounted) continue;
+        final look = _look(b.type);
+        TopBanner.show(overlay, title: b.title, body: b.body, icon: look.$1, color: look.$2, duration: b.duration, onTap: () {
+          final c = _nav?.currentContext;
+          if (c != null && c.mounted) b.onTap(c);
+        });
+        await Future<void>.delayed(b.duration + const Duration(milliseconds: 500));
+      }
+    } finally {
+      _bannerRunning = false;
     }
   }
 
@@ -414,7 +529,7 @@ class AlertCenter with WidgetsBindingObserver {
     if (s['soundEnabled'] == false) return;
     try {
       await _player.stop();
-      await _player.play(AssetSource('sounds/notification.mp3'));
+      await _player.play(AssetSource(RingAlert.ringAsset)); // the ringing tone (ringing alerts only reach here)
     } catch (_) {}
   }
 
@@ -423,21 +538,34 @@ class AlertCenter with WidgetsBindingObserver {
   }
 
   Future<void> _alert(Map<String, dynamic> n) async {
+    // 2026-12-06: an exit this phone already rang for (its own tracker or the push) sounds no second time (one exit,
+    // one ring: exit_alarm.dart). Claimed only where THIS code sounds — never on a path that leaves it to the push.
+    final call = RingAlert.callKind('${n['type']}');
+    Future<bool> rungAlready() async {
+      if (call != 'exit' || await ExitAlarm.claim(await SharedPreferences.getInstance(), DateTime.now())) return false;
+      try { await JphBridge.api.post('/notifications/${n['id']}/read', {}); } catch (_) {}
+      return true;
+    }
     if (!_foreground) {
       if (Push.active) return; // the phone push already rang for this one
+      if (await rungAlready()) return;
       // app in the background (Android shift service keeps it alive): system notification with sound
       await NotificationService().showCustomNotification(title: '${n['title']}', body: '${n['body'] ?? ''}', type: '${n['type']}');
       return;
     }
     // left the office with no permission, app open: the «Valunivo Call» screen («خرجت بدون إذن»)
-    final call = RingAlert.callKind('${n['type']}');
     final nav = _nav;
     if (call != null && nav != null) {
+      if (await rungAlready()) return;
+      if (n['type'] == RingAlert.managerCall) {
+        await RingAlert.rememberCall(await SharedPreferences.getInstance(),
+            id: '${n['id']}', from: '${n['title'] ?? ''}', message: '${n['body'] ?? ''}');
+      }
       await IncomingCall.show(nav, call);
       try { await JphBridge.api.post('/notifications/${n['id']}/read', {}); } catch (_) {}
       return;
     }
-    await _ring();
+    if (RingAlert.rings('${n['type']}')) await _ring();
     final ctx = _nav?.currentContext;
     if (ctx == null || _showing) return;
     _showing = true;

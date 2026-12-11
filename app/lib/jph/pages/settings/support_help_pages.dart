@@ -12,6 +12,7 @@ import '../../widgets/app_nav.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../leads/leads_api.dart' show LeadsTr;
+import '../../widgets/app_search_field.dart';
 
 /// «سياسة الدعم» → الأسئلة الشائعة · دليل المستخدم · استكشاف الأخطاء · الإبلاغ عن مشكلة.
 /// The content is written in Arabic and English here (Hindi / Urdu read the English).
@@ -98,22 +99,7 @@ class _TopicsPageState extends State<_TopicsPage> {
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
         Text(_l(widget.introAr, widget.introEn), style: TextStyle(fontSize: 14, height: 1.6, color: Glass.muted(d))),
         const SizedBox(height: 12),
-        Container(
-          height: 46,
-          decoration: Glass.tile(d, r: 99),
-          child: TextField(
-            controller: _q,
-            onChanged: (_) => setState(() {}),
-            style: TextStyle(fontSize: 15, color: Glass.ink(d)),
-            decoration: InputDecoration(
-              border: InputBorder.none,
-              hintText: _l('دوّر في المواضيع', 'Search the topics'),
-              hintStyle: TextStyle(color: Glass.muted(d)),
-              prefixIcon: Icon(Icons.search_rounded, color: Glass.muted(d)),
-              contentPadding: const EdgeInsets.symmetric(vertical: 13),
-            ),
-          ),
-        ),
+        AppSearchField(isDark: d, controller: _q, onChanged: (_) => setState(() {}), hint: _l('دوّر في المواضيع', 'Search the topics')),
         const SizedBox(height: 12),
         if (shown.isEmpty)
           Padding(
@@ -146,7 +132,7 @@ class _TopicsPageState extends State<_TopicsPage> {
                             margin: const EdgeInsetsDirectional.only(end: 10, top: 1),
                             alignment: Alignment.center,
                             decoration: BoxDecoration(color: Glass.blue.withOpacity(0.15), shape: BoxShape.circle),
-                            child: Text('${n + 1}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Glass.blue)),
+                            child: Text('${n + 1}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Glass.blue)),
                           ),
                         Expanded(
                           child: Text(_l(i.lines[n].$1, i.lines[n].$2),
@@ -173,7 +159,7 @@ class _StillNeedHelp extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: Glass.panel(isDark, r: 16),
         child: Row(children: [
-          const Icon(Icons.support_agent_rounded, color: Glass.blue, size: 30),
+          Icon(Icons.support_agent_rounded, color: Glass.blue, size: 30),
           const SizedBox(width: 12),
           Expanded(
             child: Text(_l('لسه محتاج مساعدة؟ ابعت لنا المشكلة وهنرد عليك.', 'Still need help? Send us the issue and we will get back to you.'),
@@ -502,25 +488,15 @@ class _ReportIssuePageState extends State<ReportIssuePage> {
         JphUi.input(isDark: d, label: _l('الصفحة اللي فيها المشكلة (اختياري)', 'The page with the problem (optional)'), controller: _where,
             icon: Icons.web_asset_rounded, big: false),
         const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: JphUi.box(d),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(_l('اوصف المشكلة *', 'Describe the problem *'),
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: JphUi.sub(d))),
-            TextField(
-              controller: _what,
-              minLines: 5,
-              maxLines: 12,
-              maxLength: 2000,
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                hintText: _l('عملت إيه، وكان المفروض يحصل إيه، وحصل إيه بدل كده…', 'What you did, what should have happened, and what happened instead…'),
-                hintStyle: TextStyle(color: JphUi.sub(d), fontSize: 13.5),
-              ),
-              style: TextStyle(fontSize: 14.5, height: 1.5, color: JphUi.text(d)),
-            ),
-          ]),
+        TextField(
+          controller: _what,
+          minLines: 5,
+          maxLines: 12,
+          maxLength: 2000,
+          decoration: JphUi.field(d, _l('اوصف المشكلة *', 'Describe the problem *'),
+              hint: _l('عملت إيه، وكان المفروض يحصل إيه، وحصل إيه بدل كده…', 'What you did, what should have happened, and what happened instead…'),
+              multiline: true),
+          style: TextStyle(fontSize: 14.5, height: 1.5, color: JphUi.text(d)),
         ),
         const SizedBox(height: 10),
         Container(

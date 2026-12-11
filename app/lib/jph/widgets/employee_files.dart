@@ -1,3 +1,4 @@
+import 'jph_form_ui.dart';
 import 'side_sheet.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -244,7 +245,7 @@ class _EmployeeCustodySectionState extends State<EmployeeCustodySection> {
   void _snack(Map<String, dynamic> r) => ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${r['message'] ?? ''}'), backgroundColor: r['success'] == true ? Ar.green : Ar.red));
 
-  InputDecoration _input(String l) => InputDecoration(labelText: txs(l), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)));
+  InputDecoration _input(String l) => JphUi.field(Theme.of(context).brightness == Brightness.dark, l);
 
   Widget _sheet(BuildContext ctx, String title, List<Widget> children) {
     final isDark = Provider.of<AppController>(ctx, listen: false).isDark;
@@ -267,10 +268,10 @@ class _EmployeeCustodySectionState extends State<EmployeeCustodySection> {
     );
   }
 
-  Widget _save(VoidCallback onTap, [String label = 'حفظ', Color color = AppColors.primary]) => SizedBox(
+  Widget _save(VoidCallback onTap, [String label = 'حفظ', Color? color]) => SizedBox(
         height: 52,
         child: ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: color, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+          style: ElevatedButton.styleFrom(backgroundColor: color ?? AppColors.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
           onPressed: onTap,
           child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16)),
         ),

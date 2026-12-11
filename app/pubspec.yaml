@@ -59,6 +59,11 @@ dependencies:
   # SHA-256 check of a downloaded Windows update before it runs (already pulled in by other packages)
   crypto: ^3.0.6
   pinenacl: ^0.6.0
+  # the document editor on the phone (Android): the web app's own editor (web_editor/, bundled as assets — nothing is
+  # loaded from the network) in a WebView
+  webview_flutter: ^4.14.1
+  # the same editor in the Windows app (VALUNIVO.exe): Edge WebView2 (webview_flutter has no Windows support)
+  webview_windows: ^0.4.0
 
 dev_dependencies:
   flutter_test:
@@ -71,6 +76,10 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    # the document editor for the phone's WebView (the same files the web app serves under editor/)
+    - web_editor/
+    - web_editor/vendor/
+    - web_editor/vendor/licenses/
     - assets/bg/light_bg.webp
     - assets/bg/dark_bg.webp
     - assets/bg/site_backdrop.jpeg
@@ -88,6 +97,7 @@ flutter:
     - assets/jph_l10n/ur.json
     - assets/sounds/bell_sound.mp3
     - assets/sounds/notification.mp3
+    - assets/sounds/ring_work.mp3
     - assets/fonts/Cairo-Regular.ttf
     - assets/fonts/Cairo-Bold.ttf
     # استمارات: custody receipt template v1 (page drawn from the approved original + field map) and its fonts
@@ -109,6 +119,13 @@ flutter:
           weight: 600
         - asset: assets/fonts/Cairo-Bold.ttf
           weight: 700
+    # 2026-12-08: the second heading font of «المظهر» (Tajawal, SIL OFL — see Tajawal-OFL.txt), titles and big figures only
+    - family: Tajawal
+      fonts:
+        - asset: assets/fonts/Tajawal-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Tajawal-ExtraBold.ttf
+          weight: 800
     # only the flags shown on the login / language screens (Noto Color Emoji subset, SIL OFL — see NotoFlags-OFL.txt);
     # saves the browser downloading the whole 693 KB emoji font for one flag
     - family: NotoFlags

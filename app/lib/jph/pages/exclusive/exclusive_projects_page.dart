@@ -1,3 +1,4 @@
+import '../leads/campaign_spend_page.dart';
 import 'package:jph_real_estate_hr/design/glass_perf.dart';
 import '../../widgets/side_sheet.dart';
 import 'dart:async';
@@ -18,13 +19,14 @@ import '../../widgets/app_background.dart';
 import '../../widgets/glass_dialog.dart';
 import '../../widgets/doc_logos.dart';
 import '../../widgets/glass_ui.dart';
+import '../../widgets/app_search_field.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../widgets/lead_client_picker.dart';
 import '../commissions/commission_project_page.dart';
 import '../attendance/attendance_widgets.dart' show SquareIconButton;
-import '../../forms/reservation_form_pdf.dart';
 import '../../forms/unit_quote_pdf.dart';
 import 'unit_files.dart';
+import '../project_forms/unit_documents_page.dart';
 import '../../../core/save_file.dart';
 import '../leads/leads_import.dart' show readXlsx, readCsv;
 import '../leads/leads_extra.dart' show writeXlsx;
@@ -35,7 +37,7 @@ part '../projects/projects_hub.dart';
 
 /// المشاريع الحصري — the office holds every payment for the project's owner and earns its commission in stages.
 ///  - السيلز: حجز وحدة، طلب تعاقد، طلب إلغاء.
-///  - المحاسب: تسجيل العربون / المقدم / الأقساط (نقدي أو بنك)، رد العربون.
+///  - المحاسب: تسجيل العربون / المقدم / الأقساط (نقدي أو بنك)؛ رد العربون (المسؤول الإداري / المدير العام / المالك، نقدي أو بنك).
 ///  - المالك / المدير العام: موافقة التعاقد والإلغاء، تحويل العمولة من الأمانة، إذن صرف للمالك.
 class ExclusiveProjectsPage extends StatelessWidget {
   const ExclusiveProjectsPage({super.key});
@@ -234,22 +236,22 @@ class _ExclusiveProjectsListState extends State<ExclusiveProjectsList> {
   Future<void> _add() async {
     final isDark = widget.isDark;
     final name = TextEditingController(), owner = TextEditingController(), phone = TextEditingController();
-    final total = TextEditingController(text: '5'), contract = TextEditingController(text: '3'), sales = TextEditingController(text: '0.2'),
-        manager = TextEditingController(text: '0.1'), inst = TextEditingController(text: '0.5');
+    final total = TextEditingController(text: '5'), contract = TextEditingController(text: '3'), sales = TextEditingController(text: '20'),
+        manager = TextEditingController(text: '5'), inst = TextEditingController(text: '0.5');
     final ok = await _form(context, isDark, 'مشروع حصري جديد', (set) => [
           JphUi.input(isDark: isDark, label: 'اسم المشروع', controller: name, icon: Icons.apartment_rounded),
           JphUi.input(isDark: isDark, label: 'اسم مالك العقار', controller: owner, icon: Icons.person_rounded),
           JphUi.input(isDark: isDark, label: 'تليفون المالك', controller: phone, icon: Icons.phone_rounded, number: true),
           JphUi.input(isDark: isDark, label: 'إجمالي عمولتي ٪', controller: total, number: true, icon: Icons.percent_rounded),
           JphUi.input(isDark: isDark, label: 'منها عند التعاقد ٪', controller: contract, number: true, icon: Icons.handshake_rounded),
-          JphUi.input(isDark: isDark, label: 'السيلز ٪ (من نسبة التعاقد)', controller: sales, number: true, icon: Icons.person_outline_rounded),
-          JphUi.input(isDark: isDark, label: 'مدير المبيعات ٪', controller: manager, number: true, icon: Icons.groups_rounded),
+          JphUi.input(isDark: isDark, label: 'السيلز ٪ من العمولة عند التعاقد', controller: sales, number: true, icon: Icons.person_outline_rounded),
+          JphUi.input(isDark: isDark, label: 'مدير المبيعات ٪ من العمولة عند التعاقد', controller: manager, number: true, icon: Icons.groups_rounded),
           JphUi.input(isDark: isDark, label: 'نسبة كل قسط ٪ (افتراضي — تتغير لكل وحدة)', controller: inst, number: true, icon: Icons.event_repeat_rounded),
         ], () async {
       final r = await _post('/exclusive/projects', {
         'name': name.text.trim(), 'ownerName': owner.text.trim(), 'ownerPhone': phone.text.trim(),
-        'totalPct': num.tryParse(total.text), 'contractPct': num.tryParse(contract.text), 'salesPct': num.tryParse(sales.text),
-        'managerPct': num.tryParse(manager.text), 'installmentPct': num.tryParse(inst.text),
+        'totalPct': num.tryParse(total.text), 'contractPct': num.tryParse(contract.text), 'salesShare': num.tryParse(sales.text),
+        'managerShare': num.tryParse(manager.text), 'installmentPct': num.tryParse(inst.text),
       }, 'اتضاف المشروع ✅');
       if (mounted) JphUi.toast(context, r);
       return r['success'] == true;
@@ -303,7 +305,9 @@ class _ExclusiveProjectsListState extends State<ExclusiveProjectsList> {
             _pill('عمولة ${JphUi.pct(p['totalPct'])}', Ar.accent),
             _pill('عند التعاقد ${JphUi.pct(p['contractPct'])}', Ar.green),
             if (_seesKind()) _pill('القسط ${JphUi.pct(p['installmentPct'])}', Ar.accent),
-            _pill('سيلز ${JphUi.pct(p['salesPct'])} · مدير ${JphUi.pct(p['managerPct'])}', Ar.grey),
+            _pill(p['salesShare'] != null && p['managerShare'] != null
+                ? 'سيلز ${JphUi.pct(p['salesShare'])} · مدير ${JphUi.pct(p['managerShare'])} من العمولة'
+                : 'سيلز ${JphUi.pct(p['salesPct'])} · مدير ${JphUi.pct(p['managerPct'])}', Ar.grey),
           ]),
           if (st.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -421,6 +425,11 @@ class _Terms {
 class _ResForm {
   String unitType = '', floor = '';
   bool maintPct = false, downPct = false;
+  /// 2026-12-08 (owner): under «إجمالي المقدم المتفق عليه» — تقسيط (as before) or كاش with its cash discount (% or amount)
+  String payType = 'installments';
+  bool discPct = true;
+  final cashDisc = TextEditingController();
+  bool _askedPay = false;
   final netArea = TextEditingController(), area = TextEditingController(), meter = TextEditingController(),
       activity = TextEditingController(), maintenance = TextEditingController(), nationalId = TextEditingController(),
       address = TextEditingController(), plannedDown = TextEditingController(), plannedInst = TextEditingController();
@@ -450,6 +459,9 @@ class _ResForm {
     nationalId.text = '${f['clientNationalId'] ?? ''}';
     address.text = '${f['clientAddress'] ?? ''}';
     plannedInst.text = f['plannedInstallments'] == null ? '' : '${f['plannedInstallments']}';
+    payType = f['plannedPaymentType'] == 'cash' ? 'cash' : 'installments';
+    discPct = f['cashDiscountPct'] != null || _n(f['cashDiscountAmount']) <= 0;
+    cashDisc.text = f['cashDiscountPct'] != null ? '${f['cashDiscountPct']}' : (_n(f['cashDiscountAmount']) > 0 ? '${f['cashDiscountAmount']}' : '');
     everyMonths = int.tryParse('${f['plannedEveryMonths'] ?? ''}');
     downDue = DateTime.tryParse('${f['downPaymentDue'] ?? ''}');
     paidOn = DateTime.tryParse('${f['depositPaidOn'] ?? ''}');
@@ -468,12 +480,25 @@ class _ResForm {
   static num? _num(TextEditingController c) => num.tryParse(c.text.replaceAll(',', '').trim());
   static String _iso(DateTime? d) => d == null ? '' : '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-  /// the agreed down payment as an amount (a % of the price becomes its amount)
+  /// the cash discount as an amount (0 for تقسيط)
+  num cashDiscount(num? list) {
+    if (payType != 'cash' || list == null) return 0;
+    final v = _num(cashDisc) ?? 0;
+    return discPct ? (list * v / 100 * 100).round() / 100 : v;
+  }
+
+  /// the unit's price after the cash discount — what the commission is reckoned on
+  num? netPrice(TextEditingController price) {
+    final p = _num(price);
+    return p == null ? null : p - cashDiscount(p);
+  }
+
+  /// the agreed down payment as an amount (a % of the price — after a cash discount — becomes its amount)
   num? downAmount(TextEditingController price) {
     final v = _num(plannedDown);
     if (v == null) return null;
     if (!downPct) return v;
-    final p = _num(price);
+    final p = netPrice(price);
     return p == null ? null : (p * v / 100).round();
   }
 
@@ -502,7 +527,7 @@ class _ResForm {
               context: context,
               builder: (ctx) => GlassAlertDialog(
                 title: Text(label),
-                content: TextField(controller: c, autofocus: true),
+                content: TextField(controller: c, autofocus: true, decoration: InputDecoration(labelText: txs(label))),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
                   FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('تمام')),
@@ -521,7 +546,7 @@ class _ResForm {
           },
         );
     // a % of the unit's price, or an amount
-    Widget pctOrAmount(String label, IconData icon, TextEditingController c, bool pct, ValueChanged<bool> onMode) =>
+    Widget pctOrAmount(String label, IconData icon, TextEditingController c, bool pct, ValueChanged<bool> onMode, {bool ofList = false}) =>
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(child: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark)))),
@@ -537,9 +562,10 @@ class _ResForm {
               suffix: pct ? '٪' : 'جنيه'),
           if (pct)
             AnimatedBuilder(
-              animation: Listenable.merge([c, price]),
+              animation: Listenable.merge([c, price, cashDisc]),
               builder: (_, __) {
-                final p = _num(price), v = _num(c);
+                // a % of the unit's price (after the cash discount; the discount itself is a % of the whole price)
+                final p = ofList ? _num(price) : netPrice(price), v = _num(c);
                 return Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(p == null || v == null ? '' : '= ${_money((p * v / 100).round())}',
@@ -560,37 +586,71 @@ class _ResForm {
       JphUi.input(isDark: isDark, label: 'النشاط', controller: activity, icon: Icons.storefront_rounded),
       pctOrAmount('وديعة الصيانة', Icons.build_rounded, maintenance, maintPct, (x) => maintPct = x),
       pctOrAmount('إجمالي المقدم المتفق عليه', Icons.payments_rounded, plannedDown, downPct, (x) => downPct = x),
-      date('آخر موعد لاستكمال المقدم', downDue, (d) => downDue = d),
-      JphUi.input(isDark: isDark, label: 'عدد الأقساط', controller: plannedInst, icon: Icons.format_list_numbered_rounded, number: true),
-      // القسط كل كام شهر: شهر / شهرين / 3 / 6 شهور، أو عدد تاني
-      JphUi.picker(
-        isDark: isDark, icon: Icons.event_repeat_rounded, iconColor: Ar.accent, label: 'القسط',
-        value: everyMonths == null ? 'كل كام شهر؟' : everyLabel(everyMonths!),
-        onTap: () async {
-          final v = await JphUi.sheet<String>(context, isDark, 'القسط كل كام شهر', [
-            for (final m in const [1, 2, 3, 6]) ('$m', everyLabel(m), Icons.event_repeat_rounded),
-            if (everyMonths != null && ![1, 2, 3, 6].contains(everyMonths)) ('$everyMonths', everyLabel(everyMonths!), Icons.event_repeat_rounded),
-            ('__other', 'عدد شهور تاني…', Icons.edit_rounded),
-          ], selected: everyMonths == null ? null : '$everyMonths', icon: Icons.event_repeat_rounded);
-          if (v == null) return;
-          if (v != '__other') return set(() => everyMonths = int.parse(v));
-          if (!context.mounted) return;
-          final c = TextEditingController(text: everyMonths == null ? '' : '$everyMonths');
-          final t = await showDialog<String>(
-            context: context,
-            builder: (ctx) => GlassAlertDialog(
-              title: const Text('القسط كل كام شهر'),
-              content: TextField(controller: c, autofocus: true, keyboardType: TextInputType.number, decoration:  InputDecoration(suffixText: txs('شهر'))),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-                FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('تمام')),
-              ],
-            ),
-          );
-          final m = int.tryParse(t ?? '');
-          if (m != null && m >= 1 && m <= 60) set(() => everyMonths = m);
-        },
-      ),
+      // 2026-12-08 (owner): the rest of the form is كاش أو تقسيط — تقسيط as before; كاش has its cash discount
+      if (reservation) ...[
+        Row(children: [
+          Expanded(child: Text('طريقة الدفع', style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark)))),
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: const [ButtonSegment(value: 'cash', label: Text('كاش')), ButtonSegment(value: 'installments', label: Text('تقسيط'))],
+            selected: {payType},
+            onSelectionChanged: (x) => set(() {
+              payType = x.first;
+              _askedPay = true;
+            }),
+          ),
+        ]),
+      ],
+      if (!reservation || payType == 'installments') ...[
+        date('آخر موعد لاستكمال المقدم', downDue, (d) => downDue = d),
+        JphUi.input(isDark: isDark, label: 'عدد الأقساط', controller: plannedInst, icon: Icons.format_list_numbered_rounded, number: true),
+        // القسط كل كام شهر: شهر / شهرين / 3 / 6 شهور، أو عدد تاني
+        JphUi.picker(
+          isDark: isDark, icon: Icons.event_repeat_rounded, iconColor: Ar.accent, label: 'القسط',
+          value: everyMonths == null ? 'كل كام شهر؟' : everyLabel(everyMonths!),
+          onTap: () async {
+            final v = await JphUi.sheet<String>(context, isDark, 'القسط كل كام شهر', [
+              for (final m in const [1, 2, 3, 6]) ('$m', everyLabel(m), Icons.event_repeat_rounded),
+              if (everyMonths != null && ![1, 2, 3, 6].contains(everyMonths)) ('$everyMonths', everyLabel(everyMonths!), Icons.event_repeat_rounded),
+              ('__other', 'عدد شهور تاني…', Icons.edit_rounded),
+            ], selected: everyMonths == null ? null : '$everyMonths', icon: Icons.event_repeat_rounded);
+            if (v == null) return;
+            if (v != '__other') return set(() => everyMonths = int.parse(v));
+            if (!context.mounted) return;
+            final c = TextEditingController(text: everyMonths == null ? '' : '$everyMonths');
+            final t = await showDialog<String>(
+              context: context,
+              builder: (ctx) => GlassAlertDialog(
+                title: const Text('القسط كل كام شهر'),
+                content: TextField(controller: c, autofocus: true, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: txs('القسط كل كام شهر'), suffixText: txs('شهر'))),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+                  FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('تمام')),
+                ],
+              ),
+            );
+            final m = int.tryParse(t ?? '');
+            if (m != null && m >= 1 && m <= 60) set(() => everyMonths = m);
+          },
+        ),
+      ] else ...[
+        pctOrAmount('خصم الكاش', Icons.discount_rounded, cashDisc, discPct, (x) => discPct = x, ofList: true),
+        AnimatedBuilder(
+          animation: Listenable.merge([price, cashDisc]),
+          builder: (_, __) {
+            final p = _num(price);
+            if (p == null || p <= 0) return const SizedBox.shrink();
+            final d = cashDiscount(p);
+            if (d >= p) return Text('خصم الكاش لازم يكون أقل من سعر الوحدة', style: TextStyle(fontWeight: FontWeight.w800, color: Ar.red));
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('سعر الوحدة بعد خصم الكاش: ${_money(p - d)}', style: TextStyle(fontWeight: FontWeight.w800, color: Ar.green.shade600)),
+              const SizedBox(height: 2),
+              Text('العمولة بتتحسب على السعر ده', style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
+            ]);
+          },
+        ),
+        date('آخر موعد لسداد باقي المبلغ', downDue, (d) => downDue = d),
+      ],
       if (reservation) date('تاريخ سداد دفعة الحجز', paidOn, (d) => paidOn = d),
       if (client) JphUi.input(isDark: isDark, label: 'الرقم القومي للعميل', controller: nationalId, icon: Icons.badge_rounded, number: true),
       if (client) JphUi.input(isDark: isDark, label: 'عنوان العميل', controller: address, icon: Icons.home_rounded),
@@ -603,7 +663,13 @@ class _ResForm {
         'maintenancePct': maintPct ? _num(maintenance) : null, 'maintenanceDeposit': maintPct ? 0 : (_num(maintenance) ?? 0),
         'plannedDownPct': downPct ? _num(plannedDown) : null, 'plannedDownPayment': downPct ? null : _num(plannedDown),
         'downPaymentDue': downDue == null ? null : _iso(downDue), 'plannedInstallments': int.tryParse(plannedInst.text),
-        'plannedEveryMonths': everyMonths,
+        'plannedEveryMonths': payType == 'cash' ? null : everyMonths,
+        // كاش أو تقسيط and the cash discount (the server keeps the unit at the price after the discount)
+        if (_askedPay || payType == 'cash') ...{
+          'plannedPaymentType': payType,
+          'cashDiscountPct': payType == 'cash' && discPct ? (_num(cashDisc) ?? 0) : null,
+          'cashDiscountAmount': payType == 'cash' && !discPct ? (_num(cashDisc) ?? 0) : null,
+        },
         'depositPaidOn': paidOn == null ? null : _iso(paidOn),
       };
 }
@@ -787,10 +853,10 @@ Future<(String, List<Map<String, dynamic>>)?> _pickUnitsSheet(BuildContext conte
 
 /// «نموذج الشيت»: an empty sheet with the columns, ready to fill
 Future<void> _downloadUnitsTemplate(BuildContext context) async {
-  await saveXlsx('units-template', writeXlsx('الوحدات', _unitTemplate, [
+  final saved = await saveXlsx('units-template', writeXlsx('الوحدات', _unitTemplate, [
     ['A-101', 'سكني', '1', 95, 110, 25000, '', 'شقة', 'مثال — امسح الصف ده'],
   ]));
-  if (context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتنزل نموذج الشيت ✅'});
+  if (saved && context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتنزل نموذج الشيت ✅'});
 }
 
 /// send the units to the project; the result (added / skipped with why) in a dialog
@@ -1204,8 +1270,18 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
     final p = _m(_d?['project']);
     return _Shell(
       title: p.isEmpty ? 'المشروع' : '${p['name']}',
+      // 2026-12-11 (owner): تعديل / دمج في مشروع تاني / أرشفة (= «حذف»: out of every list, kept, restorable)
       action: p.isNotEmpty && _seesKind()
-          ? IconButton(tooltip: txs('تعديل المشروع'), icon: const Icon(Icons.edit_rounded), onPressed: () => _editProject(isDark, p))
+          ? PopupMenuButton<String>(
+              tooltip: txs('المشروع'),
+              icon: const Icon(Icons.more_vert_rounded),
+              onSelected: (v) => v == 'edit' ? _editProject(isDark, p) : v == 'merge' ? _mergeProject(isDark, p) : _archiveProject(isDark, p),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('تعديل المشروع'))),
+                PopupMenuItem(value: 'merge', child: ListTile(leading: Icon(Icons.merge_type_rounded), title: Text('دمج في مشروع تاني'))),
+                PopupMenuItem(value: 'archive', child: ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('حذف المشروع'))),
+              ],
+            )
           : null,
       child: _d == null
           ? const Center(child: CircularProgressIndicator())
@@ -1215,13 +1291,66 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
     );
   }
 
-  /// تعديل المشروع: الاسم + صورة المشروع
+  /// تعديل المشروع: الاسم + صورة المشروع + (2026-12-08) نوعه «حصري» / «تسويق» — يتغير بس لو لسه مفيش عليه حجوزات ولا فلوس
   Future<void> _editProject(bool isDark, Map<String, dynamic> p) async {
     final exclusive = p['kind'] != 'marketing';
     final name = TextEditingController(text: '${p['name']}');
+    // 2026-12-11 (owner): the developer here too (either kind) — one picked, or a new one by its name
+    final devs = _l((await _get('/exclusive/developers'))['developers']);
+    if (!mounted) return;
+    String? devId = p['developerId'] as String?;
+    final newDev = TextEditingController();
     (String, String)? img;
+    var kind = exclusive ? 'exclusive' : 'marketing';
+    // 2026-12-08 (owner): the project's commissions and their split — for new sales only (a sold unit keeps its own)
+    String pv(Object? v) => v == null ? '' : '${_n(v)}';
+    // 2026-12-10 (owner, 115): the split is a share OF THE COMMISSION (عند التعاقد in a حصري project, the whole in a تسويق one)
+    String sv(Object? v, num def) => v == null ? '$def' : '${_n(v)}';
+    final total = TextEditingController(text: pv(p['totalPct'])), contractP = TextEditingController(text: pv(p['contractPct'])),
+        instP = TextEditingController(text: pv(p['installmentPct'])), salesP = TextEditingController(text: sv(p['salesShare'], 20)),
+        managerP = TextEditingController(text: sv(p['managerShare'], 5)), mkP = TextEditingController(text: sv(p['mkCampaignShare'], 5)),
+        partnerP = TextEditingController(text: sv(p['mkPartnerShare'], 1));
+    String? partnerId = p['partnerCompanyId'] as String?;
+    // the marketing companies working by commission (a salaried one has no commission)
+    final mks = p['totalPct'] == null ? <Map<String, dynamic>>[]
+        : _l((await _get('/marketing-companies'))['companies']).where((m) => m['kind'] == 'commission' && m['status'] == 'active').toList();
+    if (!mounted) return;
+    num? pn(TextEditingController c) => num.tryParse(c.text.replaceAll(',', '').replaceAll('٪', '').trim());
+    final canPct = p['totalPct'] != null; // the office's figures: only who may see them edits them
+    Widget pctIn(String label, TextEditingController c, IconData icon) =>
+        JphUi.input(isDark: isDark, label: label, controller: c, icon: icon, number: true, suffix: '٪');
     final ok = await _form(context, isDark, 'تعديل المشروع', (set) => [
-          if (exclusive) JphUi.input(isDark: isDark, label: 'اسم المشروع', controller: name, icon: Icons.apartment_rounded),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'exclusive', label: Text('حصري'), icon: Icon(Icons.apartment_rounded)),
+              ButtonSegment(value: 'marketing', label: Text('تسويق'), icon: Icon(Icons.storefront_rounded)),
+            ],
+            selected: {kind},
+            onSelectionChanged: (v) => set(() => kind = v.first),
+          ),
+          if (kind != (exclusive ? 'exclusive' : 'marketing'))
+            Text(kind == 'marketing'
+                    ? 'هيبقى مشروع تسويق: المكتب بيسوّق لمطور، وعمولته كلها عند التعاقد. ده ينفع بس لو لسه مفيش على المشروع حجوزات ولا فلوس.'
+                    : 'هيبقى مشروع حصري: المكتب بيستلم الفلوس أمانة للمالك. ده ينفع بس لو لسه مفيش على المشروع حجوزات ولا فلوس.',
+                style: TextStyle(color: JphUi.sub(isDark), fontSize: 13)),
+          JphUi.input(isDark: isDark, label: 'اسم المشروع', controller: name, icon: Icons.apartment_rounded),
+          JphUi.picker(
+            isDark: isDark,
+            icon: Icons.business_rounded,
+            iconColor: Ar.green,
+            label: exclusive ? 'المطور (مالك المشروع)' : 'المطور',
+            value: devId == '__new__'
+                ? 'مطور جديد'
+                : '${devs.firstWhere((d) => '${d['id']}' == devId, orElse: () => {'name': p['developerName'] ?? 'اختار المطور'})['name']}',
+            onTap: () async {
+              final v = await JphUi.sheet<String>(context, isDark, 'المطور', [
+                ('__new__', '+ مطور جديد', Icons.add_business_rounded),
+                for (final d in devs) ('${d['id']}', '${d['name']}', Icons.business_rounded),
+              ], selected: devId, icon: Icons.business_rounded);
+              if (v != null) set(() => devId = v);
+            },
+          ),
+          if (devId == '__new__') JphUi.input(isDark: isDark, label: 'اسم المطور الجديد', controller: newDev, icon: Icons.business_rounded),
           if (img == null)
             ClipRRect(
               borderRadius: BorderRadius.circular(14),
@@ -1238,10 +1367,100 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
               if (x != null) set(() => img = x);
             },
           ),
+          if (canPct && kind == (exclusive ? 'exclusive' : 'marketing')) ...[
+            const SizedBox(height: 4),
+            Text('عمولة المشروع وتقسيمتها', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: Ar.amber.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+              child: Text('التعديل بيتطبق على البيع الجديد بس — الوحدات اللي اتحجزت أو اتباعت قبل كده بتفضل بنسب عمولتها زي ما هي.',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: JphUi.text(isDark))),
+            ),
+            pctIn('إجمالي العمولة', total, Icons.percent_rounded),
+            if (exclusive) ...[
+              pctIn('منها عند التعاقد', contractP, Icons.handshake_rounded),
+              pctIn('عمولة كل قسط', instP, Icons.event_repeat_rounded),
+            ],
+            const SizedBox(height: 4),
+            Text(exclusive ? 'التقسيمة ٪ من العمولة عند التعاقد (عمولة الأقساط كلها للمكتب)' : 'التقسيمة ٪ من إجمالي العمولة',
+                style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
+            pctIn('السيلز', salesP, Icons.person_rounded),
+            pctIn('مدير المبيعات', managerP, Icons.supervisor_account_rounded),
+            pctIn('شركة التسويق (لو الليد جاي من الكامبين بتاعها)', mkP, Icons.campaign_rounded),
+            pctIn('شركة التسويق الشريكة (على كل مبيعات المشروع)', partnerP, Icons.handshake_outlined),
+            JphUi.dropdown<String?>(
+              isDark: isDark,
+              label: 'شركة التسويق الشريكة في المشروع',
+              icon: Icons.storefront_rounded,
+              value: mks.any((m) => m['id'] == partnerId) ? partnerId : null,
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('مفيش')),
+                for (final m in mks) DropdownMenuItem<String?>(value: '${m['id']}', child: Text('${m['name']}')),
+              ],
+              onChanged: (v) => set(() => partnerId = v),
+            ),
+            Text('شركات التسويق اللي شغالة بالعمولة بس — اللي بمرتب ملهاش عمولة. والقنوات بتزود أو بتقلل نسبة السيلز والمدير من إعدادات الليدز ← القنوات.',
+                style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
+            AnimatedBuilder(
+              animation: Listenable.merge([total, salesP, managerP, mkP, partnerP, contractP]),
+              builder: (_, __) {
+                final t = pn(total) ?? 0, ct = pn(contractP) ?? 0;
+                final base = exclusive ? ct : t;
+                final ss = pn(salesP) ?? 0, ms = pn(managerP) ?? 0, ks = pn(mkP) ?? 0, ps = partnerId == null ? 0 : (pn(partnerP) ?? 0);
+                String? err;
+                if (t <= 0) {
+                  err = 'إجمالي العمولة لازم يكون أكبر من صفر';
+                } else if (exclusive && ct > t) {
+                  err = 'نسبة التعاقد أكبر من إجمالي العمولة';
+                } else if (ss + ms + (pn(mkP) ?? 0) + (pn(partnerP) ?? 0) > 100) {
+                  err = 'مجموع النسب أكبر من 100٪ من العمولة';
+                }
+                // of every 1,000,000 sold (a lead of the marketing company's campaign — the most that goes out)
+                String m(num share) => _money(1000000 * base * share / 10000);
+                final office = 1000000 * t / 100 - 1000000 * base * (ss + ms + ks + ps) / 10000;
+                return Text(err ?? 'من كل مليون مبيعات: السيلز ${m(ss)} · المدير ${m(ms)} · التسويق ${m(ks + ps)} · المكتب ${_money(office)}',
+                    style: TextStyle(fontWeight: FontWeight.w800, color: err == null ? Ar.green.shade600 : Ar.red, fontSize: 12.5));
+              },
+            ),
+          ],
         ], () async {
       var done = true;
-      if (exclusive && name.text.trim().length >= 2 && name.text.trim() != '${p['name']}') {
-        final r = await _post('/exclusive/projects/${p['id']}', {'name': name.text.trim()}, 'اتعدّل المشروع ✅', method: 'patch');
+      // the commissions first (while the project is still of its kind)
+      if (canPct && kind == (exclusive ? 'exclusive' : 'marketing')) {
+        final t = pn(total), sp = pn(salesP), mp = pn(managerP), mk = pn(mkP), pp = pn(partnerP);
+        final changed = t != _n(p['totalPct']) || sp != _n(p['salesShare'] ?? 20) || mp != _n(p['managerShare'] ?? 5) ||
+            mk != _n(p['mkCampaignShare'] ?? 5) || pp != _n(p['mkPartnerShare'] ?? 1) || partnerId != p['partnerCompanyId'] ||
+            (exclusive && (pn(contractP) != _n(p['contractPct']) || pn(instP) != _n(p['installmentPct'])));
+        if (changed) {
+          if (t == null || sp == null || mp == null || mk == null || pp == null || (exclusive && (pn(contractP) == null || pn(instP) == null))) {
+            JphUi.toast(context, {'success': false, 'message': 'كمّل نسب العمولة'});
+            return false;
+          }
+          final shares = {'salesShare': sp, 'managerShare': mp, 'mkCampaignShare': mk, 'mkPartnerShare': pp, 'partnerCompanyId': partnerId};
+          final r = exclusive
+              ? await _post('/exclusive/projects/${p['id']}', {
+                  'totalPct': t, 'contractPct': pn(contractP), 'installmentPct': pn(instP), ...shares,
+                }, 'اتعدّلت العمولات — على البيع الجديد ✅', method: 'patch')
+              : await _post('/commissions/projects/${p['id']}', {'totalPct': t, ...shares},
+                  'اتعدّلت العمولات — على البيع الجديد ✅', method: 'patch');
+          if (mounted) JphUi.toast(context, r);
+          if (r['success'] != true) return false;
+        }
+      }
+      // the name and the developer (either kind)
+      final nm = name.text.trim();
+      final devChanged = devId == '__new__' ? newDev.text.trim().length >= 2 : devId != null && devId != p['developerId'];
+      if ((nm.length >= 2 && nm != '${p['name']}') || devChanged) {
+        final r = await _post('/exclusive/projects/${p['id']}/info', {
+          if (nm.length >= 2 && nm != '${p['name']}') 'name': nm,
+          if (devChanged) ...(devId == '__new__' ? {'developerName': newDev.text.trim()} : {'developerId': devId}),
+        }, 'اتعدّل المشروع ✅', method: 'patch');
+        if (mounted) JphUi.toast(context, r);
+        done = r['success'] == true;
+      }
+      // the kind last (the name is saved while it is still «حصري»)
+      if (done && kind != (exclusive ? 'exclusive' : 'marketing')) {
+        final r = await _post('/exclusive/projects/${p['id']}/kind', {'kind': kind}, kind == 'marketing' ? 'المشروع بقى تسويق ✅' : 'المشروع بقى حصري ✅');
         if (mounted) JphUi.toast(context, r);
         done = r['success'] == true;
       }
@@ -1249,6 +1468,64 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
       return done;
     });
     if (ok) _load();
+  }
+
+  /// «دمج» (2026-12-11): this project — e.g. one adopted from Value Aqar — into one that already exists; this one is archived
+  Future<void> _mergeProject(bool isDark, Map<String, dynamic> p) async {
+    final all = _l((await _get('/exclusive/projects', {'kind': 'all'}))['projects']).where((x) => x['id'] != p['id']).toList();
+    if (!mounted) return;
+    final into = await JphUi.sheet<String>(context, isDark, 'يتدمج في أنهي مشروع؟',
+        [for (final x in all) ('${x['id']}', '${x['name']}', x['kind'] == 'marketing' ? Icons.storefront_rounded : Icons.apartment_rounded)],
+        icon: Icons.merge_type_rounded);
+    if (into == null || !mounted) return;
+    final target = all.firstWhere((x) => '${x['id']}' == into);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('دمج «${p['name']}» في «${target['name']}»؟'),
+          content: const Text('وحداته وليدزه وحملاته وربطه بفاليو عقار هيتنقلوا للمشروع التاني، ورقم الوحدة اللي موجود في الاتنين بياخد بيانات فاليو عقار '
+              'ويفضل مربوط بيها. بعدها المشروع ده هيختفي خالص (مش هيبقى في المؤرشفة). مايتدمجش مشروع عليه حجوزات أو فلوس.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('دمج')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final r = await _post('/exclusive/projects/${p['id']}/merge', {'intoId': into}, 'اتدمج المشروع ✅');
+    if (!mounted) return;
+    final n = _m(r['counts']);
+    JphUi.toast(context, r['success'] == true
+        ? {'success': true, 'message': 'اتدمج ✅ — ${_n(n['unitsMoved']) + _n(n['unitsJoined'])} وحدة · ${_n(n['leads'])} ليد · ${_n(n['campaigns'])} حملة'}
+        : r);
+    if (r['success'] == true) Navigator.pop(context, true);
+  }
+
+  /// «أرشفة» (the owner's «حذف», 2026-12-11): out of every list, kept in the records, restorable from «المؤرشفة»
+  Future<void> _archiveProject(bool isDark, Map<String, dynamic> p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('حذف «${p['name']}»؟'),
+          content: const Text('المشروع هيختفي من كل القوائم والاختيارات ويتنقل لـ«المشاريع ← المؤرشفة»، وتقدر ترجّعه من هناك. '
+              'المشروع اللي عليه حجوزات (حتى لو اتلغت) أو فلوس مايتحذفش.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: Ar.red), child: const Text('حذف')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final r = await _post('/exclusive/projects/${p['id']}/archive', {}, 'اتحذف المشروع (في المؤرشفة) ✅');
+    if (!mounted) return;
+    JphUi.toast(context, r);
+    if (r['success'] == true) Navigator.pop(context, true);
   }
 
   Future<void> _changeDeveloper(bool isDark, Map<String, dynamic> p) async {
@@ -1282,17 +1559,29 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Row(children: [
-            const Icon(Icons.business_rounded, color: Ar.accent),
+            Icon(Icons.business_rounded, color: Ar.accent),
             const SizedBox(width: 8),
             Expanded(child: Text('المطور: ${p['developerName'] ?? 'مش محدد'}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark)))),
             if (_m(_d!['can'])['manage'] == true) TextButton(onPressed: () => _changeDeveloper(isDark, p), child: const Text('تغيير')),
           ]),
         ),
+      // 120: what the project spent on its campaigns (by item / channel / company / month) and what they brought
+      if (ProjectMarketingPage.canOpen)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: OutlinedButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectMarketingPage(projectId: '${p['id']}', name: '${p['name']}'))),
+            icon: const Icon(Icons.campaign_rounded),
+            label: const Text('التسويق: مصروف الحملات'),
+          ),
+        ),
       if (marketing && st.isNotEmpty) ...[
         _section(isDark, 'عمولة المشروع', [
           Wrap(spacing: 6, runSpacing: 6, children: [
             _pill('عمولة ${JphUi.pct(p['totalPct'])}', Ar.accent),
-            _pill('سيلز ${JphUi.pct(p['salesPct'])} · مدير ${JphUi.pct(p['managerPct'])}', Ar.grey),
+            _pill(p['salesShare'] != null && p['managerShare'] != null
+                ? 'سيلز ${JphUi.pct(p['salesShare'])} · مدير ${JphUi.pct(p['managerShare'])} من العمولة'
+                : 'سيلز ${JphUi.pct(p['salesPct'])} · مدير ${JphUi.pct(p['managerPct'])}', Ar.grey),
             _pill('المكتب ${JphUi.pct(p['companyPct'])}', Ar.green),
           ]),
           const SizedBox(height: 8),
@@ -1497,7 +1786,7 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
     final exclusive = u['projectKind'] != 'marketing';
     final depositPending = _l(_d!['pendingPayments']).any((x) => x['kind'] == 'reservation');
     final unit = TextEditingController(text: '${u['unitNo']}'), client = TextEditingController(text: '${u['clientName']}'),
-        phone = TextEditingController(text: '${u['clientPhone'] ?? ''}'), price = TextEditingController(text: '${u['unitPrice']}'),
+        phone = TextEditingController(text: '${u['clientPhone'] ?? ''}'), price = TextEditingController(text: '${_m(u['form'])['listPrice'] ?? u['unitPrice']}'),
         deposit = TextEditingController(text: '${u['depositAmount']}'), notes = TextEditingController(text: '${u['notes'] ?? ''}');
     DateTime? expected = u['expectedContractDate'] != null ? DateTime.tryParse('${u['expectedContractDate']}') : null;
     // a unit of a lead: its client and «مصدر العميل» are the lead's (fixed — the server ignores them)
@@ -1688,14 +1977,55 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
     if (ok) _load();
   }
 
+  /// حذف الحجز: only while the deposit is not confirmed (nothing was collected) — no approval needed, nothing to refund
+  Future<void> _deleteReservation(bool isDark) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('حذف الحجز؟'),
+          content: const Text('الحجز هيتشال والوحدة ترجع متاحة، وطلب تأكيد العربون هيتلغي، والعميل يرجع لمرحلة المتابعة. '
+              'ده متاح بس قبل تأكيد استلام العربون.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: Ar.red), child: const Text('حذف')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final r = await _post('/exclusive/units/${widget.unitId}/delete', {}, 'اتحذف الحجز ✅');
+    if (!mounted) return;
+    JphUi.toast(context, r);
+    if (r['success'] == true) Navigator.pop(context, true);
+  }
+
   Future<void> _refund(bool isDark) async {
     final money = _m(_u['money']);
     final left = _n(money['collected']) - _n(money['refunded']);
     final a = TextEditingController(text: '$left');
+    // 2026-12-10 (owner): نقدي أو بنك — نقدي يتخصم من خزنة اللي بيصرف (المسؤول الإداري: خزنة المحاسب؛ المالك / المدير العام:
+    // خزنة المكتب)، واستمارة إلغاء الحجز بتاخد المبلغ والطريقة من هنا (مفيش كتابة يدوي)
+    String method = 'cash';
+    final box = hrBox ? 'خزنة المحاسب' : 'خزنة المكتب';
     final ok = await _form(context, isDark, 'رد العربون للعميل', (set) => [
           JphUi.input(isDark: isDark, label: 'المبلغ', controller: a, number: true, suffix: 'جنيه', icon: Icons.undo_rounded),
+          const SizedBox(height: 10),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'cash', icon: Icon(Icons.payments_rounded), label: Text('نقدي')),
+              ButtonSegment(value: 'bank_transfer', icon: Icon(Icons.account_balance_rounded), label: Text('بنك')),
+            ],
+            selected: {method},
+            onSelectionChanged: (v) => set(() => method = v.first),
+          ),
+          const SizedBox(height: 6),
+          Text(method == 'cash' ? 'هيتخصم نقدي من $box' : 'هيتسجل تحويل بنكي على $box',
+              style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
         ], () async {
-      final r = await _post('/exclusive/units/${widget.unitId}/refund', {'amount': num.tryParse(a.text.replaceAll(',', ''))}, 'اتسجل رد العربون ✅');
+      final r = await _post('/exclusive/units/${widget.unitId}/refund',
+          {'amount': num.tryParse(a.text.replaceAll(',', '')), 'paymentMethod': method}, 'اتسجل رد العربون ✅');
       if (mounted) JphUi.toast(context, r);
       return r['success'] == true;
     }, saveLabel: 'تسجيل');
@@ -1732,7 +2062,16 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
           _kv(isDark, 'التاريخ المتوقع للتعاقد', _date('${u['expectedContractDate']}')),
         _kv(isDark, 'السيلز', '${u['salesName']}'),
         if (u['marketingCompanyName'] != null) _kv(isDark, 'عن طريق', _seesKind() ? '${u['marketingCompanyName']} (${JphUi.pct(u['marketingPct'])})' : '${u['marketingCompanyName']}'),
-        _kv(isDark, 'سعر الوحدة', _money(u['unitPrice'])),
+        // 2026-12-08: a cash reservation with a cash discount — the price before it, the discount, and the price after it
+        if (_n(_m(u['form'])['cashDiscountAmount']) > 0) ...[
+          _kv(isDark, 'سعر الوحدة قبل الخصم', _money(_m(u['form'])['listPrice'])),
+          _kv(isDark, 'خصم الكاش', _m(u['form'])['cashDiscountPct'] != null
+              ? '${JphUi.pct(_m(u['form'])['cashDiscountPct'])} = ${_money(_m(u['form'])['cashDiscountAmount'])}'
+              : _money(_m(u['form'])['cashDiscountAmount'])),
+        ],
+        _kv(isDark, _n(_m(u['form'])['cashDiscountAmount']) > 0 ? 'سعر الوحدة بعد خصم الكاش' : 'سعر الوحدة', _money(u['unitPrice'])),
+        if (c.isEmpty && _m(u['form'])['plannedPaymentType'] != null)
+          _kv(isDark, 'طريقة الدفع المتفق عليها', _m(u['form'])['plannedPaymentType'] == 'cash' ? 'كاش' : 'تقسيط'),
         if (_downOf(u) > 0) ...[
           _kv(isDark, 'المقدم', _money(_downOf(u))),
           _kv(isDark, 'المتبقي من المقدم', _money(_downLeft(u)), color: _downLeft(u) > 0 ? Ar.amber.shade800 : Ar.green),
@@ -1754,8 +2093,9 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
         ],
         if ('${u['cancelReason'] ?? ''}'.isNotEmpty) _kv(isDark, 'سبب الإلغاء', '${u['cancelReason']}', color: Ar.red),
       ]),
-      if (u['projectKind'] == 'marketing' || _l(_d!['files']).isNotEmpty)
-        _section(isDark, 'المستندات', [
+      // the signed form: uploaded once the deposit is confirmed (2026-12-10, owner) — a marketing unit's papers as before
+      if (u['projectKind'] == 'marketing' || _l(_d!['files']).isNotEmpty || ['reserved', 'contract_pending', 'contracted', 'completed', 'cancel_pending'].contains(st))
+        _section(isDark, 'الاستمارة بعد التوقيع', [
           UnitFilesSection(
             unitId: widget.unitId,
             isDark: isDark,
@@ -1818,14 +2158,30 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
             style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
           ),
         ),
-      if (st != 'cancelled')
+      // استمارات مشاريع: the unit's booking / contract / cancellation forms made from its project's templates (nothing about the
+      // unit changes) — a cancelled unit too, for its «استمارة إلغاء حجز»
+      if (UnitDocumentsPage.canOpen)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: OutlinedButton.icon(
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReservationFormPage(unit: u))),
-            icon: const Icon(Icons.print_rounded),
-            label: const Text('طباعة استمارة الحجز', style: TextStyle(fontWeight: FontWeight.w800)),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UnitDocumentsPage(unitId: '${u['id']}',
+                title: '${u['projectName'] ?? ''} — وحدة ${u['unitNo'] ?? ''}'))),
+            icon: const Icon(Icons.description_rounded),
+            label: const Text('إنشاء وطباعة الاستمارة', style: TextStyle(fontWeight: FontWeight.w800)),
             style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+          ),
+        ),
+      // 2026-12-10 (owner): a reservation whose deposit is not confirmed yet can be deleted (no approval: no money came in)
+      if (can['delete'] == true)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: OutlinedButton.icon(
+            key: const ValueKey('unit-delete'),
+            onPressed: () => _deleteReservation(isDark),
+            icon: const Icon(Icons.delete_forever_rounded, color: Ar.red),
+            label: const Text('حذف الحجز (العربون لسه ما اتأكدش)', style: TextStyle(color: Ar.red, fontWeight: FontWeight.w800)),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 48), side: const BorderSide(color: Ar.red),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
           ),
         ),
       // the reservation's two buttons: إلغاء الحجز / تعاقد

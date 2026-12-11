@@ -11,7 +11,7 @@ import { checkClassification, classificationInstalled } from './expense-classes.
 import { onBrokerageReceiptReversed } from './brokerage.ts';
 import { computePayrollMany, loadRules } from './payroll-calc.ts';
 import { fileSchemaInstalled, readFileBytes, storeAttachment, withFile } from '../lib/files.ts';
-import { pinTo } from '../split/outbox.ts';
+import { pinTo, sideRead } from '../split/outbox.ts';
 
 /**
  * Financial system, phase 1 — the office cashbox and the HR cashbox.
@@ -381,7 +381,7 @@ export async function cashOverview(q: Q, a: Actor, from: string | null, to: stri
         count(*)::int AS n FROM commission_requests WHERE status = 'approved' AND ex_unit_id IS NULL AND $1::text[] IS NOT NULL ${range('decided_at')}`, vals);
     vals.length = 1;
     const ux = await one(q, `SELECT COALESCE(sum(unit_price * sales_pct / 100), 0) AS s, COALESCE(sum(unit_price * manager_pct / 100), 0) AS m,
-        COALESCE(sum(unit_price * mk_pct / 100), 0) AS k, COALESCE(sum(unit_price * total_pct / 100), 0) AS t, count(*)::int AS n
+        COALESCE(sum(unit_price * (mk_pct + partner_pct) / 100), 0) AS k, COALESCE(sum(unit_price * total_pct / 100), 0) AS t, count(*)::int AS n
         FROM ex_units WHERE status = 'contracted' AND $1::text[] IS NOT NULL ${range('contracted_at')}`, vals);
     const sales = r2(N(cm.s) + N(ux.s)), manager = r2(N(cm.m) + N(ux.m)), marketing = r2(N(ux.k));
     const total = r2(N(cm.s) + N(cm.m) + N(cm.c) + N(ux.t));
@@ -1009,6 +1009,7 @@ export const cashModule: Module = (r, { db, clock }) => {
   });
 
   // ------------------------------------------------------------------ expenses
+  const CAMPAIGN_ITEMS = ['ad_budget', 'content', 'print', 'other'] as const;
   r.post('/cash/expenses', async (req) => {
     const a = await authenticate(db, req);
     const b = obj(req.body);
@@ -1021,7 +1022,10 @@ export const cashModule: Module = (r, { db, clock }) => {
     const notes = str(b, 'notes', { optional: true, max: 1000 }) ?? '';
     const ref = clientRef(b);
     // 2026-12-03 (owner): money to a marketing company goes against its signed voucher's photo (no code any more)
-    const toCompany = typeof b.marketingCompanyId === 'string' && isUuid(b.marketingCompanyId);
+    // 120: an expense of a campaign (what it paid for); the ad budget is handed to the campaign's marketing company
+    const campaignId = typeof b.campaignId === 'string' && isUuid(b.campaignId) ? b.campaignId : null;
+    const campaignItem = campaignId ? oneOf(b, 'campaignItem', CAMPAIGN_ITEMS)! : null;
+    const toCompany = (typeof b.marketingCompanyId === 'string' && isUuid(b.marketingCompanyId)) || campaignItem === 'ad_budget';
     const att = toCompany ? signedReceipt(b) : attachment(b);
     // permission first: nothing is stored for someone who may not upload it (the company's signed voucher is part of paying it)
     if (att && !toCompany && !canAttachmentUpload(a)) throw forbidden('رفع صورة الإيصال محتاج صلاحية «رفع صور الإيصالات»');
@@ -1030,9 +1034,19 @@ export const cashModule: Module = (r, { db, clock }) => {
     const attFile = retry ? null : await storeAttachment(db, 'expense_attachment', att, 'receipt', a.id);
     const occurred = when(b, 'occurredAt', clock());
     const method = oneOf(b, 'paymentMethod', ['cash', 'bank'] as const, true) ?? 'cash';
-    const mkId = typeof b.marketingCompanyId === 'string' && isUuid(b.marketingCompanyId) ? b.marketingCompanyId : null;
+    let mkId = typeof b.marketingCompanyId === 'string' && isUuid(b.marketingCompanyId) ? b.marketingCompanyId : null;
     const out = await db.tx(async (q) => {
       await pinTo(q, 'finance');
+      // 120: the campaign is a crm row — read there (split: outside this finance transaction; one database: inside it)
+      if (campaignId) {
+        const cp = (await sideRead(q, `SELECT id, marketing_company_id FROM lead_campaigns WHERE id = $1`, [campaignId])).rows[0];
+        if (!cp) throw invalid('اختار الحملة', { field: 'campaignId' });
+        if (campaignItem === 'ad_budget') {
+          if (!cp.marketing_company_id) throw invalid('ميزانية الإعلانات بتتسلّم لشركة التسويق — حدّد شركة التسويق للحملة الأول', { field: 'campaignItem', reason: 'campaign_without_company' });
+          if (mkId && mkId !== cp.marketing_company_id) throw invalid('ميزانية الإعلانات بتتسلّم لشركة تسويق الحملة نفسها', { field: 'marketingCompanyId' });
+          mkId = cp.marketing_company_id;
+        }
+      }
       if (mkId && !(await one(q, `SELECT 1 FROM marketing_companies WHERE id = $1`, [mkId]))) throw invalid('اختار شركة التسويق', { field: 'marketingCompanyId' });
       if (ref) {
         const dup = await priorByClientRef(q, 'cash_expenses', ref, a.id, (r) => r.cashbox === box && r.owner_draw_id == null
@@ -1056,9 +1070,11 @@ export const cashModule: Module = (r, { db, clock }) => {
       if (cls && (cls.groupId || cls.categoryId)) {
         await q.query(`UPDATE cash_expenses SET expense_group_id = $2, expense_category_id = $3 WHERE id = $1`, [x.id, cls.groupId, cls.categoryId]);
       }
+      if (campaignId) await q.query(`UPDATE cash_expenses SET campaign_id = $2, campaign_item = $3 WHERE id = $1`, [x.id, campaignId, campaignItem]);
       if (status === 'posted' && mkId) await tellCompanyPaid(q, x, category);
       await audit(q, a.id, 'cash.expense', 'cash_expense', x.id, undefined,
-        { cashbox: box, amount, category, reason, beneficiary, status, threshold, ...(cls ? { groupId: cls.groupId, categoryId: cls.categoryId } : {}) });
+        { cashbox: box, amount, category, reason, beneficiary, status, threshold, ...(cls ? { groupId: cls.groupId, categoryId: cls.categoryId } : {}),
+          ...(campaignId ? { campaignId, campaignItem, marketingCompanyId: mkId } : {}) });
       if (needsApproval) {
         for (const m of await cashOfficers(q, a.id)) {
           await notify(q, { to: m, type: 'cash_expense_awaiting', title: `مصروف محتاج موافقتك: ${fmt(amount)}`,

@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../widgets/app_search_field.dart';
 
 class FinancialSummaryPage extends StatefulWidget {
   final String uid;
@@ -479,20 +480,11 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'حالة الطلب:',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                              decoration: Glass.panel(isDark, r: 14),
-                              child: DropdownButton<String>(
+                            InputDecorator(
+  // 2026-12-08: the field's name sits in its border (like «الاسم» / «كلمة المرور»)
+  decoration: JphUi.field(isDark, 'حالة الطلب').copyWith(contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
+  isEmpty: false,
+  child: DropdownButtonHideUnderline(child: DropdownButton<String>(
                                 value: _statusFilter,
                                 isExpanded: true,
                                 underline: const SizedBox(),
@@ -540,8 +532,8 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                                     child: Text(displayText),
                                   );
                                 }).toList(),
-                              ),
-                            ),
+                              )),
+),
                           ],
                         ),
                       ),
@@ -555,20 +547,11 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'نوع الطلب:',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                              decoration: Glass.panel(isDark, r: 14),
-                              child: DropdownButton<String>(
+                            InputDecorator(
+  // 2026-12-08: the field's name sits in its border (like «الاسم» / «كلمة المرور»)
+  decoration: JphUi.field(isDark, 'نوع الطلب').copyWith(contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
+  isEmpty: false,
+  child: DropdownButtonHideUnderline(child: DropdownButton<String>(
                                 value: _typeFilter,
                                 isExpanded: true,
                                 underline: const SizedBox(),
@@ -596,8 +579,8 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                                     child: Text(value == 'all' ? 'الكل' : value),
                                   );
                                 }).toList(),
-                              ),
-                            ),
+                              )),
+),
                           ],
                         ),
                       ),
@@ -895,55 +878,21 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
   }
 
   Widget _buildSearchBar(bool isDark, Color textColor) {
+    // the app's search bar (AppSearchField); clearing re-applies the filters, as its own × did
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: Glass.panel(isDark, r: 16),
-        child: Row(
-          children: [
-            Icon(
-              Icons.search,
-              color: isDark ? Colors.white70 : Ar.grey.shade600,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: _searchController,
-                focusNode: _searchFocusNode,
-                onChanged: (value) {
-                  _applyFilters();
-                },
-                decoration: InputDecoration(
-                  hintText: txs('بحث باسم الموظف، الملاحظات، النوع...'),
-                  hintStyle: TextStyle(
-                    color: isDark ? Colors.white60 : Ar.grey.shade600,
-                  ),
-                  border: InputBorder.none,
-                ),
-                style: TextStyle(
-                  color: textColor,
-                  fontSize: 14,
-                ),
-              ),
-            ),
-            if (_searchController.text.isNotEmpty)
-              IconButton(
-                onPressed: () {
-                  _searchController.clear();
-                  _applyFilters();
-                },
-                icon: Icon(
-                  Icons.clear,
-                  color: isDark ? Colors.white70 : Ar.grey.shade600,
-                  size: 20,
-                ),
-              ),
-          ],
-        ),
+      child: AppSearchField(
+        isDark: isDark,
+        controller: _searchController,
+        focusNode: _searchFocusNode,
+        hint: 'بحث باسم الموظف، الملاحظات، النوع...',
+        onChanged: (value) {
+          _applyFilters();
+        },
       ),
     );
   }
+
 
   @override
   Widget build(BuildContext context) {

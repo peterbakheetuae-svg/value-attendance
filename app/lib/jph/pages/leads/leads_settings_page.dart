@@ -8,6 +8,7 @@ import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../services/api_service.dart';
 import 'leads_api.dart';
+import 'campaign_spend_page.dart';
 import 'leads_integrations.dart';
 import 'leads_permissions.dart';
 import 'leads_stages.dart';
@@ -50,6 +51,7 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = context.watch<AppController>().isDark;
+    final tabs = _tabs;
     return LeadsShell(
       isDark: isDark,
       title: tr('إعدادات الليدز'),
@@ -66,56 +68,103 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
               icon: const Icon(Icons.add_rounded),
               label: Text([tr('قناة جديدة'), tr('حملة جديدة'), tr('سبب جديد'), tr('رسالة جديدة')][_tab], style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
-      child: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 100), children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (final (i, t) in [
-                (tr('القنوات'), Icons.campaign_rounded), (tr('الحملات'), Icons.ads_click_rounded), (tr('أسباب الإلغاء'), Icons.cancel_rounded),
-                (tr('رسايل واتساب'), Icons.chat_rounded), (tr('التنبيه والسحب'), Icons.alarm_rounded), (tr('الصادرات'), Icons.file_download_rounded),
-                (tr('المراحل'), Icons.view_week_rounded),
-                (tr('الربط'), Icons.hub_rounded),
-                // الإعدادات / التحكم في الوصول: the owner only
-                if (ApiService.can('roles.manage')) (tr('صلاحيات الأدوار'), Icons.admin_panel_settings_rounded),
-              ].indexed)
-                if (!_ro || const [0, 1, 7].contains(i)) Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: ChoiceChip(
-                    selected: _tab == i,
-                    avatar: Icon(t.$2, size: 18),
-                    label: Text(t.$1, style: const TextStyle(fontWeight: FontWeight.w800)),
-                    onSelected: (_) {
-                      setState(() => _tab = i);
-                      if (i == 5) _loadExports();
-                    },
-                  ),
-                ),
-            ]),
+      // 2026-12-11 (owner): the sections as glass squares (2 rows of 5); the page under them is swiped to the next / the
+      // previous section (the dots say which one is shown) — by a finger, and by the mouse on the web app / Windows
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+          child: GlassTileGrid(isDark: isDark, cols: 5, items: [
+            for (final (i, t) in tabs.indexed) GlassTileItem(t.$2, t.$3, t.$4, selected: _tab == t.$1, onTap: () => _go(i)),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        GlassPageDots(count: tabs.length, index: tabs.indexWhere((t) => t.$1 == _tab).clamp(0, tabs.length - 1)),
+        const SizedBox(height: 4),
+        Expanded(
+          // the swipe is ours (as on the lead page): the same with a finger and with the mouse (web app / Windows), a short
+          // drag or a quick flick; the pages themselves only animate
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragStart: (_) => _dx = 0,
+            onHorizontalDragUpdate: (d) => _dx += d.delta.dx,
+            onHorizontalDragEnd: (d) => _swipe(tabs.length, d.primaryVelocity ?? 0),
+            child: PageView.builder(
+              controller: _pages,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: tabs.length,
+              onPageChanged: (i) {
+                setState(() => _tab = tabs[i].$1);
+                if (tabs[i].$1 == 5) _loadExports();
+              },
+              itemBuilder: (_, i) => RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 100), children: _content(isDark, tabs[i].$1)),
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
-          if (_loading) const Center(child: CircularProgressIndicator()),
-          if (!_loading && _d['success'] == false) Text('${_d['message']}', style: TextStyle(color: JphUi.sub(isDark))),
-          if (!_loading && _d['success'] != false) ...(switch (_tab) {
-            0 => [for (final c in ll(_d['channels'])) _row(isDark, c, 'channels', Icons.campaign_rounded)],
-            1 => [for (final c in ll(_d['campaigns'])) _campaignRow(isDark, c)],
-            2 => [for (final c in ll(_d['cancelReasons'])) _row(isDark, c, 'cancel-reasons', Icons.cancel_rounded)],
-            3 => [
-                Text(tr('في الرسالة تقدر تكتب {الاسم} {المشروع} {السيلز} {الشركة} وبيتملوا لوحدهم.'), style: TextStyle(color: JphUi.sub(isDark))),
-                const SizedBox(height: 8),
-                for (final c in ll(_d['templates'])) _templateRow(isDark, c),
-              ],
-            4 => [_pending(isDark)],
-            5 => _exportsList(isDark),
-            6 => [LeadsStagesView(isDark: isDark)],
-            7 => [LeadsIntegrationsView(isDark: isDark)],
-            _ => [LeadsPermissionsView(isDark: isDark)],
-          }),
-        ]),
-      ),
+        ),
+      ]),
     );
   }
+
+  /// the sections this person sees: (its number, its name, its icon, its colour) — a marketing company sees 0, 1 and 7
+  List<(int, String, IconData, Color)> get _tabs => [
+        (0, tr('القنوات'), Icons.campaign_rounded, Ar.accent),
+        (1, tr('الحملات'), Icons.ads_click_rounded, const Color(0xFFFF6A3D)),
+        (2, tr('أسباب الإلغاء'), Icons.cancel_rounded, const Color(0xFFFF7D6E)),
+        (3, tr('رسايل واتساب'), Icons.chat_rounded, const Color(0xFF4FCF73)),
+        (4, tr('التنبيه والسحب'), Icons.alarm_rounded, const Color(0xFFF7A928)),
+        (5, tr('الصادرات'), Icons.file_download_rounded, const Color(0xFF7FB4E8)),
+        (6, tr('المراحل'), Icons.view_week_rounded, const Color(0xFFB28DFF)),
+        (7, tr('الربط'), Icons.hub_rounded, const Color(0xFF3FC1C9)),
+        // الإعدادات / التحكم في الوصول: the owner only
+        if (ApiService.can('roles.manage')) (8, tr('صلاحيات الأدوار'), Icons.admin_panel_settings_rounded, const Color(0xFFE38BC8)),
+      ].where((t) => !_ro || const [0, 1, 7].contains(t.$1)).toList();
+
+  final PageController _pages = PageController();
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _go(int i) {
+    if (!_pages.hasClients) return;
+    _pages.animateToPage(i, duration: const Duration(milliseconds: 320), curve: Glass.ease);
+  }
+
+  double _dx = 0;
+
+  /// a drag of 60 px or a flick: right → the next section in Arabic (left in English), the other way → the previous one
+  void _swipe(int count, double velocity) {
+    final move = _dx.abs() >= 60 ? _dx : (velocity.abs() >= 300 ? velocity : 0);
+    if (move == 0 || !_pages.hasClients) return;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final cur = (_pages.page ?? 0).round();
+    final next = cur + ((rtl ? move > 0 : move < 0) ? 1 : -1);
+    if (next >= 0 && next < count) _go(next);
+  }
+
+  List<Widget> _content(bool isDark, int tab) => [
+        if (_loading) const Center(child: CircularProgressIndicator()),
+        if (!_loading && _d['success'] == false) Text('${_d['message']}', style: TextStyle(color: JphUi.sub(isDark))),
+        if (!_loading && _d['success'] != false) ...(switch (tab) {
+          0 => [for (final c in ll(_d['channels'])) _row(isDark, c, 'channels', Icons.campaign_rounded)],
+          1 => [for (final c in ll(_d['campaigns'])) _campaignRow(isDark, c)],
+          2 => [for (final c in ll(_d['cancelReasons'])) _row(isDark, c, 'cancel-reasons', Icons.cancel_rounded)],
+          3 => [
+              Text(tr('في الرسالة تقدر تكتب {الاسم} {المشروع} {السيلز} {الشركة} وبيتملوا لوحدهم.'), style: TextStyle(color: JphUi.sub(isDark))),
+              const SizedBox(height: 8),
+              for (final c in ll(_d['templates'])) _templateRow(isDark, c),
+            ],
+          4 => [_pending(isDark)],
+          5 => _exportsList(isDark),
+          6 => [LeadsStagesView(isDark: isDark)],
+          7 => [LeadsIntegrationsView(isDark: isDark)],
+          _ => [LeadsPermissionsView(isDark: isDark)],
+        }),
+      ];
 
   Widget _row(bool isDark, Map<String, dynamic> c, String kind, IconData icon) => Opacity(
         opacity: c['active'] == false ? 0.5 : 1,
@@ -125,7 +174,9 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
           child: ListTile(
             leading: Icon(icon, color: Ar.accent),
             title: Text('${c['name']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
-            subtitle: c['active'] == false ? Text(tr('موقوفة')) : null,
+            subtitle: c['active'] == false
+                ? Text(tr('موقوفة'))
+                : (_adjText(c) == null ? null : Text(_adjText(c)!, style: TextStyle(color: Ar.accent, fontSize: 12, fontWeight: FontWeight.w700))),
             trailing: _ro ? null : Switch(
               value: c['active'] != false,
               onChanged: (v) async {
@@ -139,14 +190,42 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
         ),
       );
 
+  /// 115 (owner 2026-12-10): a channel's points on the salesperson's / the sales manager's share of the commission
+  String? _adjText(Map<String, dynamic> c) {
+    final s = num.tryParse('${c['salesAdj'] ?? 0}') ?? 0, m = num.tryParse('${c['managerAdj'] ?? 0}') ?? 0;
+    if (s == 0 && m == 0) return null;
+    String f(num v) => '${v > 0 ? '+' : ''}${v % 1 == 0 ? v.toInt() : v}';
+    return 'العمولة: السيلز ${f(s)} · المدير ${f(m)} من العمولة (الفرق للمكتب)';
+  }
+
   Future<void> _simple(bool isDark, String kind, [Map<String, dynamic>? c]) async {
     final name = TextEditingController(text: '${c?['name'] ?? ''}'), sort = TextEditingController(text: '${c?['sort'] ?? 100}');
+    final commission = kind == 'channels' && c != null && _d['canChannelCommission'] == true;
+    String nv(Object? v) { final x = num.tryParse('${v ?? 0}') ?? 0; return '${x % 1 == 0 ? x.toInt() : x}'; }
+    final salesAdj = TextEditingController(text: nv(c?['salesAdj'])), managerAdj = TextEditingController(text: nv(c?['managerAdj']));
     final ok = await leadForm(context, isDark, c == null ? (kind == 'channels' ? tr('قناة جديدة') : tr('سبب إلغاء جديد')) : tr('تعديل'), (set) => [
           JphUi.input(isDark: isDark, label: tr('الاسم'), controller: name, icon: Icons.label_rounded),
           JphUi.input(isDark: isDark, label: tr('الترتيب (الأصغر الأول)'), controller: sort, number: true, icon: Icons.sort_rounded, big: false),
+          if (commission) ...[
+            const SizedBox(height: 6),
+            Text('عمولة الليد اللي جاي من القناة دي (نقط من العمولة، بالسالب للخصم)',
+                style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
+            JphUi.input(isDark: isDark, label: 'السيلز (مثلاً -5 = 15٪ بدل 20٪)', controller: salesAdj, icon: Icons.person_rounded, big: false),
+            JphUi.input(isDark: isDark, label: 'مدير المبيعات (مثلاً 2 أو -2)', controller: managerAdj, icon: Icons.supervisor_account_rounded, big: false),
+            Text('الفرق بيروح للمكتب، وبيتطبق على الحجوزات الجديدة.', style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
+          ],
         ], () async {
       final b = {'name': name.text.trim(), 'sort': int.tryParse(sort.text.trim()) ?? 100};
       final r = c == null ? await lpost('/leads/$kind', b, ok: tr('اتضاف ✅')) : await lpost('/leads/$kind/${c['id']}', b, method: 'patch', ok: tr('اتحفظ ✅'));
+      if (r['success'] == true && commission) {
+        num pv(TextEditingController t) => num.tryParse(t.text.trim().replaceAll('−', '-')) ?? 0;
+        if (pv(salesAdj) != (num.tryParse('${c['salesAdj'] ?? 0}') ?? 0) || pv(managerAdj) != (num.tryParse('${c['managerAdj'] ?? 0}') ?? 0)) {
+          final x = await lpost('/leads/channels/${c['id']}/commission', {'salesAdj': pv(salesAdj), 'managerAdj': pv(managerAdj)},
+              method: 'put', ok: tr('اتحفظت عمولة القناة ✅'));
+          if (mounted) JphUi.toast(context, x);
+          return x['success'] == true;
+        }
+      }
       if (mounted) JphUi.toast(context, r);
       return r['success'] == true;
     });
@@ -200,7 +279,7 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
             controller: body,
             minLines: 4,
             maxLines: 8,
-            decoration: InputDecoration(labelText: tr('الرسالة'), hintText: tr('أهلاً أستاذ {الاسم}…'), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+            decoration: InputDecoration(labelText: tr('الرسالة'), hintText: tr('أهلاً أستاذ {الاسم}…'), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
           ),
           Wrap(spacing: 6, children: [
             for (final k in ['{الاسم}', '{المشروع}', '{السيلز}', '{الشركة}'])
@@ -282,8 +361,15 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
               ),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 if (!_ro) Text(JphUi.money(c['cost']), style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
+                if (!_ro) Text(tr('الميزانية'), style: TextStyle(fontSize: 11, color: JphUi.sub(isDark))),
                 Text('${c['leads']} ليد', style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
               ]),
+              // 120: the campaign's real expenses, the company's ad budget, its projects
+              if (!_ro && ProjectMarketingPage.canOpen) IconButton(
+                tooltip: tr('مصروفات الحملة'),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CampaignSpendPage(campaignId: '${c['id']}', name: '${c['name']}'))),
+                icon: Icon(Icons.payments_rounded, color: JphUi.primary(isDark)),
+              ),
               if (!_ro) IconButton(
                 tooltip: tr('صفحة الهبوط (لينك للإعلان)'),
                 onPressed: () => _form(isDark, c),
@@ -310,7 +396,7 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
           JphUi.input(isDark: isDark, label: tr('اسم الحملة'), controller: name, icon: Icons.ads_click_rounded),
           refPicker(context, isDark, tr('القناة'), Icons.campaign_rounded, ll(meta['channels']), channel, (v) => set(() => channel = v)),
           refPicker(context, isDark, tr('المشروع'), Icons.apartment_rounded, ll(meta['projects']), project, (v) => set(() => project = v)),
-          JphUi.input(isDark: isDark, label: tr('التكلفة'), controller: cost, number: true, suffix: tr('جنيه'), icon: Icons.payments_rounded),
+          JphUi.input(isDark: isDark, label: tr('الميزانية المخططة'), controller: cost, number: true, suffix: tr('جنيه'), icon: Icons.payments_rounded),
           JphUi.picker(isDark: isDark, icon: Icons.event_rounded, iconColor: Ar.accent, label: tr('من'), value: from == null ? tr('اختار') : day(from!), onTap: () async {
             final d = await pick(from);
             if (d != null) set(() => from = d);

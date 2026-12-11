@@ -14,7 +14,7 @@ import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 /// مستندات وحدة في مشروع تسويق: «استمارة الحجز» و«عقد التعاقد» — صورة أو PDF (لحد 3 ميجا للملف).
 /// In the reservation / contract forms the files are only picked; they are uploaded once the unit is saved.
 
-const unitFileKinds = {'reservation_form': 'استمارة الحجز', 'contract': 'عقد التعاقد'};
+const unitFileKinds = {'reservation_form': 'استمارة الحجز بعد التوقيع', 'contract': 'عقد التعاقد بعد التوقيع'};
 const _maxBytes = 3000000;
 
 class PickedUnitFile {
@@ -74,7 +74,7 @@ Widget unitFilesField(BuildContext context, bool isDark, StateSetter set, String
     ),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        const Icon(Icons.upload_file_rounded, color: Ar.accent),
+        Icon(Icons.upload_file_rounded, color: Ar.accent),
         const SizedBox(width: 8),
         Expanded(child: Text(label, style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark)))),
         TextButton.icon(
@@ -183,8 +183,8 @@ class _UnitFilesSectionState extends State<UnitFilesSection> {
   Future<void> _save(Map<String, dynamic> r, Uint8List bytes) async {
     final name = '${r['fileName']}';
     final dot = name.lastIndexOf('.');
-    await saveBytes(dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : ('${r['mime']}' == 'application/pdf' ? 'pdf' : 'jpg'), bytes);
-    if (mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ الملف ✅'});
+    final saved = await saveBytes(dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : ('${r['mime']}' == 'application/pdf' ? 'pdf' : 'jpg'), bytes);
+    if (saved && mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ الملف ✅'});
   }
 
   Future<void> _delete(Map<String, dynamic> f) async {

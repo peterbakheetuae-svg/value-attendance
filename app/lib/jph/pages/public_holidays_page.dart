@@ -1,4 +1,5 @@
 import '../services/api_service.dart';
+import '../widgets/jph_form_ui.dart';
 import '../widgets/side_sheet.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart' hide Text;
@@ -13,6 +14,7 @@ import 'package:flutter/services.dart';
 import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../widgets/app_search_field.dart';
 
 class PublicHolidaysPage extends StatefulWidget {
   final String uid;
@@ -289,20 +291,11 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              AppLocalizations.of(context, 'year'),
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                              decoration: Glass.panel(isDark, r: 14),
-                              child: DropdownButton<int>(
+                            InputDecorator(
+  // 2026-12-08: the field's name sits in its border (like «الاسم» / «كلمة المرور»)
+  decoration: JphUi.field(isDark, AppLocalizations.of(context, 'year')).copyWith(contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
+  isEmpty: false,
+  child: DropdownButtonHideUnderline(child: DropdownButton<int>(
                                 value: _filterYear,
                                 isExpanded: true,
                                 underline: const SizedBox(),
@@ -332,8 +325,8 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                                     child: Text(year.toString()),
                                   );
                                 }),
-                              ),
-                            ),
+                              )),
+),
                           ],
                         ),
                       ),
@@ -347,20 +340,11 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              AppLocalizations.of(context, 'holiday_type'),
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                              decoration: Glass.panel(isDark, r: 14),
-                              child: DropdownButton<String>(
+                            InputDecorator(
+  // 2026-12-08: the field's name sits in its border (like «الاسم» / «كلمة المرور»)
+  decoration: JphUi.field(isDark, AppLocalizations.of(context, 'holiday_type')).copyWith(contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
+  isEmpty: false,
+  child: DropdownButtonHideUnderline(child: DropdownButton<String>(
                                 value: _typeFilter,
                                 isExpanded: true,
                                 underline: const SizedBox(),
@@ -388,8 +372,8 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                                     child: Text(value == 'all' ? AppLocalizations.of(context, 'all') : value),
                                   );
                                 }).toList(),
-                              ),
-                            ),
+                              )),
+),
                           ],
                         ),
                       ),
@@ -403,20 +387,11 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              AppLocalizations.of(context, 'month'),
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                              decoration: Glass.panel(isDark, r: 14),
-                              child: DropdownButton<String>(
+                            InputDecorator(
+  // 2026-12-08: the field's name sits in its border (like «الاسم» / «كلمة المرور»)
+  decoration: JphUi.field(isDark, AppLocalizations.of(context, 'month')).copyWith(contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
+  isEmpty: false,
+  child: DropdownButtonHideUnderline(child: DropdownButton<String>(
                                 value: _monthFilter,
                                 isExpanded: true,
                                 underline: const SizedBox(),
@@ -444,8 +419,8 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                                     child: Text(value == 'all' ? AppLocalizations.of(context, 'all') : value),
                                   );
                                 }).toList(),
-                              ),
-                            ),
+                              )),
+),
                           ],
                         ),
                       ),
@@ -742,54 +717,20 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
   }
 
   Widget _buildSearchBar(bool isDark, Color textColor) {
+    // the app's search bar (AppSearchField); clearing re-applies the filters, as its own × did
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: Glass.panel(isDark, r: 16),
-        child: Row(
-          children: [
-            Icon(
-              Icons.search,
-              color: isDark ? Colors.white70 : Ar.grey.shade600,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: _searchController,
-                onChanged: (value) {
-                  _applyFilters();
-                },
-                decoration: InputDecoration(
-                  hintText: AppLocalizations.of(context, 'search_holidays'),
-                  hintStyle: TextStyle(
-                    color: isDark ? Colors.white60 : Ar.grey.shade600,
-                  ),
-                  border: InputBorder.none,
-                ),
-                style: TextStyle(
-                  color: textColor,
-                  fontSize: 14,
-                ),
-              ),
-            ),
-            if (_searchController.text.isNotEmpty)
-              IconButton(
-                onPressed: () {
-                  _searchController.clear();
-                  _applyFilters();
-                },
-                icon: Icon(
-                  Icons.clear,
-                  color: isDark ? Colors.white70 : Ar.grey.shade600,
-                  size: 20,
-                ),
-              ),
-          ],
-        ),
+      child: AppSearchField(
+        isDark: isDark,
+        controller: _searchController,
+        hint: AppLocalizations.of(context, 'search_holidays'),
+        onChanged: (value) {
+          _applyFilters();
+        },
       ),
     );
   }
+
 
   Widget _buildAddEditForm(bool isDark, bool isRTL, Color textColor, Color subduedTextColor, Color primaryColor) {
     return SingleChildScrollView(
@@ -941,50 +882,17 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
   }) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: Glass.panel(isDark, r: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  icon,
-                  color: subduedTextColor,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '$label${isRequired ? ' *' : ''}',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: subduedTextColor,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: controller,
-              enabled: onTap == null,
-              maxLines: maxLines,
-              style: TextStyle(
-                fontSize: 16,
-                color: textColor,
-              ),
-              decoration: InputDecoration.collapsed(
-                hintText: hintText ?? (onTap != null
-                    ? AppLocalizations.of(context, 'tap_to_select')
-                    : AppLocalizations.of(context, 'enter_text')),
-                hintStyle: TextStyle(
-                  color: subduedTextColor,
-                ),
-              ),
-            ),
-          ],
-        ),
+      child: TextField(
+        controller: controller,
+        enabled: onTap == null,
+        maxLines: maxLines,
+        style: TextStyle(fontSize: 16, color: textColor),
+        decoration: JphUi.field(isDark, '$label${isRequired ? ' *' : ''}',
+            hint: hintText ?? (onTap != null
+                ? AppLocalizations.of(context, 'tap_to_select')
+                : AppLocalizations.of(context, 'enter_text')),
+            prefixIcon: Icon(icon, color: subduedTextColor, size: 20),
+            multiline: maxLines > 1),
       ),
     );
   }

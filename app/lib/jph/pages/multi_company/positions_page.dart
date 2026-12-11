@@ -1,3 +1,4 @@
+import '../../widgets/jph_form_ui.dart';
 import '../../widgets/side_sheet.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
@@ -193,7 +194,7 @@ class _PositionsPageState extends State<PositionsPage> {
                       Padding(
                         padding: const EdgeInsets.only(top: 8, bottom: 2),
                         child: Align(alignment: AlignmentDirectional.centerStart,
-                            child: Text(g.key, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary))),
+                            child: Text(g.key, style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary))),
                       ),
                       ...g.value.map((k) => CheckboxListTile(
                             dense: true,
@@ -219,7 +220,7 @@ class _PositionsPageState extends State<PositionsPage> {
     return out;
   }
 
-  InputDecoration _input(String label) => InputDecoration(labelText: txs(label), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)));
+  InputDecoration _input(String label) => JphUi.field(Theme.of(context).brightness == Brightness.dark, label);
 
   Future<void> _editPosition(Map<String, dynamic>? r) async {
     final name = TextEditingController(text: '${r?['name_ar'] ?? ''}');

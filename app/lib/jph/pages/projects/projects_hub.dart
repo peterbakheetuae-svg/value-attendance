@@ -74,6 +74,22 @@ class _ProjectsListState extends State<ProjectsList> {
     });
   }
 
+  Future<void> _archived() async {
+    final isDark = widget.isDark;
+    final xs = _l((await _get('/exclusive/projects', {'kind': 'all', 'archived': '1'}))['projects']);
+    if (!mounted) return;
+    if (xs.isEmpty) {
+      JphUi.toast(context, {'success': true, 'message': 'مفيش مشاريع مؤرشفة'});
+      return;
+    }
+    final v = await JphUi.sheet<String>(context, isDark, 'المؤرشفة — اختار مشروع ترجّعه',
+        [for (final x in xs) ('${x['id']}', '${x['name']}', Icons.unarchive_rounded)], icon: Icons.archive_rounded);
+    if (v == null || !mounted) return;
+    final r = await _post('/exclusive/projects/$v/archive', {'undo': true}, 'رجع المشروع ✅');
+    if (mounted) JphUi.toast(context, r);
+    _load();
+  }
+
   Future<void> _add() async {
     final isDark = widget.isDark;
     String kind = _kind.isEmpty ? 'exclusive' : _kind;
@@ -85,9 +101,16 @@ class _ProjectsListState extends State<ProjectsList> {
     if (!mounted) return;
     (String, String)? img; // صورة المشروع (اختياري)
     (String, List<Map<String, dynamic>>)? sheet; // وحدات المشروع من إكسيل (اختياري)
-    final total = TextEditingController(text: '5'), contract = TextEditingController(text: '3'), sales = TextEditingController(text: '0.2'),
-        manager = TextEditingController(text: '0.1'), inst = TextEditingController(text: '0.5'), mkPct = TextEditingController(text: '0');
-    num office() => (num.tryParse(total.text) ?? 0) - (num.tryParse(sales.text) ?? 0) - (num.tryParse(manager.text) ?? 0);
+    // 2026-12-10 (owner, 115): the split is a share OF THE COMMISSION — of the contract's (حصري) / of the whole (تسويق)
+    final total = TextEditingController(text: '5'), contract = TextEditingController(text: '3'), sales = TextEditingController(text: '20'),
+        manager = TextEditingController(text: '5'), inst = TextEditingController(text: '0.5'), mkPct = TextEditingController(text: '5'),
+        partnerPct = TextEditingController(text: '1');
+    num pn(TextEditingController c) => num.tryParse(c.text.trim()) ?? 0;
+    String preview() {
+      final base = kind == 'exclusive' ? pn(contract) : pn(total);
+      String m(num share) => JphUi.money(1000000 * base * share / 10000);
+      return 'من كل مليون مبيعات: السيلز ${m(pn(sales))} · المدير ${m(pn(manager))} · المكتب ${JphUi.money(1000000 * pn(total) / 100 - 1000000 * base * (pn(sales) + pn(manager)) / 10000)}';
+    }
     final ok = await _form(context, isDark, 'إضافة مشروع', (set) => [
           SegmentedButton<String>(
             segments: const [
@@ -148,31 +171,34 @@ class _ProjectsListState extends State<ProjectsList> {
           JphUi.input(isDark: isDark, label: 'إجمالي العمولة ٪', controller: total, number: true, icon: Icons.percent_rounded),
           if (kind == 'exclusive')
             JphUi.input(isDark: isDark, label: 'منها عند التعاقد ٪', controller: contract, number: true, icon: Icons.handshake_rounded),
-          JphUi.input(isDark: isDark, label: 'السيلز ٪', controller: sales, number: true, icon: Icons.person_outline_rounded),
-          JphUi.input(isDark: isDark, label: 'مدير المبيعات ٪', controller: manager, number: true, icon: Icons.groups_rounded),
-          JphUi.input(isDark: isDark, label: 'عمولة شركات التسويق ٪ (لما العميل يجي من شركة بالعمولة)', controller: mkPct, number: true,
+          Text(kind == 'exclusive' ? 'التقسيمة ٪ من العمولة عند التعاقد (عمولة الأقساط كلها للمكتب)' : 'التقسيمة ٪ من إجمالي العمولة',
+              style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
+          JphUi.input(isDark: isDark, label: 'السيلز ٪ من العمولة', controller: sales, number: true, icon: Icons.person_outline_rounded),
+          JphUi.input(isDark: isDark, label: 'مدير المبيعات ٪ من العمولة', controller: manager, number: true, icon: Icons.groups_rounded),
+          JphUi.input(isDark: isDark, label: 'شركة التسويق ٪ (لو الليد جاي من الكامبين بتاعها)', controller: mkPct, number: true,
               icon: Icons.campaign_rounded),
+          JphUi.input(isDark: isDark, label: 'شركة التسويق الشريكة ٪ (على كل مبيعات المشروع)', controller: partnerPct, number: true,
+              icon: Icons.handshake_outlined),
           if (kind == 'exclusive')
             JphUi.input(isDark: isDark, label: 'نسبة كل قسط ٪ (افتراضي — تتغير لكل وحدة)', controller: inst, number: true, icon: Icons.event_repeat_rounded),
           AnimatedBuilder(
-            animation: Listenable.merge([total, sales, manager]),
-            builder: (_, __) => Text('نصيب المكتب: ${JphUi.pct(office())}',
-                style: TextStyle(fontWeight: FontWeight.w800, color: Ar.green.shade600)),
+            animation: Listenable.merge([total, contract, sales, manager]),
+            builder: (_, __) => Text(preview(), style: TextStyle(fontWeight: FontWeight.w800, color: Ar.green.shade600, fontSize: 12.5)),
           ),
         ], () async {
       final Map<String, dynamic> r;
       if (kind == 'exclusive') {
         r = await _post('/exclusive/projects', {
           'name': name.text.trim(), if (dev != null) 'developerId': dev!['id'] else ...{'developerName': owner.text.trim(), 'developerPhone': phone.text.trim()},
-          'totalPct': num.tryParse(total.text), 'contractPct': num.tryParse(contract.text), 'salesPct': num.tryParse(sales.text),
-          'managerPct': num.tryParse(manager.text), 'installmentPct': num.tryParse(inst.text), 'marketingPct': num.tryParse(mkPct.text) ?? 0,
+          'totalPct': num.tryParse(total.text), 'contractPct': num.tryParse(contract.text), 'salesShare': num.tryParse(sales.text),
+          'managerShare': num.tryParse(manager.text), 'installmentPct': num.tryParse(inst.text), 'mkCampaignShare': num.tryParse(mkPct.text) ?? 0,
+          'mkPartnerShare': num.tryParse(partnerPct.text) ?? 0,
         }, 'اتضاف المشروع ✅');
       } else {
-        final t = num.tryParse(total.text) ?? 0, sp = num.tryParse(sales.text) ?? 0, mp = num.tryParse(manager.text) ?? 0;
         r = await _post('/exclusive/projects', {
-          'kind': 'marketing', 'name': name.text.trim(), 'totalPct': t, 'salesPct': sp, 'managerPct': mp,
+          'kind': 'marketing', 'name': name.text.trim(), 'totalPct': num.tryParse(total.text) ?? 0,
           if (dev != null) 'developerId': dev!['id'] else ...{'developerName': owner.text.trim(), 'developerPhone': phone.text.trim()},
-          'companyPct': num.parse((t - sp - mp).toStringAsFixed(4)), 'marketingPct': num.tryParse(mkPct.text) ?? 0,
+          'salesShare': pn(sales), 'managerShare': pn(manager), 'mkCampaignShare': pn(mkPct), 'mkPartnerShare': pn(partnerPct),
         }, 'اتضاف المشروع ✅');
       }
       if (mounted) JphUi.toast(context, r);
@@ -223,10 +249,15 @@ class _ProjectsListState extends State<ProjectsList> {
         const SizedBox(height: 4),
         Text(_loading ? '...' : '${_items.length} مشروع · $active شغال', style: TextStyle(fontSize: 13.5, color: Glass.muted(isDark))),
       ]);
+      // 2026-12-11 (owner): the archived projects (= «محذوفة») — an icon at the top end (left), brought back from there
+      final archivedBtn = _manage
+          ? IconButton.outlined(tooltip: 'المشاريع المؤرشفة', onPressed: _archived, icon: const Icon(Icons.archive_outlined))
+          : null;
       final addBtn = _manage
           ? SizedBox(
-              height: 44,
               width: wide ? 190 : double.infinity,
+              child: SizedBox(
+              height: 44,
               child: ElevatedButton.icon(
                 onPressed: _add,
                 icon: const Icon(Icons.add_rounded, size: 20),
@@ -239,6 +270,7 @@ class _ProjectsListState extends State<ProjectsList> {
                   shape: const StadiumBorder(),
                 ),
               ),
+            ),
             )
           : null;
       // الكل / حصري / تسويق — the kind is the GM's and the accountant's only
@@ -261,26 +293,17 @@ class _ProjectsListState extends State<ProjectsList> {
           ? GlassSegments(
               isDark: isDark,
               expand: !wide,
-              items: const [('المشاريع', null), ('إعادة بيع', null), ('إيجار', null), ('الملاك', null)],
+              items: const [('المشاريع', null), ('إعادة بيع', null), ('إيجار', null)],
               selected: _section,
               onTap: (i) => setState(() => _section = i),
             )
           : null;
-      final search = Container(
-        height: 44,
-        decoration: Glass.tile(isDark, r: 99),
-        child: TextField(
-          controller: _q,
-          onChanged: (_) => setState(() {}),
-          style: TextStyle(fontSize: 16, color: Glass.ink(isDark)),
-          decoration: InputDecoration(
-            border: InputBorder.none,
-            hintText: txs(_brokerage && _section != 0 ? 'دوّر على عقار أو عنوان' : 'دوّر على مشروع أو مطور'),
-            hintStyle: TextStyle(color: Glass.muted(isDark)),
-            prefixIcon: Icon(Icons.search_rounded, size: 19, color: Glass.muted(isDark)),
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          ),
-        ),
+      // the reference design of every search bar in the app (AppSearchField)
+      final search = AppSearchField(
+        isDark: isDark,
+        controller: _q,
+        onChanged: (_) => setState(() {}),
+        hint: _brokerage && _section != 0 ? 'دوّر على عقار أو عنوان' : 'دوّر على مشروع أو مطور',
       );
       final sortBar = GlassSegments(
         isDark: isDark,
@@ -297,21 +320,6 @@ class _ProjectsListState extends State<ProjectsList> {
         onTap: (i) => setState(() => _grid = i == 0),
       );
 
-      // «الملاك»: the owners of the listed properties (name + phone) — opening one shows all his rentals / resales
-      if (showSections && _section == 3) {
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(pad, 6, pad, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              title,
-              const SizedBox(height: 14),
-              if (tabBar != null) ...[Align(alignment: AlignmentDirectional.centerStart, child: tabBar), const SizedBox(height: 12)],
-              Align(alignment: AlignmentDirectional.centerStart, child: sectionBar!),
-            ]),
-          ),
-          Expanded(child: PropertyOwnersView(isDark: isDark)),
-        ]);
-      }
       // إعادة بيع / إيجار: the same header (title, bars, search, sort, view) and the deals under it
       if (showSections && _section != 0) {
         final dealSort = GlassSegments(
@@ -382,9 +390,13 @@ class _ProjectsListState extends State<ProjectsList> {
         onRefresh: _load,
         child: ListView(padding: EdgeInsets.fromLTRB(pad, 6, pad, 120), children: [
           if (wide)
-            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: title), if (addBtn != null) addBtn])
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(child: title),
+              if (addBtn != null) addBtn,
+              if (archivedBtn != null) ...[const SizedBox(width: 10), archivedBtn],
+            ])
           else ...[
-            title,
+            if (archivedBtn == null) title else Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: title), archivedBtn]),
             if (addBtn != null) ...[const SizedBox(height: 14), addBtn],
           ],
           const SizedBox(height: 14),
@@ -510,7 +522,7 @@ class _ProjectsListState extends State<ProjectsList> {
     if (st.isEmpty) {
       return ([
         ('العمولة', JphUi.pct(p['totalPct'])),
-        ('السيلز', JphUi.pct(p['salesPct'])),
+        ('السيلز', p['salesShare'] != null ? '${JphUi.pct(p['salesShare'])} من العمولة' : JphUi.pct(p['salesPct'])),
         (marketing ? 'النوع' : 'عند التعاقد', marketing ? 'تسويق' : JphUi.pct(p['contractPct'])),
       ], null, '', Glass.good);
     }
@@ -913,7 +925,7 @@ class _OwnersPageState extends State<OwnersPage> {
                         for (final p in _l(o['projects']))
                           ListTile(
                             contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.apartment_rounded, color: Ar.accent),
+                            leading: Icon(Icons.apartment_rounded, color: Ar.accent),
                             title: Text('${p['name']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
                             subtitle: Text('مستحق ${_money(p['due'])}', style: TextStyle(color: JphUi.sub(isDark))),
                             trailing: Icon(Icons.chevron_left_rounded, color: JphUi.sub(isDark)),
@@ -984,7 +996,28 @@ class _ClientsPageState extends State<ClientsPage> {
         _ => 'مستنية الاستلام',
       };
 
-  /// every client on his own card: one card per client per unit (never merged)
+  /// «وحدة F-F-5 — مشروع» / «3 وحدات: F-F-5، F-F-6، F-F-7»
+  static String _unitsLine(List<Map<String, dynamic>> us) => us.length == 1
+      ? 'وحدة ${us.first['unitNo'] ?? ''} — ${us.first['projectName'] ?? ''}'
+      : '${us.length} وحدات: ${us.map((u) => '${u['unitNo'] ?? ''}').join('، ')}';
+
+  /// one unit → its page; several → pick which one
+  Future<void> _openClient(bool isDark, Map<String, dynamic> c) async {
+    final us = _l(c['units']).where((u) => u['source'] == 'unit').toList();
+    if (us.isEmpty) return;
+    var id = '${us.first['id']}';
+    if (us.length > 1) {
+      final v = await JphUi.sheet<String>(context, isDark, '${c['clientName']}', [
+        for (final u in us) ('${u['id']}', 'وحدة ${u['unitNo'] ?? ''} — ${u['projectName'] ?? ''} • ${_clientState('${u['status']}')}', Icons.home_work_rounded),
+      ], icon: Icons.person_rounded);
+      if (v == null || !mounted) return;
+      id = v;
+    }
+    await pushSide(context, ExclusiveUnitPage(unitId: id));
+    if (mounted) _load();
+  }
+
+  /// every unit of every client (the filter sheet lists their salespeople / projects)
   List<Map<String, dynamic>> get _rows => [
         for (final c in _l(_d?['clients']))
           for (final u in _l(c['units'])) {...u, 'clientName': c['name'], 'clientPhone': c['phone']},
@@ -1039,14 +1072,28 @@ class _ClientsPageState extends State<ClientsPage> {
     final seesAll = _d?['seesAll'] == true;
     final deal = _part != 0;
     final contracted = const ['contracted', 'completed'];
-    final rows = (deal ? _dealRows(_part == 1 ? 'rental' : 'resale') : _rows
-            .where((u) => '${u['status']}' != 'cancelled')
-            .where((u) => _stage == 0 ? contracted.contains('${u['status']}') : !contracted.contains('${u['status']}'))
-            .toList())
+    bool unitIn(Map<String, dynamic> u) =>
+        '${u['status']}' != 'cancelled' &&
+        (_stage == 0 ? contracted.contains('${u['status']}') : !contracted.contains('${u['status']}')) &&
+        (_sales == null || '${u['salesId']}' == _sales) &&
+        (_project == null || '${u['projectId']}' == _project) &&
+        _inMonth(u);
+    // المشاريع: one card per client (2026-12-11, owner) — however many units he reserved, they are listed on his one card
+    final rows = (deal
+            ? _dealRows(_part == 1 ? 'rental' : 'resale')
+                .where((u) => _sales == null || '${u['salesId']}' == _sales)
+                .where((u) => _project == null || '${u['projectId']}' == _project)
+                .where(_inMonth)
+            : ([
+                for (final c in _l(_d?['clients']))
+                  if (_l(c['units']).where(unitIn).toList() case final us when us.isNotEmpty)
+                    {
+                      ...us.first, 'clientName': c['name'], 'clientPhone': c['phone'], 'units': us,
+                      // the newest of his units sorts the card; the strongest status colours it
+                      'at': us.map((u) => '${u['at'] ?? ''}').reduce((a, b) => a.compareTo(b) >= 0 ? a : b),
+                    },
+              ]..sort((a, b) => '${b['at'] ?? ''}'.compareTo('${a['at'] ?? ''}'))))
         .where((u) => q.isEmpty || '${u['clientName']}'.contains(q) || '${u['clientPhone'] ?? ''}'.contains(q))
-        .where((u) => _sales == null || '${u['salesId']}' == _sales)
-        .where((u) => _project == null || '${u['projectId']}' == _project)
-        .where(_inMonth)
         .toList();
     final filtered = _sales != null || _project != null || _month != null;
     return _Shell(
@@ -1068,7 +1115,7 @@ class _ClientsPageState extends State<ClientsPage> {
                           (i) => setState(() => _stage = i)),
                     ],
                     const SizedBox(height: 10),
-                    JphUi.input(isDark: isDark, label: 'دوّر باسم العميل أو تليفونه', controller: _q, icon: Icons.search_rounded, onChanged: (_) => setState(() {})),
+                    AppSearchField(isDark: isDark, hint: 'دوّر باسم العميل أو تليفونه', controller: _q, onChanged: (_) => setState(() {})),
                     if (filtered)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
@@ -1094,9 +1141,7 @@ class _ClientsPageState extends State<ClientsPage> {
                           isDark: isDark,
                           radius: 18,
                           padding: const EdgeInsets.all(14),
-                          onTap: !deal && u['source'] == 'unit'
-                              ? () => pushSide(context, ExclusiveUnitPage(unitId: '${u['id']}')).then((_) => _load())
-                              : null,
+                          onTap: !deal ? () => _openClient(isDark, u) : null,
                           child: Row(children: [
                             JphUi.iconTile(isDark, Icons.person_rounded, _clientColor('${u['status']}')),
                             const SizedBox(width: 12),
@@ -1108,6 +1153,8 @@ class _ClientsPageState extends State<ClientsPage> {
                                     textDirection: ui.TextDirection.ltr, style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
                                 if (deal && '${u['property'] ?? ''}'.isNotEmpty)
                                   Text('${u['property']}', style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
+                                if (!deal)
+                                  Text(_unitsLine(_l(u['units'])), style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
                               ]),
                             ),
                             deal
@@ -1301,7 +1348,7 @@ class _ProjectsBoxPageState extends _OverviewPageState<ProjectsBoxPage> {
                 ]),
               ),
               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                CountUpText(_money(p['inTrust']), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Ar.accent)),
+                CountUpText(_money(p['inTrust']), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Ar.accent)),
                 Text('أمانات', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
               ]),
               Icon(Icons.chevron_left_rounded, color: JphUi.sub(isDark)),
@@ -1503,11 +1550,11 @@ class _ExpectedCommissionsPageState extends _OverviewPageState<ExpectedCommissio
           for (final u in _l(m['units']))
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.bookmark_rounded, color: Ar.accent),
+              leading: Icon(Icons.bookmark_rounded, color: Ar.accent),
               title: Text('${u['projectName']} — وحدة ${u['unitNo']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
               subtitle: Text('${u['clientName']} · ${u['salesName']}${u['expectedContractDate'] != null ? ' · تعاقد متوقع ${_date(u['expectedContractDate'])}' : ''}',
                   style: TextStyle(color: JphUi.sub(isDark))),
-              trailing: CountUpText(_money(u['amount']), style: const TextStyle(fontWeight: FontWeight.w900, color: Ar.accent)),
+              trailing: CountUpText(_money(u['amount']), style: TextStyle(fontWeight: FontWeight.w900, color: Ar.accent)),
               onTap: () => pushSide(context, ExclusiveUnitPage(unitId: '${u['id']}')).then((_) => load()),
             ),
         ]),

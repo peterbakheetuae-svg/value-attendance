@@ -18,6 +18,7 @@ import '../../widgets/jph_form_ui.dart';
 import '../../widgets/side_sheet.dart';
 import '../../forms/unit_quote_pdf.dart' show printListingQuote;
 import '../../widgets/lead_client_picker.dart';
+import '../../widgets/app_search_field.dart';
 
 /// «التسويق» → إعادة بيع / إيجار (server: /brokerage — 087 deals, 088 listings).
 ///  - Any salesperson / employee lists a property: photos, name / type, address, area, price, finishing, description.
@@ -213,21 +214,13 @@ Widget _btn(bool isDark, String label, IconData icon, VoidCallback? onTap, {Colo
     );
 
 /// a multi-line field in the same box as [JphUi.input]
-Widget _area(bool isDark, String label, TextEditingController c, {String? hint}) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: JphUi.box(isDark),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: JphUi.sub(isDark))),
-        TextField(
-          controller: c,
-          minLines: 3,
-          maxLines: 8,
-          maxLength: 3000,
-          decoration: InputDecoration(hintText: txs(hint), border: InputBorder.none, counterText: '',
-              hintStyle: TextStyle(color: JphUi.sub(isDark), fontSize: 13.5)),
-          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: JphUi.text(isDark), height: 1.5),
-        ),
-      ]),
+Widget _area(bool isDark, String label, TextEditingController c, {String? hint}) => TextField(
+      controller: c,
+      minLines: 3,
+      maxLines: 8,
+      maxLength: 3000,
+      decoration: JphUi.field(isDark, label, hint: hint, counterText: '', multiline: true),
+      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: JphUi.text(isDark), height: 1.5),
     );
 
 /// % or amount (ج) for one person of the split
@@ -273,7 +266,7 @@ Future<bool> sellListingForm(BuildContext context, bool isDark, Map<String, dyna
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: Glass.blue.withOpacity(0.10), borderRadius: BorderRadius.circular(14)),
             child: Row(children: [
-              const Icon(Icons.person_pin_rounded, color: Glass.blue),
+              Icon(Icons.person_pin_rounded, color: Glass.blue),
               const SizedBox(width: 8),
               Expanded(child: Text('العميل من الليد: ${lead['fullName']} — الليد هيتحدّث لوحده', style: TextStyle(fontSize: 13, color: JphUi.text(isDark)))),
             ]),
@@ -430,7 +423,7 @@ Future<bool> sellListingToLead(BuildContext context, bool isDark, Map<String, dy
               onTap: (i) => set(() => kind = i == 0 ? 'resale' : 'rental'),
             ),
             const SizedBox(height: 10),
-            JphUi.input(isDark: isDark, label: 'دوّر على عقار أو عنوان', controller: q, icon: Icons.search_rounded, big: false, onChanged: (_) => set(() {})),
+            AppSearchField(isDark: isDark, hint: 'دوّر على عقار أو عنوان', controller: q, onChanged: (_) => set(() {})),
             const SizedBox(height: 10),
             Flexible(
               child: shown.isEmpty
@@ -459,7 +452,7 @@ Future<bool> sellListingToLead(BuildContext context, bool isDark, Map<String, dy
                                   width: 64,
                                   height: 52,
                                   child: photos.isEmpty
-                                      ? Container(color: Glass.blue.withOpacity(0.08), child: const Icon(Icons.home_work_rounded, color: Glass.blue))
+                                      ? Container(color: Glass.blue.withOpacity(0.08), child: Icon(Icons.home_work_rounded, color: Glass.blue))
                                       : _ListingPhoto(listing: '${l['id']}', id: photos.first),
                                 ),
                               ),
@@ -512,7 +505,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
   List<Map<String, dynamic>> _deals = [];
   List<Map<String, dynamic>> _listings = [];
   List<Map<String, dynamic>> _people = [];
-  int _tab = 0; // المعروض · اتباع / اتأجر · الصفقات
+  int _tab = 0; // المعروض · اتباع / اتأجر · الصفقات · اتشال من العرض (3 — when there is one, 2026-12-11)
   bool get _resale => widget.kind == 'resale';
   String get _title => _resale ? 'إعادة بيع' : 'إيجار';
   bool get _isDark => context.read<AppController>().isDark;
@@ -591,6 +584,9 @@ class _BrokeragePageState extends State<BrokeragePage> {
                             ('المعروض', _listings.where((l) => l['status'] == 'available' || l['status'] == 'pending').length),
                             (_resale ? 'اتباع' : 'اتأجر', _listings.where((l) => l['status'] == 'sold').length),
                             ('الصفقات', _deals.length),
+                            // 2026-12-11 (owner): the withdrawn ones are reached (and brought back) from here
+                            if (_listings.any((l) => l['status'] == 'withdrawn') || _tab == 3)
+                              ('اتشال من العرض', _listings.where((l) => l['status'] == 'withdrawn').length),
                           ],
                           selected: _tab,
                           onTap: (i) => setState(() => _tab = i),
@@ -660,7 +656,9 @@ class _BrokeragePageState extends State<BrokeragePage> {
 
   Widget _listingsView(bool isDark) {
     final shown = _shownListings;
-    final none = _tab == 0 ? 'مفيش عقارات معروضة لل$_title لسه — «إضافة عقار» تعرض أول واحد' : 'مفيش عقارات ${_resale ? 'اتباعت' : 'اتأجرت'} لسه';
+    final none = _tab == 0
+        ? 'مفيش عقارات معروضة لل$_title لسه — «إضافة عقار» تعرض أول واحد'
+        : _tab == 3 ? 'مفيش عقارات متشالة من العرض' : 'مفيش عقارات ${_resale ? 'اتباعت' : 'اتأجرت'} لسه';
     return _cards(isDark, shown.length, (i) => _listingCard(isDark, shown[i]), _listings.isEmpty || widget.query.trim().isEmpty ? none : 'مفيش عقار بالبحث ده');
   }
 
@@ -679,7 +677,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
     final q = widget.query.trim();
     final list = _listings.where((l) {
       final st = l['status'];
-      final inTab = _tab == 0 ? (st == 'available' || st == 'pending') : st == 'sold';
+      final inTab = _tab == 0 ? (st == 'available' || st == 'pending') : _tab == 3 ? st == 'withdrawn' : st == 'sold';
       return inTab && (q.isEmpty || [l['title'], l['address'], l['description'], _map(l['listedBy'])['name']].any((v) => '${v ?? ''}'.contains(q)));
     }).toList();
     if (widget.sort == 1) list.sort((a, b) => _n(b['price']).compareTo(_n(a['price'])));
@@ -695,7 +693,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
 
   Widget _listingCard(bool isDark, Map<String, dynamic> l) {
     final photos = ((l['photos'] as List?) ?? const []).map((e) => '$e').toList();
-    final (label, color) = _listingStatus(l['status'] as String?, _resale);
+    final (label, color) = l['externalStateAr'] != null && l['status'] == 'available' ? ('${l['externalStateAr']}', Colors.orange) : _listingStatus(l['status'] as String?, _resale);
     return InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: () => _openListing(isDark, l),
@@ -898,7 +896,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
   Future<void> _openListing(bool isDark, Map<String, dynamic> l) async {
     final photos = ((l['photos'] as List?) ?? const []).map((e) => '$e').toList();
     final can = _map(l['can']);
-    final (label, color) = _listingStatus(l['status'] as String?, _resale);
+    final (label, color) = l['externalStateAr'] != null && l['status'] == 'available' ? ('${l['externalStateAr']}', Colors.orange) : _listingStatus(l['status'] as String?, _resale);
     final dealRef = _map(l['deal']);
     final deal = _deals.firstWhere((d) => d['id'] == dealRef['id'], orElse: () => <String, dynamic>{});
     final owner = _map(l['owner']);
@@ -1006,6 +1004,9 @@ class _BrokeragePageState extends State<BrokeragePage> {
                       _btn(isDark, 'تعديل', Icons.edit_rounded, () => Navigator.pop(ctx, action = 'edit'), outlined: true),
                     if (can['withdraw'] == true)
                       _btn(isDark, 'شيل من العرض', Icons.visibility_off_rounded, () => Navigator.pop(ctx, action = 'withdraw'), outlined: true, color: Colors.red),
+                    // 2026-12-11 (owner): a listing taken off by mistake comes back (and on Value Aqar too)
+                    if (can['restore'] == true)
+                      _btn(isDark, 'رجّعه للعرض', Icons.visibility_rounded, () => Navigator.pop(ctx, action = 'restore')),
                   ]),
                 ),
               ]),
@@ -1028,6 +1029,10 @@ class _BrokeragePageState extends State<BrokeragePage> {
         await _editListing(isDark, l);
       case 'withdraw':
         final r = await _send('/brokerage/listings/${l['id']}/withdraw', {}, ok: 'اتشال من العرض');
+        if (mounted) JphUi.toast(context, r);
+        _load();
+      case 'restore':
+        final r = await _send('/brokerage/listings/${l['id']}/restore', {}, ok: 'رجع للعرض ✅');
         if (mounted) JphUi.toast(context, r);
         _load();
     }
@@ -1088,15 +1093,13 @@ class _BrokeragePageState extends State<BrokeragePage> {
               ),
               _modeToggle(mode, (v) => set(() => on(v))),
             ]),
+            const SizedBox(height: 10),
             TextField(
               controller: c,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               onChanged: (_) => set(() {}),
-              decoration: InputDecoration(
-                border: InputBorder.none,
-                hintText: mode == 'pct' ? 'النسبة' : 'المبلغ',
-                suffixText: mode == 'pct' ? '٪ = ${_egp(part(c, mode))}' : 'ج',
-              ),
+              decoration: JphUi.field(isDark, mode == 'pct' ? 'النسبة' : 'المبلغ',
+                  suffixText: mode == 'pct' ? '٪ = ${_egp(part(c, mode))}' : 'ج', dense: true),
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: JphUi.text(isDark)),
             ),
           ]),
@@ -1548,7 +1551,7 @@ class _PropertyOwnersViewState extends State<PropertyOwnersView> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 100), children: [
-        JphUi.input(isDark: isDark, label: 'دوّر باسم المالك أو تليفونه', controller: _q, icon: Icons.search_rounded, onChanged: (_) => setState(() {})),
+        AppSearchField(isDark: isDark, hint: 'دوّر باسم المالك أو تليفونه', controller: _q, onChanged: (_) => setState(() {})),
         const SizedBox(height: 12),
         if (_d!['installed'] == false)
           Padding(padding: const EdgeInsets.all(30), child: Text('عروض العقارات لسه متفعلتش', textAlign: TextAlign.center, style: TextStyle(color: JphUi.sub(isDark))))

@@ -13,6 +13,7 @@ import '../widgets/app_background.dart';
 import '../widgets/jph_form_ui.dart';
 import '../widgets/swipe_tabs.dart';
 import 'custody_receipt_pdf.dart';
+import 'form_doc_templates.dart';
 import 'form_delete.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
@@ -21,7 +22,9 @@ import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 /// Every employee can fill it. "اسم مسؤول المبيعات" is the employee who fills it (automatic); HR / the management
 /// may file it for a sales person they pick. Printed on the approved original (template client_intro v1).
 class ClientIntroPage extends StatelessWidget {
-  const ClientIntroPage({super.key});
+  /// opened from a lead: the new form starts with the client's name and phone (both still editable)
+  final String? clientName, phone;
+  const ClientIntroPage({super.key, this.clientName, this.phone});
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +42,7 @@ class ClientIntroPage extends StatelessWidget {
                   child: SwipeTabs(
                     isDark: isDark,
                     tabs: const [('استمارة جديدة', Icons.note_add_rounded), ('الاستمارات السابقة', Icons.folder_open_rounded)],
-                    pages: [_NewForm(isDark: isDark), _History(isDark: isDark)],
+                    pages: [_NewForm(isDark: isDark, clientName: clientName, phone: phone), _History(isDark: isDark)],
                   ),
                 ),
               ]),
@@ -63,6 +66,7 @@ const clientPropertyTypes = {
 String _iso(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 Future<void> _print(BuildContext context, Map<String, dynamic> f) async {
+  if (await printClientIntroWithTemplate(context, f) || !context.mounted) return;
   final data = ((f['data'] as Map?) ?? const {}).cast<String, dynamic>();
   await Navigator.push(
     context,
@@ -84,7 +88,8 @@ Future<void> _print(BuildContext context, Map<String, dynamic> f) async {
 
 class _NewForm extends StatefulWidget {
   final bool isDark;
-  const _NewForm({required this.isDark});
+  final String? clientName, phone;
+  const _NewForm({required this.isDark, this.clientName, this.phone});
 
   @override
   State<_NewForm> createState() => _NewFormState();
@@ -105,6 +110,8 @@ class _NewFormState extends State<_NewForm> {
   @override
   void initState() {
     super.initState();
+    _client.text = widget.clientName ?? '';
+    _phone.text = widget.phone ?? '';
     if (_canPick) {
       ApiService.post({'action': 'getActiveEmployees'}).then((r) {
         if (!mounted) return;

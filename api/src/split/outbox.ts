@@ -6,7 +6,7 @@ import { route } from '../db-router.ts';
 
 /**
  * The 4-database split, phase 1 step 1 (plan «خطة تقسيم فاليو نيفو»): how the databases stay in step without one
- * transaction spanning two of them — the outbox / inbox of db/proposed/108_split_outbox.sql.
+ * transaction spanning two of them — the outbox / inbox of db/proposed/123_split_outbox.sql.
  *
  *   replica copies  — a change to a replicated table (employees, permissions, settings … from core; projects, units …
  *                     from realestate) is captured by a trigger in the owner database, in the same transaction. The
@@ -75,7 +75,7 @@ export function markSplit<T extends Q>(q: T, mark: SplitMark): T {
 /** an outbox write (the router drains after the commit) */
 export const WRITES_OUTBOX = /\binto\s+outbox\b/i;
 
-export interface NotifyEvent { to: string; type: string; title: string; body?: string; entity?: string; entityId?: string; dedupeKey: string }
+export interface NotifyEvent { to: string; type: string; title: string; body?: string; entity?: string; entityId?: string; dedupeKey: string; push?: false | { sessionIds: string[] } }
 
 /** notify() in a non-core transaction: the event commits (or rolls back) with the business change */
 export async function enqueueNotify(q: Q, n: NotifyEvent): Promise<void> {
@@ -280,7 +280,7 @@ export async function resyncReplica(dbs: Dbs, table: string, copy: Domain) {
 }
 
 /**
- * Sets one of the 4 databases up for the split (after 108 is applied there): records which database it is, captures
+ * Sets one of the 4 databases up for the split (after 123 is applied there): records which database it is, captures
  * the replicated tables it owns, and makes the copies of the others read-only (their business triggers are switched
  * off on the copy — they already ran in the owner). Idempotent. Never deletes data.
  */

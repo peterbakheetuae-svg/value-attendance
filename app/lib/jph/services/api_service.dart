@@ -505,12 +505,12 @@ class JphRouter {
           return _ok({'message': 'تم تعديل المواعيد ✅'});
         case 'cash_get':
           final cg = '${p['path'] ?? ''}';
-          if (!const ['/brokerage/', '/cash/', '/sales', '/payroll-batches', '/advances', '/finance/', '/insights/', '/payroll/employee/', '/forms/', '/payouts', '/commissions/', '/custody', '/exclusive/', '/marketing-companies', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/dashboard/presence', '/wallet/'].any(cg.startsWith)) return _fail('bad path');
+          if (!const ['/brokerage/', '/campaigns/', '/cash/', '/sales', '/payroll-batches', '/advances', '/finance/', '/insights/', '/payroll/employee/', '/forms/', '/payouts', '/commissions/', '/custody', '/exclusive/', '/marketing-companies', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/dashboard/presence', '/wallet/'].any(cg.startsWith)) return _fail('bad path');
           final cq = ((p['query'] as Map?) ?? const {}).map((k, v) => MapEntry('$k', v == null || '$v'.isEmpty ? null : '$v'));
           return _ok((await _api.get(cg, cq.cast<String, String?>())).cast<String, dynamic>());
         case 'cash_post':
           final cp = '${p['path'] ?? ''}';
-          if (!const ['/brokerage/', '/cash/', '/sales', '/payroll-batches', '/advances/', '/payouts/', '/forms/', '/finance/adjustments', '/custody', '/exclusive/', '/marketing-companies', '/commissions/projects', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/wallet/'].any(cp.startsWith)) return _fail('bad path');
+          if (!const ['/brokerage/', '/campaigns/', '/cash/', '/sales', '/payroll-batches', '/advances/', '/payouts/', '/forms/', '/finance/adjustments', '/custody', '/exclusive/', '/marketing-companies', '/commissions/projects', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/wallet/'].any(cp.startsWith)) return _fail('bad path');
           final cr2 = p['method'] == 'delete' && cp.startsWith('/forms/')
               ? await _api.delete(cp)
               : p['method'] == 'patch'
@@ -613,7 +613,8 @@ class JphRouter {
         case 'submitLeaveRequestByManager':
           return await _submitLeave(p);
         case 'cancelLeaveRequest':
-          await _api.post('/requests/${p['requestId'] ?? p['request_id']}/cancel', {});
+          final cid = '${p['requestId'] ?? p['request_id']}';
+          await _api.post(cid.startsWith('outing:') ? '/outings/${cid.substring(7)}/cancel' : '/requests/$cid/cancel', {});
           return _ok({'message': 'تم إلغاء الطلب'});
         case 'approve_leave_request':
         case 'reject_leave_request':
@@ -1099,7 +1100,30 @@ class JphRouter {
       if (b.isNotEmpty) return b;
     }
     final fresh = await _gps();
-    return fresh.isNotEmpty ? fresh : _loc(photoLocation);
+    final base = fresh.isNotEmpty ? fresh : _loc(photoLocation);
+    // 2026-12-05: the gate's check went stale (e.g. a slow selfie): this fallback used to send the GPS ALONE, so the
+    // office Wi-Fi the phone hears never reached the server. A fresh scan goes with it (office access points only).
+    if (base.isEmpty || checked == null) return base;
+    return {...base, ...await _wifiEvidence(checked.policy.offices)};
+  }
+
+  /// the office Wi-Fi evidence for a punch: connected access point, the office access points heard in a fresh scan
+  /// (never the neighbours'), what happened to the scan, and the latest GPS-provider fix
+  static Future<Map<String, dynamic>> _wifiEvidence(List<Map<String, dynamic>> offices) async {
+    try {
+      final wifi = await OfficeWifi.current();
+      final scan = await OfficeWifi.scan();
+      final mine = OfficeWifi.officeSightings(scan.seen, offices);
+      final gnss = await OfficeWifi.gnss();
+      return {
+        if (wifi != null) 'wifiBssid': wifi.bssid,
+        if (mine.isNotEmpty) 'wifiSeen': [for (final s in mine) s.toJson()],
+        'wifiScan': scanSummary(scan.seen, status: scan.status),
+        if (gnss != null) 'gnss': gnss.toJson(),
+      };
+    } catch (_) {
+      return const {};
+    }
   }
 
   /// location from the original camera service: "lat,lng" or "lat,lng,accuracy"
@@ -1196,6 +1220,67 @@ class JphRouter {
       'submittedDate': _date(r['created_at']),
       'createdAt': _date(r['created_at']),
       'image': '',
+      // «الإذونات» (hourly permission) vs «الإجازات» (full days) on «جميع الطلبات»
+      'category': hourly ? 'permission' : 'leave',
+      if (hourly) 'minutes': (r['duration_minutes'] as num?) ?? permissionMinutes(_s(r['from_time'], ''), _s(r['to_time'], '')),
+      'employeeUid': _s(r['employee_id'], ''),
+    };
+  }
+
+  /// minutes between two «HH:MM[:SS]» times of the same day (0 when unreadable or not after the start)
+  static int permissionMinutes(String from, String to) {
+    int? m(String t) {
+      final p = t.split(':');
+      if (p.length < 2) return null;
+      final h = int.tryParse(p[0]), mi = int.tryParse(p[1]);
+      return h == null || mi == null ? null : h * 60 + mi;
+    }
+    final a = m(from), b = m(to);
+    return a == null || b == null || b <= a ? 0 : b - a;
+  }
+
+  /// a permission's length the way the office says it: «1:05 ساعة», «2 ساعة», «0:45 ساعة»
+  static String hoursLabel(num? minutes) {
+    final t = (minutes ?? 0).round();
+    final h = t ~/ 60, m = t % 60;
+    return m == 0 ? '$h ساعة' : '$h:${_two(m)} ساعة';
+  }
+
+  /// a permission / visit (outing) as a row of «جميع الطلبات» → «الإذونات». Its id carries «outing:» so approving,
+  /// rejecting and cancelling go to the outing's own endpoints. Length: from its start to the return (the actual one
+  /// once he is back, else the expected one).
+  static Map<String, dynamic> outingItem(Map<String, dynamic> o) {
+    final visit = o['kind'] == 'visit';
+    final ext = o['parent_id'] != null;
+    final start = _dt(o['starts_at'] ?? o['requested_at']);
+    final end = _dt(o['returned_at'] ?? o['expected_return_at']);
+    final minutes = start == null || end == null || !end.isAfter(start) ? 0 : end.difference(start).inMinutes;
+    final st = '${o['status'] ?? 'pending'}';
+    final status = switch (st) { 'approved' || 'superseded' => 'مقبؤل', 'rejected' => 'مرفوض', 'cancelled' => 'ملغي', _ => 'قيد المراجعة' };
+    final day = _date(o['work_date']);
+    final type = '${ext ? 'تمديد ' : ''}${visit ? 'معاينة' : 'إذن ساعات'}';
+    final from = _time(o['starts_at'] ?? o['requested_at']), to = _time(o['returned_at'] ?? o['expected_return_at']);
+    return {
+      'id': 'outing:${o['id']}',
+      'requestId': 'outing:${o['id']}',
+      'employeeId': _s(o['employee_code']),
+      'employeeName': _s(o['employee_name']),
+      'employeeUid': _s(o['employee_id'], ''),
+      'leaveType': type,
+      'fromDate': day, 'toDate': day, 'startDate': day, 'endDate': day,
+      'days': 0, 'daysCount': 0,
+      'fromTime': from, 'toTime': to,
+      'minutes': minutes,
+      'category': 'permission',
+      'reason': '$from → $to • ${_s(o['reason'], '')}',
+      'notes': st == 'pending' ? 'بانتظار المدير المباشر / الموارد البشرية' : '',
+      'approvedBy': _s(o['decided_by_name'], ''),
+      'canDecide': o['canDecide'] == true,
+      'status': status,
+      'requestDate': _date(o['created_at'] ?? o['requested_at']),
+      'submittedDate': _date(o['created_at'] ?? o['requested_at']),
+      'createdAt': _date(o['created_at'] ?? o['requested_at']),
+      'image': '',
     };
   }
 
@@ -1208,6 +1293,8 @@ class JphRouter {
       if (pendingOnly) q['awaitingMe'] = '1';
       rows.addAll(_list((await _api.get('/requests', q))['requests']).map(_leaveItem));
     }
+    // «جميع الطلبات»: the permissions / visits (outings) too, under «الإذونات»
+    if (!mineOnly && !pendingOnly) rows.addAll(_list((await _api.get('/outings'))['outings']).map(outingItem));
     rows.sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}'));
     final st = {'pending': 0, 'approved': 0, 'rejected': 0, 'cancelled': 0};
     for (final r in rows) {
@@ -1249,6 +1336,11 @@ class JphRouter {
 
   static Future<Map<String, dynamic>> _decideLeave(Map<String, dynamic> p, bool approve) async {
     final id = Uri.decodeComponent((p['request_id'] ?? p['requestId']).toString());
+    if (id.startsWith('outing:')) {
+      await _api.post('/outings/${id.substring(7)}/decision',
+          approve ? {'decision': 'approve'} : {'decision': 'reject', 'comment': (p['note'] ?? 'مرفوض من الإدارة').toString()});
+      return _ok({'message': approve ? 'تمت الموافقة على الطلب' : 'تم رفض الطلب'});
+    }
     await _api.post('/requests/$id/decision',
         approve ? {'decision': 'approve'} : {'decision': 'reject', 'comment': (p['note'] ?? 'مرفوض من الإدارة').toString()});
     return _ok({'message': approve ? 'تمت الموافقة على الطلب' : 'تم رفض الطلب'});

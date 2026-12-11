@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart' hide Text;
+import '../../widgets/jph_form_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../services/app_controller.dart';
@@ -1005,50 +1006,14 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
     bool isPassword = false,
     TextInputType keyboardType = TextInputType.text,
   }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              color: isDark ? Colors.white70 : Ar.grey[700],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Container(
-            decoration: Glass.tile(isDark, r: 12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
-                    color: isDark ? Colors.white70 : Ar.grey[600],
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: value,
-                      keyboardType: keyboardType,
-                      obscureText: isPassword,
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: isDark ? Colors.white : Colors.black,
-                      ),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(vertical: 16),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: value,
+        keyboardType: keyboardType,
+        obscureText: isPassword,
+        style: TextStyle(fontSize: 16, color: isDark ? Colors.white : Colors.black),
+        decoration: JphUi.field(isDark, label, prefixIcon: Icon(icon, color: isDark ? Colors.white70 : Ar.grey[600])),
       ),
     );
   }
@@ -1113,56 +1078,16 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
   }) {
     // إزالة القيم الفارغة والتكرارات من القائمة
     List<String> filteredItems = items.where((item) => item.isNotEmpty).toSet().toList();
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              color: isDark ? Colors.white70 : Ar.grey[700],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Container(
-            decoration: Glass.tile(isDark, r: 12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
-                    color: isDark ? Colors.white70 : Ar.grey[600],
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: DropdownButton<String>(
-                      value: filteredItems.contains(value) ? value : null,
-                      items: filteredItems.map((item) {
-                        return DropdownMenuItem<String>(
-                          value: item,
-                          child: Text(item),
-                        );
-                      }).toList(),
-                      onChanged: onChanged,
-                      isExpanded: true,
-                      underline: const SizedBox(),
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: isDark ? Colors.white : Colors.black,
-                      ),
-                      dropdownColor: isDark ? Ar.grey[800] : Colors.white,
-                      hint: Text('اختر $label'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+    // 2026-12-08: the field's name sits in its border (like «الاسم» / «كلمة المرور»)
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: JphUi.dropdown<String>(
+        isDark: isDark,
+        label: label,
+        icon: icon,
+        value: filteredItems.contains(value) ? value : null,
+        items: [for (final item in filteredItems) DropdownMenuItem<String>(value: item, child: Text(item))],
+        onChanged: onChanged,
       ),
     );
   }

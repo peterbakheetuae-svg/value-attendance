@@ -45,7 +45,7 @@ const LIST: Record<Domain, string> = {
 
 /**
  * Tables that exist in EVERY one of the 4 databases (each database has its own): migration bookkeeping, the archive of
- * its own deletes (proposed 107), the outbox / inbox of the cross-database events, and the read-only copy of the
+ * its own deletes (proposed 122), the outbox / inbox of the cross-database events, and the read-only copy of the
  * employee directory (synced from core; never written by the API outside the sync).
  */
 export const IN_EVERY_DATABASE = ['schema_migrations', 'archived_rows', 'archive_restores', 'outbox', 'inbox_processed',

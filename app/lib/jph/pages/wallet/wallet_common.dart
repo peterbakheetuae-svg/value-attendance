@@ -17,6 +17,7 @@ import '../../widgets/jph_form_ui.dart';
 import '../../widgets/side_sheet.dart';
 import '../exclusive/unit_files.dart' show PickedUnitFile, pickUnitFile;
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/app_search_field.dart';
 
 /// المحفظة الداخلية (Internal Wallet): shared helpers of the wallet screens.
 ///
@@ -251,7 +252,7 @@ Future<String?> walletAskText(BuildContext context, String title, {String hint =
               minLines: 1,
               maxLength: 500,
               onChanged: (_) => set(() {}),
-              decoration: InputDecoration(hintText: txs(hint)),
+              decoration: InputDecoration(labelText: txs(hint), alignLabelWithHint: true),
             ),
           ]),
           actions: [
@@ -316,11 +317,7 @@ Future<Map<String, dynamic>?> pickWalletPerson(BuildContext context, bool isDark
               const SizedBox(height: 12),
               Text(title, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
               const SizedBox(height: 10),
-              TextField(
-                controller: q,
-                onChanged: (_) => set(() {}),
-                decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: txs('دوّر بالاسم')),
-              ),
+              AppSearchField(isDark: isDark, controller: q, onChanged: (_) => set(() {}), hint: 'دوّر بالاسم'),
               const SizedBox(height: 8),
               if (list.isEmpty)
                 walletEmpty(isDark, all.isEmpty ? 'مفيش أشخاص متاحين دلوقتي' : 'مفيش اسم بالشكل ده', icon: Icons.person_search_rounded)
@@ -383,8 +380,8 @@ Future<void> openWalletAttachment(BuildContext context, Map<String, dynamic> a) 
   final dot = name.lastIndexOf('.');
   final pdf = wStr(a['mime']) == 'application/pdf';
   Future<void> save() async {
-    await saveBytes(dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : (pdf ? 'pdf' : 'jpg'), bytes);
-    if (context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ الملف ✅'});
+    final saved = await saveBytes(dot > 0 ? name.substring(0, dot) : name, dot > 0 ? name.substring(dot + 1) : (pdf ? 'pdf' : 'jpg'), bytes);
+    if (saved && context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ الملف ✅'});
   }
 
   if (pdf) return save();

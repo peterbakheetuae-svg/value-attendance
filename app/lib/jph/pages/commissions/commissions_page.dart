@@ -14,6 +14,7 @@ import 'project_form_page.dart';
 import '../../widgets/glass_dialog.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/app_search_field.dart';
 
 /// إدارة عمولات المشاريع — one place, tabs by permission:
 ///  مشاريع (owner / المدير / HR / sales manager) • الاعتماد (المدير / owner) • عمولات (عمولاتي — everyone).
@@ -162,19 +163,8 @@ class _ProjectsTabState extends State<_ProjectsTab> {
         // search + filter
         Row(children: [
           Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: JphUi.box(isDark),
-              child: TextField(
-                controller: _q,
-                onSubmitted: (_) => _load(),
-                decoration: InputDecoration(
-                  hintText: txs('ابحث باسم المشروع'), border: InputBorder.none,
-                  prefixIcon: Icon(Icons.search_rounded, color: JphUi.primary(isDark)),
-                  suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward_rounded), onPressed: _load),
-                ),
-              ),
-            ),
+            child: AppSearchField(isDark: isDark, controller: _q, onSubmitted: (_) => _load(), hint: 'ابحث باسم المشروع',
+                action: IconButton(icon: const Icon(Icons.arrow_forward_rounded, size: 19), onPressed: _load, splashRadius: 18)),
           ),
           const SizedBox(width: 10),
           GestureDetector(
@@ -368,7 +358,7 @@ class _ApproveTabState extends State<_ApproveTab> {
         child: GlassAlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
           title: const Text('سبب الرفض', style: TextStyle(fontWeight: FontWeight.w900)),
-          content: TextField(controller: reason, maxLines: 3, decoration:  InputDecoration(hintText: txs('اكتب السبب (إجباري)'))),
+          content: TextField(controller: reason, maxLines: 3, decoration: InputDecoration(labelText: txs('اكتب السبب (إجباري)'))),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
             ElevatedButton(
@@ -563,7 +553,7 @@ class _MineTabState extends State<_MineTab> {
               Wrap(spacing: 14, runSpacing: 6, children: [
                 Text('قيمة الوحدة: ${JphUi.money(x['unitValue'])}', style: const TextStyle(fontWeight: FontWeight.w700)),
                 Text('عمولتك (${JphUi.pct(x['salesPct'])}): ${JphUi.money(x['salesAmount'])}', style: const TextStyle(fontWeight: FontWeight.w900)),
-                if (x['period'] != null) Text('تنزل في مرتب ${JphUi.monthAr('${x['period']}')}', style: const TextStyle(fontWeight: FontWeight.w700, color: Ar.info)),
+                if (x['period'] != null) Text('تنزل في مرتب ${JphUi.monthAr('${x['period']}')}', style: TextStyle(fontWeight: FontWeight.w700, color: Ar.info)),
                 for (final p in ((x['payroll'] as List?) ?? const []).whereType<Map>())
                   JphUi.chip(paymentStatus('${p['payment']}').$1, paymentStatus('${p['payment']}').$2),
               ]),

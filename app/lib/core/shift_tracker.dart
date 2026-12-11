@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'app_version.dart';
 import 'office_geofence.dart';
+import 'exit_alarm.dart';
 import 'office_wifi.dart';
 import 'ring_alert.dart';
 import 'shift_service.dart';
@@ -33,31 +34,36 @@ class ShiftTracker {
   List<Map<String, dynamic>> _offices = [];
   double _marginM = 0;
   double _weakFixM = defaultWeakFixM;
-  bool _ringedOutside = false;
+  List<Map<String, dynamic>> _echoes = []; // 2026-12-06: the office's network echo points (/tracking/config networkEchoes)
+  bool _sending = false; // 2026-12-06: one reading at a time (overlapping readings could ring twice)
 
   /// The approved permission / visit right now (kept on the phone so it also works offline).
-  Future<bool> _allowedOut() async {
+  Future<bool> _allowedOut(DateTime runStart) async {
     try {
       final t = await _api?.get('/outings/today');
       final a = (t?['active'] as Map?);
       final until = DateTime.tryParse('${a?['expected_return_at']}');
       final p = await SharedPreferences.getInstance();
       await p.setString('outing_until', until?.toIso8601String() ?? '');
-      return until != null && until.isAfter(DateTime.now());
+      return outingCovers(until, runStart);
     } catch (_) {
       final p = await SharedPreferences.getInstance();
       final until = DateTime.tryParse(p.getString('outing_until') ?? '');
-      return until != null && until.isAfter(DateTime.now());
+      return outingCovers(until, runStart);
     }
   }
 
   /// true when the phone just rang for leaving the office (the server is told at once, not at the next interval).
   List<String> _recent = const [];
   ({double lat, double lng, DateTime at})? _trusted;
-  DateTime? _pendingOut;
   bool _urgent = false;
+  // 2026-12-07 (2): a departure confirmed by this reading is asked to the server before it rings (exit_alarm.dart)
+  DateTime? _claimRunStart;
+  bool _radioOff = false;
   ({String bssid, String? ssid})? _wifi;
   List<WifiSighting> _seen = const [];
+  ScanStatus? _scanStatus;
+  GnssFix? _gnss;
 
   Future<bool> _checkOffice(Position pos) async {
     // the server's rule (office_geofence.dart): the saved outline when there is one, else the circle; a weak reading
@@ -69,25 +75,38 @@ class ShiftTracker {
     _recent = remember(_recent, pos.latitude, pos.longitude);
     // + the office Wi-Fi (connected, or heard in a scan): loud = in the office whatever the GPS says indoors; faint =
     // near it, so only a strong GPS reading is an exit; not heard = the GPS decides (a fake location never counts)
-    final strong = strongOutside(pos.latitude, pos.longitude, pos.accuracy, _offices, marginM: _marginM);
-    final ev = OfficeWifi.withWifi(
-        exitEvidence(pos.latitude, pos.longitude, pos.accuracy, _offices, marginM: _marginM, frozen: frozen, prev: _trusted, at: now),
-        OfficeWifi.presence(_wifi?.bssid, _seen, _offices),
-        mocked: pos.isMocked, strongGpsOutside: strong,
-        gpsConflict: gpsContradictsWifi(pos.latitude, pos.longitude, pos.accuracy, _offices));
+    // + 2026-12-06: a reading on the office's network echo point says nothing (pure: officeExitEvidence)
+    final o = officeExitEvidence(pos.latitude, pos.longitude, pos.accuracy, _offices, marginM: _marginM, frozen: frozen,
+        prev: _trusted, at: now, mocked: pos.isMocked, connected: _wifi?.bssid, seen: _seen, scan: _scanStatus,
+        gnss: _gnss, echoes: _echoes);
+    final ev = o.evidence;
     if (ev != Evidence.none) _trusted = (lat: pos.latitude, lng: pos.longitude, at: now);
-    final c = confirmExit(ev, now, _pendingOut, strong: strong);
-    _pendingOut = c.pendingSince;
-    if (ev == Evidence.none) return false;
-    if (ev == Evidence.inside) {
-      _ringedOutside = false;
+    // 2026-12-07 — the employee's ring is decided Wi-Fi FIRST (office_wifi.dart wifiDepartureStep), as in the background
+    // service; the run of «absent» readings is kept where the service keeps it, so the two never count it twice
+    final p0 = await SharedPreferences.getInstance();
+    final rr = ringReading(connected: _wifi?.bssid, seen: _seen, scan: _scanStatus, offices: _offices, gnss: _gnss,
+        echoes: _echoes, gpsEvidence: ev, mocked: pos.isMocked, radioOff: _radioOff);
+    final sinceMs = p0.getInt(wifiAbsentSinceKey);
+    final step = wifiDepartureStep(rr.wifi, at: now, gpsOutside: rr.gpsOutside, breaksRun: rr.breaksRun,
+        absentSince: sinceMs == null ? null : DateTime.fromMillisecondsSinceEpoch(sinceMs));
+    if (step.absentSince == null) {
+      await p0.remove(wifiAbsentSinceKey);
+    } else {
+      await p0.setInt(wifiAbsentSinceKey, step.absentSince!.millisecondsSinceEpoch);
+    }
+    if (rr.wifi == WifiRing.present) {
+      // the office Wi-Fi is heard again: the return is confirmed, a new exit rings again (told to the server soon)
+      await p0.setInt(wifiPresentAtKey, now.millisecondsSinceEpoch);
+      if (ExitAlarm.latched(p0, now)) _urgent = true;
+      await ExitAlarm.clear(p0);
+      await RingAlert.endExitCall();
       return false;
     }
-    if (!c.confirmed) {
-      _urgent = true;
+    if (step.confirmed == null) {
+      if (rr.wifi == WifiRing.absent || ev == Evidence.outside) _urgent = true;
       return false;
     }
-    if (_ringedOutside || await _allowedOut()) return false;
+    if (ExitAlarm.latched(p0, now) || await _allowedOut(step.absentSince ?? now)) return false;
     // «تتبع أثناء العمل» / «حضور وانصراف» switched off since the shift started: no ring, stop
     // (asked at the moment of leaving; with no internet the phone rings on its last known settings)
     Map<String, dynamic>? cfg;
@@ -108,10 +127,8 @@ class ShiftTracker {
       _urgent = true; // tell the server now: his exit is his check-out
       return false;
     }
-    _ringedOutside = true;
-    await RingAlert.init();
-    await RingAlert.show(id: 7001, title: 'إنت برّه نطاق المكتب ⚠️',
-        body: 'ارجع المكتب، أو اطلب إذن / معاينة من التطبيق.', payload: 'unauthorized_exit_self');
+    // 2026-12-07 (2): not rung here yet — the server is asked first (one ring for the employee across all phones)
+    _claimRunStart = step.absentSince ?? now;
     return true;
   }
 
@@ -121,7 +138,9 @@ class ShiftTracker {
       _offices = (cfg['offices'] as List).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
       _marginM = ((cfg['awayMarginM'] ?? 0) as num).toDouble();
       _weakFixM = ((cfg['weakFixM'] ?? defaultWeakFixM) as num).toDouble();
-      await p.setString('offices_cache', jsonEncode({'offices': _offices, 'margin': _marginM, 'weakFixM': _weakFixM}));
+      _echoes = echoesOf(cfg['networkEchoes']);
+      await p.setString('offices_cache',
+          jsonEncode({'offices': _offices, 'margin': _marginM, 'weakFixM': _weakFixM, 'networkEchoes': _echoes}));
     } else {
       final c = p.getString('offices_cache');
       if (c != null) {
@@ -129,6 +148,7 @@ class ShiftTracker {
         _offices = ((j['offices'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
         _marginM = ((j['margin'] ?? 0) as num).toDouble();
         _weakFixM = ((j['weakFixM'] ?? defaultWeakFixM) as num).toDouble();
+        _echoes = echoesOf(j['networkEchoes']);
       }
     }
   }
@@ -204,28 +224,47 @@ class ShiftTracker {
   }
 
   Future<void> _send(Position pos) async {
+    if (_sending) return;
+    _sending = true;
+    try {
+      await _sendOne(pos);
+    } finally {
+      _sending = false;
+    }
+  }
+
+  Future<void> _sendOne(Position pos) async {
     _wifi = await OfficeWifi.current();
-    _seen = await OfficeWifi.nearby();
-    final rang = await _checkOffice(pos);
+    final scan = await OfficeWifi.scan();
+    _seen = scan.seen;
+    _scanStatus = scan.status;
+    _radioOff = scan.radioOff;
+    // 2026-12-05: only a GPS-provider fix can contradict the office Wi-Fi (the fused one indoors comes from the Wi-Fi)
+    _gnss = await OfficeWifi.gnss();
+    _claimRunStart = null;
+    final claiming = await _checkOffice(pos); // a departure confirmed now: asked to the server at once
     if (!running) return; // switched off for this employee: stopped, nothing sent
     final now = DateTime.now();
     // a departure the phone just saw goes to the server right away (it alerts the managers), not at the next interval
     final soon = _urgent && (_lastSent == null || now.difference(_lastSent!) >= const Duration(seconds: 50));
     _urgent = false;
-    if (!rang && !soon && _lastSent != null && now.difference(_lastSent!) < Duration(minutes: _intervalMin) - const Duration(seconds: 20)) return;
+    if (!claiming && !soon && _lastSent != null && now.difference(_lastSent!) < Duration(minutes: _intervalMin) - const Duration(seconds: 20)) return;
     _lastSent = now;
     try {
       // send anything recorded offline first (e.g. the check-in) so the order is kept
       await _api?.flushQueue();
       final ver = await AppVersion.get();
       // no internet: the point is kept with its time and sent later (offline tracking)
+      final p = await SharedPreferences.getInstance();
       final r = await _api?.postOrQueue('/tracking/ping',
-          {'lat': pos.latitude, 'lng': pos.longitude, 'accuracyM': pos.accuracy, if (rang) 'localAlarm': true, if (pos.isMocked) 'mocked': true,
+          {'lat': pos.latitude, 'lng': pos.longitude, 'accuracyM': pos.accuracy, 'exitClaim': claiming,
+            if (claiming) ...claimFields(p, DateTime.now(), runStart: _claimRunStart), if (pos.isMocked) 'mocked': true,
             'platform': 'android', if (ver != null) 'app': ver,
             if (_wifi != null) 'wifiBssid': _wifi!.bssid,
             if (OfficeWifi.officeSightings(_seen, _offices).isNotEmpty)
               'wifiSeen': [for (final s in OfficeWifi.officeSightings(_seen, _offices)) s.toJson()],
-            'wifiScan': scanSummary(_seen)}, label: 'موقع');
+            'wifiScan': scanSummary(_seen, status: _scanStatus, radioOff: _radioOff), if (_gnss != null) 'gnss': _gnss!.toJson()}, label: 'موقع');
+      if (claiming) await _afterClaim(p, claimOutcome(r));
       // following was turned off for this employee (or the company): stop
       if (r != null && r['tracking'] == false) {
         final p = await SharedPreferences.getInstance();
@@ -235,8 +274,15 @@ class ShiftTracker {
     } on ApiException catch (e) {
       // 409 = not in a shift any more (checked out) → stop
       if (e.status == 409 && ApiClient.pending.value == 0) await stop();
-    } catch (_) {}
+      if (claiming) await _afterClaim(await SharedPreferences.getInstance(), claimOutcome(null, status: e.status));
+    } catch (_) {
+      if (claiming) await _afterClaim(await SharedPreferences.getInstance(), ClaimOutcome.ring);
+    }
   }
+
+  /// the answer to this phone's departure claim: ring here once, or stay silent (another phone already rang it)
+  Future<void> _afterClaim(SharedPreferences p, ClaimOutcome o) => ringForClaim(p, o);
+
 
   Future<void> stop() async {
     _startAt?.cancel();
@@ -248,6 +294,5 @@ class ShiftTracker {
     _timer?.cancel();
     _timer = null;
     _lastSent = null;
-    _ringedOutside = false;
   }
 }
