@@ -62,7 +62,6 @@ class _ReportsPageState extends State<ReportsPage>
   List<String> _selectedCompanyIds = [];
   DateTime _consolidatedFrom = DateTime.now().subtract(const Duration(days: 30));
   DateTime _consolidatedTo = DateTime.now();
-  bool _companyPickerVisible = false;
 
   @override
   void initState() {
@@ -952,7 +951,7 @@ class _ReportRecordCard extends StatelessWidget {
                   child: InfoTile(
                     title: AppLocalizations.of(context, 'work_time'),
                     value:
-                        '${(workMinutes as num).toDouble() ~/ 60}h ${(workMinutes as num).toDouble().toInt() % 60}m',
+                        '${(workMinutes as num).toDouble() ~/ 60}h ${(workMinutes).toDouble().toInt() % 60}m',
                   ),
                 ),
               ],
@@ -1056,7 +1055,7 @@ class _SummaryCard extends StatelessWidget {
                   child: InfoTile(
                     title: AppLocalizations.of(context, 'work_minutes_col'),
                     value:
-                        '${(workMinutes as num).toDouble() ~/ 60}h ${(workMinutes as num).toDouble().toInt() % 60}m',
+                        '${(workMinutes as num).toDouble() ~/ 60}h ${(workMinutes).toDouble().toInt() % 60}m',
                   ),
                 ),
               ],
@@ -1067,7 +1066,7 @@ class _SummaryCard extends StatelessWidget {
                   child: InfoTile(
                     title: AppLocalizations.of(context, 'break_minutes_col'),
                     value:
-                        '${(breakMinutes as num).toDouble() ~/ 60}h ${(breakMinutes as num).toDouble().toInt() % 60}m',
+                        '${(breakMinutes as num).toDouble() ~/ 60}h ${(breakMinutes).toDouble().toInt() % 60}m',
                   ),
                 ),
               ],
@@ -1165,7 +1164,7 @@ class _ConsolidatedCompanyCard extends StatelessWidget {
                   child: InfoTile(
                     title: AppLocalizations.of(context, 'work_minutes_col'),
                     value:
-                        '${(workMinutes as num).toDouble() ~/ 60}h ${(workMinutes as num).toDouble().toInt() % 60}m',
+                        '${(workMinutes as num).toDouble() ~/ 60}h ${(workMinutes).toDouble().toInt() % 60}m',
                   ),
                 ),
               ],

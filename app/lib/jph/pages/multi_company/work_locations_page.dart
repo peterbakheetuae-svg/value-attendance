@@ -270,7 +270,7 @@ class _WorkLocationsPageState extends State<WorkLocationsPage> {
                 'radiusM': int.tryParse(radiusController.text) ?? 100,
               };
               if (isEdit) {
-                payload['id'] = location!['id']?.toString() ?? '';
+                payload['id'] = location['id']?.toString() ?? '';
               }
 
               final res = await ApiService.post(payload);
@@ -279,6 +279,7 @@ class _WorkLocationsPageState extends State<WorkLocationsPage> {
                 if (res['success'] == true) {
                   _loadLocations();
                 } else {
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text(res['message']?.toString() ?? '')),
                   );

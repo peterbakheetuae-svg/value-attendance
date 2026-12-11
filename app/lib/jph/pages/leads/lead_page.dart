@@ -829,8 +829,9 @@ Future<bool> addLeadAction(BuildContext context, bool isDark, Map<String, dynami
     ];
   }, () async {
     String? err;
-    if (stage == null) err = tr('اختار المرحلة');
-    else if (comment.text.trim().isEmpty) err = tr('اكتب التعليق');
+    if (stage == null) {
+      err = tr('اختار المرحلة');
+    } else if (comment.text.trim().isEmpty) err = tr('اكتب التعليق');
     else if (stageInfo(stage)?['kind'] == 'lost' && reason == null) err = tr('اختار سبب الإلغاء');
     else if (stageInfo(stage)?['kind'] != 'lost' && stageInfo(stage)?['needsDate'] != false && next == null) err = tr('حدد المعاد الجاي');
     if (err != null) {

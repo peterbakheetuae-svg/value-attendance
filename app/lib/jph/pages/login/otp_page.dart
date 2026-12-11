@@ -79,9 +79,15 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
   void dispose() {
     _timer?.cancel();
     _resetTimer?.cancel();
-    for (final c in _ctrls) c.dispose();
-    for (final n in _nodes) n.dispose();
-    for (final c in [_enter, _shake, _orbit, _spin, _pulse, _percent, _success]) c.dispose();
+    for (final c in _ctrls) {
+      c.dispose();
+    }
+    for (final n in _nodes) {
+      n.dispose();
+    }
+    for (final c in [_enter, _shake, _orbit, _spin, _pulse, _percent, _success]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -90,7 +96,9 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
 
   void _reset({bool focus = true}) {
     _resetTimer?.cancel();
-    for (final c in _ctrls) c.clear();
+    for (final c in _ctrls) {
+      c.clear();
+    }
     setState(() { _stage = _Stage.input; _errorText = null; });
     if (focus) _nodes.first.requestFocus();
   }

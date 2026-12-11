@@ -9,7 +9,6 @@ import '../../services/api_service.dart';
 import '../../widgets/employee_files.dart';
 import '../../widgets/employee_devices.dart';
 import '../../services/jph_bridge.dart';
-import '../../l10n/app_localizations.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/glass_dialog.dart';
@@ -73,7 +72,6 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
   // قوائم الخيارات
   final List<String> _accountingTypes = ['شهرى'];
   final List<String> _leaveDays = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
-  final List<String> _workHoursList = ['10 ساعات', '9 ساعات', '8 ساعات', '7 ساعات', '6 ساعات'];
   final List<String> _multipliers = ['1', '1.25', '1.5', '2'];
   final List<String> _statuses = ['على رأس العمل', 'تم التصفيه', 'إجازة'];
 
@@ -263,6 +261,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         });
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('خطأ في اختيار الصورة: $e'),
@@ -372,6 +371,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
           );
         }
 
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('تم تحديث بيانات الموظف بنجاح'),
@@ -379,8 +379,10 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
           ),
         );
 
+        if (!mounted) return;
         Navigator.pop(context, true);
       } else {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(response["message"] ?? 'فشل في تحديث البيانات'),
@@ -389,6 +391,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('خطأ في التحديث: $e'),
@@ -430,6 +433,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
           ),
         );
       } else {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(response["message"] ?? 'فشل في تغيير الحالة'),
@@ -438,6 +442,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('خطأ في تغيير الحالة: $e'),
@@ -867,6 +872,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                                         final r = await ApiService.post({'action': 'unbind_device', 'uid': _employeeData['uid']});
                                         if (!mounted) return;
                                         if (r['success'] == true) setState(() => _employeeData['deviceBound'] = false);
+                                        if (!context.mounted) return;
                                         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                                             content: Text('${r['message'] ?? ''}'), backgroundColor: r['success'] == true ? Ar.green : Ar.red));
                                       },

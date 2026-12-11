@@ -3,22 +3,11 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:url_launcher/url_launcher.dart';
 import 'permissions_page.dart';
 import '../../../core/app_updater.dart';
-import '../cash/cashbox_hub_page.dart';
-import '../../forms/custody_receipt_page.dart';
-import '../sales/sales_page.dart';
-import '../closing/year_closing_page.dart';
-import '../cash/cash_page.dart';
-import '../exclusive/exclusive_projects_page.dart';
-import '../commissions/commissions_page.dart';
-import '../projects/marketing_companies_page.dart';
 import '../../services/session_service.dart';
 import '../../services/api_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../pages/employees/employees_page.dart';
 import '../../services/app_controller.dart';
-import '../../services/update_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/primary_button.dart';
@@ -27,21 +16,14 @@ import '../../widgets/settings/settings_tile.dart';
 import '../../widgets/settings/settings_expandable_tile.dart';
 import '../../widgets/settings/change_password_form.dart';
 import '../../widgets/settings/app_lock_tile.dart';
-import '../../widgets/settings/language_picker.dart';
 
-import '../dashboard_employers/dashboard_page.dart';
-import '../profile/profile_page.dart';
-import '../id_card_page.dart';
 import '../login/login_page.dart';
-import '../attendance/attendance_report_page.dart';
 import 'privacy_policy_page.dart';
 import 'notification_preferences_page.dart';
 import 'appearance_page.dart';
 import 'gps_diagnostics_page.dart';
 import 'support_policy_page.dart';
 import 'terms_page.dart';
-import '../leave_summary.dart';
-import '../advance_request_page.dart';
 import '../public_holidays_page.dart'; // إضافة
 import '../multi_company/company_info_page.dart';
 import '../multi_company/company_logo_page.dart';
@@ -54,8 +36,6 @@ import '../multi_company/platform_dashboard_page.dart';
 import '../../widgets/app_nav.dart';
 import '../../widgets/company_selector_sheet.dart';
 import '../../widgets/glass_dialog.dart';
-import '../custody/custody_assets_page.dart';
-import '../../forms/client_intro_page.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
@@ -82,9 +62,6 @@ class _SettingsPageState extends State<SettingsPage> {
   bool expandPassword = false;
   bool expandLanguage = false;
   bool _companyOpen = false;
-  bool _financeOpen = false;
-  bool _projectsOpen = false;
-  bool _formsOpen = false;
   bool _isCheckingUpdate = false;
   PackageInfo? _packageInfo;
 
@@ -114,64 +91,6 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void onBottomNavTap(int index) => AppNav.go(context, index, current: 3, uid: widget.uid, name: widget.name, role: widget.role);
-  void _showNoUpdateDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: Text(AppLocalizations.of(context, 'check_for_updates') ?? 'التحقق من التحديثات'),
-        content: Text(AppLocalizations.of(context, 'app_up_to_date') ?? 'أنت تستخدم أحدث إصدار من التطبيق'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context, 'ok') ?? 'موافق'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showUpdateCheckFailedDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: Text(AppLocalizations.of(context, 'check_for_updates') ?? 'التحقق من التحديثات'),
-        content: Text(AppLocalizations.of(context, 'update_check_failed') ?? 'فشل التحقق من التحديثات'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context, 'ok') ?? 'موافق'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showUpdateCheckErrorDialog(String error) {
-    showDialog(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: Text(AppLocalizations.of(context, 'check_for_updates') ?? 'التحقق من التحديثات'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(AppLocalizations.of(context, 'update_check_error') ?? 'حدث خطأ أثناء التحقق من التحديثات'),
-            const SizedBox(height: 8),
-            Text(
-              error,
-              style: const TextStyle(fontSize: 12, color: Ar.grey),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context, 'ok') ?? 'موافق'),
-          ),
-        ],
-      ),
-    );
-  }
 
   Future<void> _logout() async {
     final appController = Provider.of<AppController>(context, listen: false);
@@ -217,7 +136,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 20),
 
                     Text(
-                      AppLocalizations.of(context, 'confirm_logout') ?? 'تأكيد الخروج',
+                      AppLocalizations.of(context, 'confirm_logout'),
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
@@ -228,8 +147,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 16),
 
                     Text(
-                      AppLocalizations.of(context, 'logout_confirmation_message') ??
-                          'هل أنت متأكد من تسجيل الخروج؟',
+                      AppLocalizations.of(context, 'logout_confirmation_message'),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 16,
@@ -254,7 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ),
                             child: Text(
-                              AppLocalizations.of(context, 'cancel') ?? 'إلغاء',
+                              AppLocalizations.of(context, 'cancel'),
                               style: TextStyle(
                                 fontSize: 16,
                                 color: isDark ? Ar.grey.shade300 : Ar.grey.shade700,
@@ -290,7 +208,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               elevation: 0,
                             ),
                             child: Text(
-                              AppLocalizations.of(context, 'logout') ?? 'تسجيل خروج',
+                              AppLocalizations.of(context, 'logout'),
                               style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,
@@ -330,7 +248,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   padding: const EdgeInsets.fromLTRB(18, 18, 18, 120),
                   children: [
                     Text(
-                      AppLocalizations.of(context, 'settings') ?? 'الإعدادات',
+                      AppLocalizations.of(context, 'settings'),
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
@@ -413,7 +331,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
                     // تغيير كلمة المرور - بدون مربع خلفي
                     SettingsExpandableTile(
-                      title: AppLocalizations.of(context, 'change_password') ?? 'تغيير كلمة المرور',
+                      title: AppLocalizations.of(context, 'change_password'),
                       icon: Icons.key,
                       expanded: expandPassword,
                       onToggle: () => setState(() => expandPassword = !expandPassword),
@@ -431,7 +349,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
                     // تغيير اللغة - بدون إعادة التوجيه
                     SettingsExpandableTile(
-                      title: AppLocalizations.of(context, 'language') ?? 'اللغة',
+                      title: AppLocalizations.of(context, 'language'),
                       icon: Icons.translate,
                       expanded: expandLanguage,
                       onToggle: () => setState(() => expandLanguage = !expandLanguage),
@@ -467,7 +385,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  AppLocalizations.of(context, 'dark_mode') ?? 'الوضع الداكن',
+                                  AppLocalizations.of(context, 'dark_mode'),
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w500,
@@ -479,8 +397,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                 const SizedBox(height: 2),
                                 Text(
                                   appController.isDark
-                                      ? AppLocalizations.of(context, 'dark_mode_active') ?? 'الوضع المظلم مفعل'
-                                      : AppLocalizations.of(context, 'light_mode_active') ?? 'الوضع الفاتح مفعل',
+                                      ? AppLocalizations.of(context, 'dark_mode_active')
+                                      : AppLocalizations.of(context, 'light_mode_active'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: Ar.grey[600],
@@ -544,7 +462,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ],
 
                     SettingsTile(
-                      title: AppLocalizations.of(context, 'privacy') ?? 'سياسة الخصوصية',
+                      title: AppLocalizations.of(context, 'privacy'),
                       icon: Icons.policy,
                       onTap: () => Navigator.push(
                         context,
@@ -555,7 +473,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 14),
 
                     SettingsTile(
-                      title: AppLocalizations.of(context, 'support') ?? 'الدعم',
+                      title: AppLocalizations.of(context, 'support'),
                       icon: Icons.headset_mic,
                       onTap: () => Navigator.push(
                         context,
@@ -566,7 +484,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 14),
 
                     SettingsTile(
-                      title: AppLocalizations.of(context, 'terms') ?? 'الشروط والأحكام',
+                      title: AppLocalizations.of(context, 'terms'),
                       icon: Icons.article,
                       onTap: () => Navigator.push(
                         context,
@@ -621,7 +539,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                         title: Text(
-                          AppLocalizations.of(context, 'check_for_updates') ?? 'التحقق من التحديثات',
+                          AppLocalizations.of(context, 'check_for_updates'),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
@@ -649,7 +567,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 20),
 
                     PrimaryButton(
-                      label: AppLocalizations.of(context, 'logout') ?? 'تسجيل خروج',
+                      label: AppLocalizations.of(context, 'logout'),
                       color: Ar.red,
                       onTap: _logout,
                     ),
@@ -672,14 +590,14 @@ class _SettingsPageState extends State<SettingsPage> {
                             const Text(
                               // the product's display name everywhere (on the web PackageInfo.appName is the Dart package name)
                               'VALUNIVO - فاليو نيفو',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              '${AppLocalizations.of(context, 'version') ?? 'الإصدار'}: ${_packageInfo!.version}',
+                              '${AppLocalizations.of(context, 'version')}: ${_packageInfo!.version}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: Ar.grey[600],
@@ -716,32 +634,6 @@ class _SettingsPageState extends State<SettingsPage> {
         );
       },
     );
-  }
-
-  /// Company settings shown only to the people who can change them (an employee sees none).
-  /// المالية: طلبات ومبيعات + الخزنة (فيها صرف السلف والمرتبات والعمولات)؛ والأقساط لأصحاب الصلاحية، وعمولات المشاريع.
-  List<(String, IconData, Widget Function())> _financeItems() => [
-        // المالية: الطلبات + الخزنة (تبويب جوه الصفحة)
-        ('طلبات مالية', Icons.request_page_rounded, () => AdvanceRequestPage(uid: widget.uid, name: widget.name, role: widget.role)),
-        // صرف السلف والمرتبات والعمولات وسجل الخزنة
-        (CashboxHubPage.canCash ? 'المالية' : 'ملخص المالية', Icons.account_balance_wallet_rounded,
-            () => CashboxHubPage(uid: widget.uid, name: widget.name, role: widget.role)),
-        if (ApiService.can('sales.view')) ('الأقساط', Icons.event_note_rounded, () => const SalesPage()),
-        if (YearClosingPage.canOpen) ('تقفيل السنة', Icons.lock_clock_rounded, () => const YearClosingPage()),
-      ];
-
-  /// المشاريع (حصري + تسويق) والمبيعات (حجز / تعاقد) والخزنة والملاك والعملاء.
-  List<(String, IconData, Widget Function())> _projectItems() {
-    final office = ApiService.can('cash.office');
-    final sales = office || ApiService.can('exclusive.reserve') || ApiService.can('cash.hr_operate');
-    return [
-      ('المشاريع', Icons.apartment_rounded, () => const ProjectsPage()),
-      if (sales) ('المبيعات', Icons.sell_rounded, () => const SalesHubPage()),
-      ('العمولات', Icons.workspace_premium_rounded, () => const CommissionsPage(requestsOnly: true)),
-      if (office || ApiService.can('cash.hr_operate')) ('المطورين', Icons.business_rounded, () => const DevelopersPage()),
-      if (sales) ('العملاء', Icons.people_alt_rounded, () => const ClientsPage()),
-      if (sales) ('الملاك', Icons.badge_rounded, () => const OwnersPage()),
-    ];
   }
 
   List<(String, IconData, Widget Function())> _companyItems() => [
@@ -798,7 +690,7 @@ class _SettingsPageState extends State<SettingsPage> {
             appController: appController,
             languageCode: 'ar',
             flag: '🇸🇦',
-            languageName: AppLocalizations.of(context, 'arabic') ?? 'العربية',
+            languageName: AppLocalizations.of(context, 'arabic'),
             isCurrent: appController.languageCode == 'ar',
           ),
           const SizedBox(height: 12),
@@ -809,7 +701,7 @@ class _SettingsPageState extends State<SettingsPage> {
             appController: appController,
             languageCode: 'en',
             flag: '🇺🇸',
-            languageName: AppLocalizations.of(context, 'english') ?? 'English',
+            languageName: AppLocalizations.of(context, 'english'),
             isCurrent: appController.languageCode == 'en',
           ),
           const SizedBox(height: 12),

@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 import '../../services/app_controller.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
-import '../../widgets/side_sheet.dart';
 import 'lead_page.dart';
 import 'leads_api.dart';
 import 'leads_extra.dart';
@@ -106,10 +105,13 @@ class _LeadsListPageState extends State<LeadsListPage> {
                   ('assign', tr('توزيع / نقل لسيلز'), Icons.switch_account_rounded),
                   ('bulk', tr('تعديل جماعي (المشروع / النوع / التقييم / القناة)'), Icons.edit_note_rounded),
                 ]);
-                if (!mounted || what == null) return;
-                final done = what == 'assign'
-                    ? await assignLeads(context, isDark, _meta, _picked.toList())
-                    : await bulkEditLeads(context, isDark, _meta, _picked.toList());
+                if (!context.mounted || what == null) return;
+                final bool done;
+                if (what == 'assign') {
+                  done = await assignLeads(context, isDark, _meta, _picked.toList());
+                } else {
+                  done = await bulkEditLeads(context, isDark, _meta, _picked.toList());
+                }
                 if (done) _load();
               },
               backgroundColor: Ar.accent.shade700,

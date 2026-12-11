@@ -346,7 +346,7 @@ class WhenField extends StatelessWidget {
   final DateTime? value;
   final ValueChanged<DateTime> onPick;
   final String label;
-  WhenField({super.key, required this.isDark, required this.value, required this.onPick, String? label}) : label = label ?? 'معاد المتابعة الجاية';
+  const WhenField({super.key, required this.isDark, required this.value, required this.onPick, String? label}) : label = label ?? 'معاد المتابعة الجاية';
 
   @override
   Widget build(BuildContext context) {

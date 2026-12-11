@@ -170,8 +170,8 @@ Future<Uint8List> buildQuotePdf(Quote q) async {
           cellStyle: pw.TextStyle(font: regular, fontSize: 10),
           headers: [tr('المبلغ'), tr('التاريخ'), tr('القسط')],
           data: [
-            ['${_group(q.downAmount)}', tr('عند الحجز'), tr('المقدم')],
-            for (var i = 0; i < sched.length; i++) ['${_group(sched[i].$2)}', '${sched[i].$1.month}/${sched[i].$1.year}', '${i + 1}'],
+            [(_group(q.downAmount)), tr('عند الحجز'), tr('المقدم')],
+            for (var i = 0; i < sched.length; i++) [(_group(sched[i].$2)), '${sched[i].$1.month}/${sched[i].$1.year}', '${i + 1}'],
           ],
         ),
       pw.SizedBox(height: 16),

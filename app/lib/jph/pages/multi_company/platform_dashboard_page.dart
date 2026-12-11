@@ -659,9 +659,6 @@ class _PlanCard extends StatelessWidget {
     final isDark = context.select<AppController, bool>((c) => c.isDark);
     final textColor =
         isDark ? AppColors.onSurfaceDark : AppColors.onSurfaceLight;
-    final subtitleColor = isDark
-        ? AppColors.onSurfaceVariantDark
-        : AppColors.onSurfaceVariantLight;
 
     final name = plan['name']?.toString() ?? '';
     final status = plan['status']?.toString() ?? '';

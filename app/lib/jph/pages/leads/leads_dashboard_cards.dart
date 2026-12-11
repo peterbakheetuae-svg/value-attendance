@@ -288,7 +288,7 @@ class DashboardCards {
         );
     return panel(tr('قائمة الأعمال المطلوبة'), Icons.checklist_rounded, Ar.info, [
       Text(tr('متابعات النهارده: اتعمل منها كام'), style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
-      for (final e in st.entries) bar('${stageNames[e.key] ?? e.key}', ((lm(e.value)['done'] as num?) ?? 0).toInt(), ((lm(e.value)['due'] as num?) ?? 0).toInt(), stageColor(e.key)),
+      for (final e in st.entries) bar(stageNames[e.key] ?? e.key, ((lm(e.value)['done'] as num?) ?? 0).toInt(), ((lm(e.value)['due'] as num?) ?? 0).toInt(), stageColor(e.key)),
       bar(tr('الإجمالي'), done, due, Ar.accent),
       const Divider(),
       if (rows.isEmpty) _empty(tr('مفيش مهام مفتوحة 👌')),

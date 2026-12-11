@@ -113,10 +113,6 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
         final isRTL = appController.isRTL;
 
         final textColor = isDark ? AppColors.onSurfaceDark : AppColors.onSurfaceLight;
-        final subduedTextColor = isDark
-            ? AppColors.onSurfaceVariantDark
-            : AppColors.onSurfaceVariantLight;
-        final primaryColor = isDark ? AppColors.primaryLight : AppColors.primary;
 
         return AppBackground(
           child: Directionality(

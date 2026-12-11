@@ -1,5 +1,4 @@
 // lib/services/financial_request_api.dart
-import 'dart:convert';
 import './api_service.dart';
 import 'package:jph_real_estate_hr/core/dev_log.dart';
 
@@ -16,32 +15,14 @@ class FinancialRequestApi {
       devLog('📊 استجابة السرفر: ${response.toString()}');
 
       // تأكد من أن response هو Map<String, dynamic>
-      if (response is Map<String, dynamic>) {
-        if (response["success"] == true) {
-          devLog('✅ تم جلب البيانات بنجاح');
-          return response;
-        } else {
-          devLog('❌ فشل في جلب البيانات: ${response["message"]}');
-          return {
-            "success": false,
-            "message": response["message"] ?? "فشل في جلب البيانات",
-            "requests": [],
-            "stats": {
-              'total': 0,
-              'confirmed': 0,
-              'pending': 0,
-              'rejected': 0,
-              'cancelled': 0,
-              'totalAmount': 0.0,
-            },
-            "count": 0
-          };
-        }
+      if (response["success"] == true) {
+        devLog('✅ تم جلب البيانات بنجاح');
+        return response;
       } else {
-        devLog('❌ استجابة غير صالحة: $response');
+        devLog('❌ فشل في جلب البيانات: ${response["message"]}');
         return {
           "success": false,
-          "message": "استجابة غير صالحة من الخادم",
+          "message": response["message"] ?? "فشل في جلب البيانات",
           "requests": [],
           "stats": {
             'total': 0,
@@ -54,7 +35,7 @@ class FinancialRequestApi {
           "count": 0
         };
       }
-    } catch (e) {
+        } catch (e) {
       devLog('❌ خطأ في getAllFinancialRequests: $e');
       return {
         "success": false,
@@ -88,15 +69,8 @@ class FinancialRequestApi {
 
       devLog('📊 استجابة الموافقة: ${response.toString()}');
 
-      if (response is Map<String, dynamic>) {
-        return response;
-      } else {
-        return {
-          "success": false,
-          "message": "استجابة غير صالحة من الخادم"
-        };
-      }
-    } catch (e) {
+      return response;
+        } catch (e) {
       devLog('❌ خطأ في approveLoanRequest: $e');
       return {
         "success": false,
@@ -120,15 +94,8 @@ class FinancialRequestApi {
 
       devLog('📊 استجابة الرفض: ${response.toString()}');
 
-      if (response is Map<String, dynamic>) {
-        return response;
-      } else {
-        return {
-          "success": false,
-          "message": "استجابة غير صالحة من الخادم"
-        };
-      }
-    } catch (e) {
+      return response;
+        } catch (e) {
       devLog('❌ خطأ في rejectLoanRequest: $e');
       return {
         "success": false,
@@ -157,15 +124,8 @@ class FinancialRequestApi {
 
       devLog('📊 استجابة الإلغاء: ${response.toString()}');
 
-      if (response is Map<String, dynamic>) {
-        return response;
-      } else {
-        return {
-          "success": false,
-          "message": "استجابة غير صالحة من الخادم"
-        };
-      }
-    } catch (e) {
+      return response;
+        } catch (e) {
       devLog('❌ خطأ في cancelFinancialRequest: $e');
       return {
         "success": false,

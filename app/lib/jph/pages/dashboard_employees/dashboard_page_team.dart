@@ -1,7 +1,5 @@
 import 'dart:async';
 import '../../../core/web_push.dart';
-import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -19,8 +17,6 @@ import '../selfie_preview_page.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/glass_bottom_nav.dart';
 import '../profile/profile_page.dart';
-import '../settings/settings_page.dart';
-import '../id_card_page.dart';
 import '../leave_request_page.dart';
 import 'break_alert_dialog_team.dart';
 import 'fingerprint_config_team.dart';
@@ -657,7 +653,6 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         );
 
       case DashMode.check:
-      default:
         return StatRightCardModel.check(
           checkTime: state.checkInTime,
           checkOutTime: state.checkOutTime,
@@ -725,7 +720,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         // the location check first (several readings, settled, judged against the office — LocationGate)
         if (!PlatformInfo.isWindows) {
           final gate = await LocationGate.run(currentContext);
-          if (!gate.go || !mounted) {
+          if (!gate.go || !currentContext.mounted) {
             _cameraInUse = false;
             return;
           }
@@ -779,7 +774,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         return;
       }
 
-      if (!mounted) {
+      if (!currentContext.mounted) {
         _cameraInUse = false;
         return;
       }
@@ -791,6 +786,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
 
         await Future.wait([loadToday(), loadMonth()]);
 
+        if (!currentContext.mounted) return;
         ScaffoldMessenger.of(currentContext).showSnackBar(
           SnackBar(
             content: Text(res["message"] ?? AppLocalizations.of(currentContext, 'operation_success')),
@@ -798,6 +794,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
           ),
         );
       } else {
+        if (!currentContext.mounted) return;
         ScaffoldMessenger.of(currentContext).showSnackBar(
           SnackBar(
             content: Text(res["message"] ?? AppLocalizations.of(currentContext, 'operation_failed')),
@@ -806,7 +803,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         );
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!currentContext.mounted) return;
       ScaffoldMessenger.of(currentContext).showSnackBar(
         SnackBar(
           content: Text("${AppLocalizations.of(currentContext, 'error_occurred')}: ${e.toString()}"),
@@ -891,6 +888,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
 
     final capture = await _cameraService.captureWithLocation(currentContext);
 
+    if (!currentContext.mounted) return null;
     final approved = await Navigator.push(
       currentContext,
       MaterialPageRoute(
@@ -925,6 +923,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         await _clearBreakStart();
         _localBreakStart = null;
 
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(res["message"] ?? AppLocalizations.of(context, 'operation_success')),
@@ -1142,7 +1141,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
           children: [
             GestureDetector(
               onTap: () async {
-                final result = await Navigator.push(
+                await Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => NotificationsPage(
@@ -1325,21 +1324,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
         builder: (context, appController, _) {
           final isDark = appController.isDark;
 
-          Widget _fallbackBackground(bool isDark) {
-            return Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: isDark
-                      ? [Colors.black87, Ar.grey[900]!]
-                      : [Ar.info[50]!, Colors.white],
-                ),
-              ),
-            );
-          }
-
-          Widget _buildBackground(bool isDark) => AppBackdrop(isDark: isDark);
+          Widget buildBackground(bool isDark) => AppBackdrop(isDark: isDark);
 
           return Directionality(
             textDirection: appController.isRTL ? TextDirection.rtl : TextDirection.ltr,
@@ -1348,7 +1333,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
               body: Stack(
                 children: [
                   Positioned.fill(
-                    child: _buildBackground(isDark),
+                    child: buildBackground(isDark),
                   ),
 
                   Center(
@@ -1382,61 +1367,4 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
       },
     );
   }
-}
-
-class _DashboardCirclePainter extends CustomPainter {
-  final bool isDark;
-
-  _DashboardCirclePainter({this.isDark = false});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.width / 2;
-
-    final orangePaint = Paint()
-      ..shader = LinearGradient(
-        colors: isDark
-            ? [Ar.amber, Ar.amber]
-            : [Ar.amber, Ar.amber],
-      ).createShader(Rect.fromCircle(center: center, radius: radius))
-      ..strokeWidth = 10
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      0,
-      math.pi,
-      false,
-      orangePaint,
-    );
-
-    final bluePaint = Paint()
-      ..shader = LinearGradient(
-        colors: isDark
-            ? [Ar.info.shade200, Ar.info.shade400]
-            : [Ar.info.shade300, Ar.info.shade700],
-      ).createShader(Rect.fromCircle(center: center, radius: radius))
-      ..strokeWidth = 10
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      math.pi,
-      math.pi,
-      false,
-      bluePaint,
-    );
-
-    final glowPaint = Paint()
-      ..color = (isDark ? Ar.info.shade200 : Ar.info).withOpacity(0.1)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 15.0);
-
-    canvas.drawCircle(center, radius + 5, glowPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

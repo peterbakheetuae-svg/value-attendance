@@ -29,9 +29,6 @@ class GlassMiniCard extends StatelessWidget {
     final isDark = appController.isDark;
 
     // 🔥 الألوان الديناميكية بناءً على الثيم
-    final defaultBgColor = isDark
-        ? AppColors.surfaceVariantDark.withOpacity(0.7)
-        : AppColors.surfaceVariantLight.withOpacity(0.7);
 
     final defaultTitleColor = isDark
         ? AppColors.onSurfaceVariantDark

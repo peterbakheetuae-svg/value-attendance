@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:url_launcher/url_launcher.dart'; // 🔥 استيراد الحزمة
-import '../../theme/app_colors.dart';
 import '../../l10n/app_localizations.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
@@ -41,7 +40,6 @@ class _AttendanceExpandableCardsState extends State<AttendanceExpandableCards> {
 
         // فتح تطبيق الخرائط
         final googleMapsUrl = 'https://www.google.com/maps/search/?api=1&query=$lat,$lng';
-        final appleMapsUrl = 'https://maps.apple.com/?q=$lat,$lng';
 
         final url = Uri.parse(googleMapsUrl);
 
@@ -116,7 +114,6 @@ class AttendanceExpandableCard extends StatelessWidget {
     final lateLabel = AppLocalizations.of(context, 'late_time');
     final project = AppLocalizations.of(context, 'project');
     final location = AppLocalizations.of(context, 'location');
-    final breakTime = AppLocalizations.of(context, 'break');
     final ceoConfirm = AppLocalizations.of(context, 'ceo_confirm');
 
     // 🔥 تحديد لون الحالة
@@ -142,7 +139,7 @@ class AttendanceExpandableCard extends StatelessWidget {
     }
 
     // 🔥 دالة مساعدة لبناء عنصر التفاصيل
-    Widget _buildDetailItem({
+    Widget buildDetailItem({
       required IconData icon,
       required String label,
       required String value,
@@ -189,7 +186,7 @@ class AttendanceExpandableCard extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Image.network(imageUrl!),
+                                  Image.network(imageUrl),
                                   TextButton(
                                     onPressed: () => Navigator.pop(dialogContext),
                                     child: Text(AppLocalizations.of(context, 'close')),
@@ -260,7 +257,7 @@ class AttendanceExpandableCard extends StatelessWidget {
     }
 
     // 🔥 دالة مساعدة لبناء قسم
-    Widget _buildSection({
+    Widget buildSection({
       required String title,
       required List<Widget> items,
     }) {
@@ -288,7 +285,7 @@ class AttendanceExpandableCard extends StatelessWidget {
       );
     }
 
-    String _formatImage(String? imageUrl) {
+    String formatImage(String? imageUrl) {
       if (imageUrl == null || imageUrl.isEmpty || imageUrl == '--') {
         return 'لا توجد صورة';
       }
@@ -296,7 +293,7 @@ class AttendanceExpandableCard extends StatelessWidget {
     }
 
     // 🔥 التحقق من تنسيق الإحداثيات
-    bool _isValidCoordinates(String? location) {
+    bool isValidCoordinates(String? location) {
       if (location == null || location.isEmpty || location == '--') {
         return false;
       }
@@ -378,32 +375,32 @@ class AttendanceExpandableCard extends StatelessWidget {
                 child: Column(
                   children: [
                     // 🔥 قسم الحضور
-                    _buildSection(
+                    buildSection(
                       title: startTime,
                       items: [
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.access_time,
                           label: 'الوقت',
                           value: dayData['startTime'] ?? '--',
                         ),
-                        if (_formatImage(dayData['startImage']) != 'لا توجد صورة')
-                          _buildDetailItem(
+                        if (formatImage(dayData['startImage']) != 'لا توجد صورة')
+                          buildDetailItem(
                             icon: Icons.photo,
                             label: 'الصورة',
-                            value: _formatImage(dayData['startImage']),
+                            value: formatImage(dayData['startImage']),
                             isImage: true,
                             imageUrl: dayData['startImage']?.toString(),
                           ),
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.location_on,
                           label: location,
-                          value: _isValidCoordinates(dayData['startLocation'])
+                          value: isValidCoordinates(dayData['startLocation'])
                               ? 'عرض الموقع على الخريطة'
                               : (dayData['startLocation'] ?? '--'),
-                          isLocation: _isValidCoordinates(dayData['startLocation']),
+                          isLocation: isValidCoordinates(dayData['startLocation']),
                           locationData: dayData['startLocation']?.toString(),
                         ),
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.verified,
                           label: ceoConfirm,
                           value: dayData['startCeoConfirm'] ?? '--',
@@ -417,11 +414,11 @@ class AttendanceExpandableCard extends StatelessWidget {
                     const SizedBox(height: 16),
 
                     // 🔥 سجل الخروجات والأذونات (بين الحضور والانصراف): خرج الساعة كام ورجع الساعة كام
-                    _buildSection(
+                    buildSection(
                       title: 'سجل الخروجات والأذونات',
                       items: [
                         if ((dayData['outings'] is List ? dayData['outings'] as List : const []).isEmpty)
-                          _buildDetailItem(icon: Icons.directions_walk_rounded, label: 'لا يوجد', value: '--'),
+                          buildDetailItem(icon: Icons.directions_walk_rounded, label: 'لا يوجد', value: '--'),
                         for (final o in (dayData['outings'] is List ? dayData['outings'] as List : const []).whereType<Map>()) ...[
                           Padding(
                             padding: const EdgeInsets.only(top: 2, bottom: 6),
@@ -433,8 +430,8 @@ class AttendanceExpandableCard extends StatelessWidget {
                                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: isDark ? Colors.white : Colors.black87)),
                             ]),
                           ),
-                          _buildDetailItem(icon: Icons.logout_rounded, label: 'وقت الخروج', value: '${o['out'] ?? '--'}'),
-                          _buildDetailItem(
+                          buildDetailItem(icon: Icons.logout_rounded, label: 'وقت الخروج', value: '${o['out'] ?? '--'}'),
+                          buildDetailItem(
                             icon: Icons.login_rounded,
                             label: 'وقت العودة',
                             value: '${o['back'] ?? ''}'.isNotEmpty ? '${o['back']}' : 'لسه مرجعش (المتوقع ${o['expected'] ?? '--'})',
@@ -447,32 +444,32 @@ class AttendanceExpandableCard extends StatelessWidget {
                     const SizedBox(height: 16),
 
                     // 🔥 قسم الانصراف
-                    _buildSection(
+                    buildSection(
                       title: endTime,
                       items: [
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.access_time,
                           label: 'الوقت',
                           value: dayData['endTime'] ?? '--',
                         ),
-                        if (_formatImage(dayData['endImage']) != 'لا توجد صورة')
-                          _buildDetailItem(
+                        if (formatImage(dayData['endImage']) != 'لا توجد صورة')
+                          buildDetailItem(
                             icon: Icons.photo,
                             label: 'الصورة',
-                            value: _formatImage(dayData['endImage']),
+                            value: formatImage(dayData['endImage']),
                             isImage: true,
                             imageUrl: dayData['endImage']?.toString(),
                           ),
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.location_on,
                           label: location,
-                          value: _isValidCoordinates(dayData['endLocation'])
+                          value: isValidCoordinates(dayData['endLocation'])
                               ? 'عرض الموقع على الخريطة'
                               : (dayData['endLocation'] ?? '--'),
-                          isLocation: _isValidCoordinates(dayData['endLocation']),
+                          isLocation: isValidCoordinates(dayData['endLocation']),
                           locationData: dayData['endLocation']?.toString(),
                         ),
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.verified,
                           label: ceoConfirm,
                           value: dayData['endCeoConfirm'] ?? '--',
@@ -510,10 +507,10 @@ class AttendanceExpandableCard extends StatelessWidget {
 
                     // a late arrival that was deducted: the deduction instead of the working hours
                     if (lateDeductionOf(dayData) > 0)
-                      _buildSection(
+                      buildSection(
                         title: 'خصم التأخير',
                         items: [
-                          _buildDetailItem(
+                          buildDetailItem(
                             icon: Icons.money_off_rounded,
                             label: 'مبلغ الخصم',
                             value: '${_money(lateDeductionOf(dayData))} ج.م',
@@ -523,15 +520,15 @@ class AttendanceExpandableCard extends StatelessWidget {
                       )
                     else
                     // 🔥 مواعيد الدوام المطلوبة
-                    _buildSection(
+                    buildSection(
                       title: 'مواعيد العمل',
                       items: [
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.login_rounded,
                           label: 'بداية العمل',
                           value: '${dayData['scheduleStart'] ?? '--'}',
                         ),
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.logout_rounded,
                           label: 'نهاية العمل',
                           value: '${dayData['scheduleEnd'] ?? '--'}',
@@ -542,22 +539,22 @@ class AttendanceExpandableCard extends StatelessWidget {
                     const SizedBox(height: 16),
 
                     // 🔥 قسم ملخص العمل
-                    _buildSection(
+                    buildSection(
                       title: 'ملخص العمل',
                       items: [
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.timer,
                           label: workHours,
                           value: dayData['workHours'] ?? '--',
                           valueColor: Ar.info,
                         ),
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.timer_outlined,
                           label: lateLabel,
                           value: dayData['lateTime'] ?? '--',
                           valueColor: Ar.amber,
                         ),
-                        _buildDetailItem(
+                        buildDetailItem(
                           icon: Icons.work,
                           label: project,
                           value: '${dayData['projectName']}',

@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../services/app_controller.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
-import '../../widgets/side_sheet.dart';
 import 'lead_page.dart';
 import 'leads_api.dart';
 import 'leads_extra.dart';
@@ -222,7 +221,7 @@ class _LeadsReportsPageState extends State<LeadsReportsPage> {
 
   List<Widget> _campaigns(bool isDark) {
     final c = ll(_d['campaigns']);
-    String opt(Object? v, {bool money = false, bool pct = false}) => v == null ? '—' : money ? JphUi.money(v) : pct ? '${v}%' : '$v';
+    String opt(Object? v, {bool money = false, bool pct = false}) => v == null ? '—' : money ? JphUi.money(v) : pct ? '$v%' : '$v';
     return [
       if (c.isEmpty) Text(tr('مفيش حملات في الفترة دي — ضيفها من الإعدادات'), style: TextStyle(color: JphUi.sub(isDark))),
       if (c.isNotEmpty)

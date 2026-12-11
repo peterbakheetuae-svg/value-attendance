@@ -187,7 +187,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
           backgroundColor: Colors.transparent,
           appBar: AppBar(
             title: Text(
-              AppLocalizations.of(context, 'notification_settings') ?? 'إعدادات الإشعارات',
+              AppLocalizations.of(context, 'notification_settings'),
               style: TextStyle(color: isDark ? Colors.white : Colors.black),
             ),
             backgroundColor: Colors.transparent,
@@ -215,7 +215,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        AppLocalizations.of(context, 'notification_status') ?? 'حالة الإشعارات',
+                        AppLocalizations.of(context, 'notification_status'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -225,32 +225,32 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       const SizedBox(height: 16),
                       _buildStatusRow(
                         '🔑',
-                        AppLocalizations.of(context, 'fcm_token') ?? 'FCM Token',
+                        AppLocalizations.of(context, 'fcm_token'),
                         _status['hasToken'] == true ? '✅ موجود' : '❌ غير موجود',
                         _status['hasToken'] == true ? Ar.green : Ar.red,
                       ),
                       _buildStatusRow(
                         '📤',
-                        AppLocalizations.of(context, 'token_sent_to_server') ?? 'تم إرسال التوكن للخادم',
+                        AppLocalizations.of(context, 'token_sent_to_server'),
                         _status['tokenSentToServer'] == true ? '✅ نعم' : '❌ لا',
                         _status['tokenSentToServer'] == true ? Ar.green : Ar.red,
                       ),
                       _buildStatusRow(
                         '👤',
-                        AppLocalizations.of(context, 'sent_for_current_user') ?? 'مرسل للمستخدم الحالي',
+                        AppLocalizations.of(context, 'sent_for_current_user'),
                         _status['tokenSentForCurrentUser'] == true ? '✅ نعم' : '❌ لا',
                         _status['tokenSentForCurrentUser'] == true ? Ar.green : Ar.red,
                       ),
                       _buildStatusRow(
                         '🔔',
-                        AppLocalizations.of(context, 'notifications_enabled') ?? 'الإشعارات مفعلة',
+                        AppLocalizations.of(context, 'notifications_enabled'),
                         _status['notificationsEnabled'] == true ? '✅ نعم' : '❌ لا',
                         _status['notificationsEnabled'] == true ? Ar.green : Ar.red,
                       ),
                       if (_status['tokenPreview'] != null) ...[
                         const SizedBox(height: 8),
                         Text(
-                          '${AppLocalizations.of(context, 'token_preview') ?? 'التوكن'}: ${_status['tokenPreview']}',
+                          '${AppLocalizations.of(context, 'token_preview')}: ${_status['tokenPreview']}',
                           style: TextStyle(
                             fontSize: 12,
                             color: isDark ? Colors.white70 : Ar.grey[700],
@@ -284,7 +284,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          AppLocalizations.of(context, 'recommendations') ?? 'التوصيات',
+                          AppLocalizations.of(context, 'recommendations'),
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -314,7 +314,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                               ],
                             ),
                           );
-                        }).toList(),
+                        }),
                       ],
                     ),
                   ),
@@ -329,7 +329,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        AppLocalizations.of(context, 'settings') ?? 'الإعدادات',
+                        AppLocalizations.of(context, 'settings'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -339,7 +339,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       const SizedBox(height: 16),
                       SwitchListTile(
                         title: Text(
-                          AppLocalizations.of(context, 'push_notifications') ?? 'الإشعارات الفورية',
+                          AppLocalizations.of(context, 'push_notifications'),
                           style: TextStyle(color: isDark ? Colors.white : Colors.black),
                         ),
                         value: _settings['pushEnabled'] ?? true,
@@ -348,7 +348,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       ),
                       SwitchListTile(
                         title: Text(
-                          AppLocalizations.of(context, 'notification_sound') ?? 'الصوت',
+                          AppLocalizations.of(context, 'notification_sound'),
                           style: TextStyle(color: isDark ? Colors.white : Colors.black),
                         ),
                         value: _settings['soundEnabled'] ?? true,
@@ -357,7 +357,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       ),
                       SwitchListTile(
                         title: Text(
-                          AppLocalizations.of(context, 'notification_vibration') ?? 'الاهتزاز',
+                          AppLocalizations.of(context, 'notification_vibration'),
                           style: TextStyle(color: isDark ? Colors.white : Colors.black),
                         ),
                         value: _settings['vibrationEnabled'] ?? true,
@@ -378,7 +378,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        AppLocalizations.of(context, 'actions') ?? 'الإجراءات',
+                        AppLocalizations.of(context, 'actions'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -389,8 +389,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       // إعادة تفعيل الإشعارات (من الأولى)
                       PrimaryButton(
                         label: _reactivating
-                            ? (AppLocalizations.of(context, 'reactivating') ?? 'جاري إعادة التفعيل...')
-                            : (AppLocalizations.of(context, 'reactivate_notifications') ?? 'إعادة تفعيل الإشعارات'),
+                            ? (AppLocalizations.of(context, 'reactivating'))
+                            : (AppLocalizations.of(context, 'reactivate_notifications')),
                         color: AppColors.primary,
                         loading: _reactivating,
                         onTap: _reactivateNotifications,
@@ -399,8 +399,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       // إعادة فحص الحالة (من الثانية)
                       PrimaryButton(
                         label: _checkingStatus
-                            ? (AppLocalizations.of(context, 'checking') ?? 'جاري الفحص...')
-                            : (AppLocalizations.of(context, 'recheck_status') ?? 'إعادة فحص الحالة'),
+                            ? (AppLocalizations.of(context, 'checking'))
+                            : (AppLocalizations.of(context, 'recheck_status')),
                         color: Ar.info,
                         loading: _checkingStatus,
                         onTap: _checkNotificationStatus,
@@ -409,8 +409,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       // إرسال التوكن يدوياً (من الثانية)
                       PrimaryButton(
                         label: _sendingToken
-                            ? (AppLocalizations.of(context, 'sending') ?? 'جاري الإرسال...')
-                            : (AppLocalizations.of(context, 'send_token_manually') ?? 'إرسال التوكن يدوياً'),
+                            ? (AppLocalizations.of(context, 'sending'))
+                            : (AppLocalizations.of(context, 'send_token_manually')),
                         color: Ar.amber,
                         loading: _sendingToken,
                         onTap: _sendTokenManually,
@@ -421,7 +421,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                         child: TextButton(
                           onPressed: _clearLocalNotifications,
                           child: Text(
-                            AppLocalizations.of(context, 'clear_local_notifications') ?? 'مسح الإشعارات المحلية',
+                            AppLocalizations.of(context, 'clear_local_notifications'),
                             style: TextStyle(color: isDark ? Colors.white70 : Ar.grey[700]),
                           ),
                         ),
@@ -440,7 +440,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        AppLocalizations.of(context, 'tips_and_info') ?? 'نصائح ومعلومات',
+                        AppLocalizations.of(context, 'tips_and_info'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -475,7 +475,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                                 ),
                                 if (widget.role.isNotEmpty)
                                   Text(
-                                    '${AppLocalizations.of(context, 'role') ?? 'الدور'}: ${widget.role}',
+                                    '${AppLocalizations.of(context, 'role')}: ${widget.role}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: isDark ? Colors.white70 : Ar.grey[600],
@@ -490,29 +490,29 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       // نصائح
                       _buildTipItem(
                         icon: Icons.settings,
-                        title: AppLocalizations.of(context, 'tip_enable_in_settings') ?? 'تفعيل الإشعارات في إعدادات الهاتف',
-                        description: AppLocalizations.of(context, 'tip_enable_in_settings_desc') ?? 'تأكد من تفعيل الإشعارات للتطبيق في إعدادات الهاتف',
+                        title: AppLocalizations.of(context, 'tip_enable_in_settings'),
+                        description: AppLocalizations.of(context, 'tip_enable_in_settings_desc'),
                         isDark: isDark,
                       ),
                       const SizedBox(height: 8),
                       _buildTipItem(
                         icon: Icons.wifi,
-                        title: AppLocalizations.of(context, 'tip_internet') ?? 'الاتصال بالإنترنت',
-                        description: AppLocalizations.of(context, 'tip_internet_desc') ?? 'تأكد من اتصال الهاتف بالإنترنت عند إرسال التوكن',
+                        title: AppLocalizations.of(context, 'tip_internet'),
+                        description: AppLocalizations.of(context, 'tip_internet_desc'),
                         isDark: isDark,
                       ),
                       const SizedBox(height: 8),
                       _buildTipItem(
                         icon: Icons.update,
-                        title: AppLocalizations.of(context, 'tip_update') ?? 'تحديث التطبيق',
-                        description: AppLocalizations.of(context, 'tip_update_desc') ?? 'تأكد من أنك تستخدم آخر نسخة من التطبيق',
+                        title: AppLocalizations.of(context, 'tip_update'),
+                        description: AppLocalizations.of(context, 'tip_update_desc'),
                         isDark: isDark,
                       ),
                       const SizedBox(height: 8),
                       _buildTipItem(
                         icon: Icons.restart_alt,
-                        title: AppLocalizations.of(context, 'tip_restart') ?? 'إعادة تشغيل التطبيق',
-                        description: AppLocalizations.of(context, 'tip_restart_desc') ?? 'حاول إعادة تشغيل التطبيق إذا استمرت المشكلة',
+                        title: AppLocalizations.of(context, 'tip_restart'),
+                        description: AppLocalizations.of(context, 'tip_restart_desc'),
                         isDark: isDark,
                       ),
                     ],

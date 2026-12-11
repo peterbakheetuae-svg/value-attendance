@@ -9,7 +9,6 @@ import '../../services/employees_api.dart';
 import '../../services/api_service.dart';
 import '../../widgets/employee_files.dart';
 import '../../widgets/glass_ui_widgets.dart';
-import '../../l10n/app_localizations.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/glass_ui.dart';
@@ -76,7 +75,6 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
   // قوائم الخيارات
   final List<String> _accountingTypes = ['شهرى'];
   final List<String> _leaveDays = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
-  final List<String> _workHoursList = ['10 ساعات', '9 ساعات', '8 ساعات', '7 ساعات', '6 ساعات'];
   final List<String> _multipliers = ['1', '1.25', '1.5', '2'];
   final List<String> _statuses = ['على رأس العمل', 'تم التصفيه', 'إجازة'];
 
@@ -223,6 +221,7 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
         });
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('خطأ في اختيار الصورة: $e'),
@@ -394,6 +393,7 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
           );
         }
 
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('تم إضافة الموظف بنجاح - الرقم التعريفي: $newUid'),
@@ -405,8 +405,10 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
           widget.onEmployeeAdded!();
         }
 
+        if (!mounted) return;
         Navigator.pop(context, true);
       } else {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(response["message"] ?? 'فشل في إضافة الموظف'),
@@ -415,6 +417,7 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('خطأ في الإضافة: $e'),

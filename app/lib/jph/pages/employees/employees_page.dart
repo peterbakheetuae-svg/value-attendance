@@ -232,6 +232,7 @@ class _EmployeesPageState extends State<EmployeesPage> {
         );
         await _loadEmployees();
       } else {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(response["message"] ?? 'فشل في تغيير الوضع'),
@@ -297,7 +298,7 @@ class _EmployeesPageState extends State<EmployeesPage> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              AppLocalizations.of(context, 'employees') ?? 'الموظفين',
+                              AppLocalizations.of(context, 'employees'),
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
@@ -335,7 +336,7 @@ class _EmployeesPageState extends State<EmployeesPage> {
                           AppSearchField(
                             isDark: isDark,
                             controller: _searchCtl,
-                            hint: AppLocalizations.of(context, 'search_employees') ?? 'ابحث عن موظف',
+                            hint: AppLocalizations.of(context, 'search_employees'),
                             onChanged: (value) {
                               setState(() {
                                 _searchQuery = value;
@@ -440,8 +441,8 @@ class _EmployeesPageState extends State<EmployeesPage> {
                             const SizedBox(height: 16),
                             Text(
                               _searchQuery.isEmpty && _selectedFilter == 'الكل'
-                                  ? AppLocalizations.of(context, 'no_employees_found') ?? 'لا يوجد موظفين'
-                                  : AppLocalizations.of(context, 'no_results') ?? 'لا توجد نتائج',
+                                  ? AppLocalizations.of(context, 'no_employees_found')
+                                  : AppLocalizations.of(context, 'no_results'),
                               style: TextStyle(
                                 fontSize: 16,
                                 color: isDark ? Colors.white70 : Ar.grey[600],
@@ -514,8 +515,6 @@ class _EmployeesPageState extends State<EmployeesPage> {
     final role = (employee['position'] ?? employee['role'])?.toString() ?? 'غير محدد';
     final active = employee['active'] == true;
     final photo = employee['photo']?.toString() ?? '';
-    final dailyRate = employee['dailyRate']?.toString() ?? '0';
-    final salary = employee['salary']?.toString() ?? '0';
     final phone = employee['phone']?.toString() ?? '';
     final status = employee['status']?.toString() ?? '';
     final level = employee['level']?.toString() ?? '';

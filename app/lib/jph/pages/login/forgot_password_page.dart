@@ -57,7 +57,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          title: Text(AppLocalizations.of(context, 'forgot_password') ?? 'نسيت كلمة المرور'),
+          title: Text(AppLocalizations.of(context, 'forgot_password')),
           backgroundColor: Colors.transparent,
           elevation: 0,
         ),
@@ -87,7 +87,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     ),
                     const SizedBox(height: 24),
                     PrimaryButton(
-                      label: _loading ? 'جاري الإرسال...' : (AppLocalizations.of(context, 'send_reset_code') ?? 'إرسال الرمز'),
+                      label: _loading ? 'جاري الإرسال...' : (AppLocalizations.of(context, 'send_reset_code')),
                       color: primaryColor,
                       loading: _loading,
                       onTap: _sendCode,

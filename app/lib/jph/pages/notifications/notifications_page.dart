@@ -463,9 +463,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
         final isRTL = appController.isRTL;
 
         final textColor = isDark ? AppColors.onSurfaceDark : AppColors.onSurfaceLight;
-        final subduedTextColor = isDark
-            ? AppColors.onSurfaceVariantDark
-            : AppColors.onSurfaceVariantLight;
 
         return AppBackground(
           child: Directionality(

@@ -4,11 +4,9 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import '../services/app_controller.dart';
 import '../l10n/app_localizations.dart';
-import '../services/session_service.dart';
-import '../theme/app_colors.dart';
-import '../pages/attendance/attendance_report_page.dart'; // 🔥 استيراد صفحة تقارير الحضور الجديدة
+// 🔥 استيراد صفحة تقارير الحضور الجديدة
 import '../services/api_service.dart';
-import '../pages/employees/employees_page.dart'; // أو المسار الصحيح
+// أو المسار الصحيح
 import 'app_nav.dart';
 import 'app_menu.dart';
 import 'glass_ui.dart';

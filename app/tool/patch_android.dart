@@ -177,7 +177,7 @@ void main() {
     // one fixed release key (android/key.properties, written by CI from the repository secret) so every
     // update installs over the previous app; without it the build stays debug-signed as before
     if (kts && !t.contains('key.properties')) {
-      t = 'import java.util.Properties\n' + t;
+      t = 'import java.util.Properties\n$t';
       t = t.replaceFirst(RegExp(r'^android\s*\{', multiLine: true),
           'val keyProps = Properties().apply { val kf = rootProject.file("key.properties"); if (kf.exists()) kf.inputStream().use { load(it) } }\n\n'
           'android {\n'

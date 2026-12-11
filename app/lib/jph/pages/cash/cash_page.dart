@@ -649,10 +649,6 @@ class _TransfersTab extends StatefulWidget {
 class _TransfersTabState extends State<_TransfersTab> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
-  // طلب تحويل (HR يطلب من المكتب) / طلب توريد (المدير يطلب من الـ HR)
-  late String _dir = widget.can['hrDesk'] == true ? 'office_to_hr' : 'hr_to_office';
-  final _amount = TextEditingController(), _reason = TextEditingController();
-  bool _saving = false;
 
   Map<String, (String, IconData)> get _kinds => {
         if (widget.can['office'] == true) 'hr_to_office': ('طلب توريد أموال', Icons.call_made_rounded),
@@ -684,21 +680,6 @@ class _TransfersTabState extends State<_TransfersTab> {
     await showBankMoveSheet(context, widget.isDark);
     await _load();
     await widget.onChanged();
-  }
-
-  Future<void> _send() async {
-    setState(() => _saving = true);
-    final r = await _post('/cash/transfers', {'direction': _dir, 'amount': num.tryParse(_amount.text.trim()), 'reason': _reason.text.trim()},
-        ok: 'اتبعت الطلب ✅');
-    if (!mounted) return;
-    setState(() => _saving = false);
-    JphUi.toast(context, r);
-    if (r['success'] == true) {
-      _amount.clear();
-      _reason.clear();
-      await _load();
-      await widget.onChanged();
-    }
   }
 
   @override
@@ -1314,7 +1295,7 @@ class _FixedExpensesState extends State<_FixedExpenses> {
               ], selected: cur, icon: Icons.category_rounded);
               if (v == null) return;
               if (v == '__other') {
-                if (!context.mounted) return;
+                if (!mounted) return;
                 final t = await _askText(context, isDark, 'اسم البند', cur);
                 if (t != null && t.trim().isNotEmpty) setS(() => category.text = t.trim());
               } else {

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
-import 'dart:async';
 
 import '../../../core/i18n.dart';
 import '../../services/app_controller.dart';
@@ -59,13 +58,13 @@ class _TermsPageState extends State<TermsPage> {
       context: context,
       builder: (context) => GlassAlertDialog(
         title: Text(
-          AppLocalizations.of(context, 'terms_and_conditions') ?? 'الشروط والأحكام',
+          AppLocalizations.of(context, 'terms_and_conditions'),
           style: TextStyle(
             color: isDark ? Colors.white : Colors.black,
           ),
         ),
         content: Text(
-          AppLocalizations.of(context, 'must_agree') ?? 'يجب الموافقة على الشروط والأحكام لاستخدام التطبيق',
+          AppLocalizations.of(context, 'must_agree'),
           style: TextStyle(
             color: isDark ? Ar.grey.shade300 : Ar.grey.shade700,
           ),
@@ -96,20 +95,20 @@ class _TermsPageState extends State<TermsPage> {
 
   void _copyTermsToClipboard(BuildContext context) {
     final termsText = '''
-${AppLocalizations.of(context, 'terms_title') ?? 'الشروط والأحكام'}
-${AppLocalizations.of(context, 'service_provider') ?? 'مزود الخدمة'}: $serviceProvider
-${AppLocalizations.of(context, 'last_updated') ?? 'آخر تحديث'}: $lastUpdated
+${AppLocalizations.of(context, 'terms_title')}
+${AppLocalizations.of(context, 'service_provider')}: $serviceProvider
+${AppLocalizations.of(context, 'last_updated')}: $lastUpdated
 
-${AppLocalizations.of(context, 'acceptance_of_terms_text') ?? 'باستخدامك تطبيق فاليو نيفو...'}
-${AppLocalizations.of(context, 'app_usage_text') ?? 'يُمنع النسخ أو التعديل...'}
-${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على المستخدمين الحفاظ على أمان أجهزتهم...'}
+${AppLocalizations.of(context, 'acceptance_of_terms_text')}
+${AppLocalizations.of(context, 'app_usage_text')}
+${AppLocalizations.of(context, 'user_responsibilities_text')}
 ''';
 
     Clipboard.setData(ClipboardData(text: termsText));
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${AppLocalizations.of(context, 'copied_to_clipboard') ?? 'تم النسخ إلى الحافظة'}'),
+        content: Text(AppLocalizations.of(context, 'copied_to_clipboard')),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
       ),
@@ -145,7 +144,7 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          AppLocalizations.of(context, 'terms_and_conditions') ?? 'الشروط والأحكام',
+                          AppLocalizations.of(context, 'terms_and_conditions'),
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -183,8 +182,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.check_circle,
-                          title: AppLocalizations.of(context, 'acceptance_of_terms') ?? 'القبول',
-                          content: AppLocalizations.of(context, 'acceptance_of_terms_text') ?? 'باستخدامك تطبيق فاليو نيفو...',
+                          title: AppLocalizations.of(context, 'acceptance_of_terms'),
+                          content: AppLocalizations.of(context, 'acceptance_of_terms_text'),
                           color: Ar.green,
                         ),
 
@@ -195,8 +194,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.app_settings_alt,
-                          title: AppLocalizations.of(context, 'app_usage') ?? 'استخدام التطبيق',
-                          content: AppLocalizations.of(context, 'app_usage_text') ?? 'يُمنع النسخ أو التعديل...',
+                          title: AppLocalizations.of(context, 'app_usage'),
+                          content: AppLocalizations.of(context, 'app_usage_text'),
                           color: Ar.info,
                         ),
 
@@ -207,8 +206,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.copyright,
-                          title: AppLocalizations.of(context, 'intellectual_property') ?? 'الملكية الفكرية',
-                          content: AppLocalizations.of(context, 'intellectual_property_text') ?? 'جميع حقوق الملكية الفكرية...',
+                          title: AppLocalizations.of(context, 'intellectual_property'),
+                          content: AppLocalizations.of(context, 'intellectual_property_text'),
                           color: Ar.accent,
                         ),
 
@@ -219,8 +218,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.people,
-                          title: AppLocalizations.of(context, 'user_responsibilities') ?? 'مسؤوليات المستخدم',
-                          content: AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على المستخدمين الحفاظ على أمان أجهزتهم...',
+                          title: AppLocalizations.of(context, 'user_responsibilities'),
+                          content: AppLocalizations.of(context, 'user_responsibilities_text'),
                           color: Ar.amber,
                         ),
 
@@ -231,8 +230,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.block,
-                          title: AppLocalizations.of(context, 'prohibited_activities') ?? 'الأنشطة المحظورة',
-                          content: AppLocalizations.of(context, 'prohibited_activities_text') ?? 'يحظر استخدام التطبيق لأي غرض غير قانوني...',
+                          title: AppLocalizations.of(context, 'prohibited_activities'),
+                          content: AppLocalizations.of(context, 'prohibited_activities_text'),
                           color: Ar.red,
                         ),
 
@@ -243,8 +242,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.update,
-                          title: AppLocalizations.of(context, 'app_modifications') ?? 'تعديلات التطبيق',
-                          content: AppLocalizations.of(context, 'app_modifications_text') ?? 'قد يقوم مزود الخدمة بتحديث أو تعديل...',
+                          title: AppLocalizations.of(context, 'app_modifications'),
+                          content: AppLocalizations.of(context, 'app_modifications_text'),
                           color: Ar.amber,
                         ),
 
@@ -255,8 +254,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.gavel,
-                          title: AppLocalizations.of(context, 'liability_limitation') ?? 'تحديد المسؤولية',
-                          content: AppLocalizations.of(context, 'liability_limitation_text') ?? 'لا يتحمل مزود الخدمة المسؤولية...',
+                          title: AppLocalizations.of(context, 'liability_limitation'),
+                          content: AppLocalizations.of(context, 'liability_limitation_text'),
                           color: Ar.tan,
                         ),
 
@@ -267,8 +266,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.exit_to_app,
-                          title: AppLocalizations.of(context, 'termination') ?? 'إنهاء الخدمة',
-                          content: AppLocalizations.of(context, 'termination_text') ?? 'يحق لمزود الخدمة إنهاء أو تعليق...',
+                          title: AppLocalizations.of(context, 'termination'),
+                          content: AppLocalizations.of(context, 'termination_text'),
                           color: Ar.grey,
                         ),
 
@@ -279,8 +278,8 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                           context: context,
                           isDark: isDark,
                           icon: Icons.balance,
-                          title: AppLocalizations.of(context, 'governing_law') ?? 'القانون الحاكم',
-                          content: AppLocalizations.of(context, 'governing_law_text') ?? 'تخضع هذه الشروط والأحكام للقوانين...',
+                          title: AppLocalizations.of(context, 'governing_law'),
+                          content: AppLocalizations.of(context, 'governing_law_text'),
                           color: Ar.accent,
                         ),
 
@@ -358,7 +357,7 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
 
           // العنوان
           Text(
-            AppLocalizations.of(context, 'terms_title') ?? 'الشروط والأحكام',
+            AppLocalizations.of(context, 'terms_title'),
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
@@ -379,7 +378,7 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
               ),
               const SizedBox(width: 8),
               Text(
-                '${AppLocalizations.of(context, 'service_provider') ?? 'مزود الخدمة'}: $serviceProvider',
+                '${AppLocalizations.of(context, 'service_provider')}: $serviceProvider',
                 style: TextStyle(
                   fontSize: 14,
                   color: isDark ? Ar.grey.shade300 : Ar.grey.shade600,
@@ -400,7 +399,7 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
               ),
               const SizedBox(width: 8),
               Text(
-                '${AppLocalizations.of(context, 'last_updated') ?? 'آخر تحديث'}: $lastUpdated',
+                '${AppLocalizations.of(context, 'last_updated')}: $lastUpdated',
                 style: TextStyle(
                   fontSize: 14,
                   color: isDark ? Ar.grey.shade300 : Ar.grey.shade600,
@@ -485,24 +484,24 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
   Widget _buildAdditionalInfo(BuildContext context, bool isDark) {
     final List<Map<String, dynamic>> additionalSections = [
       {
-        'title': AppLocalizations.of(context, 'data_privacy') ?? 'خصوصية البيانات',
+        'title': AppLocalizations.of(context, 'data_privacy'),
         'icon': Icons.privacy_tip,
         'color': Ar.green,
-        'content': AppLocalizations.of(context, 'data_privacy_text') ?? 'يتم التعامل مع بيانات المستخدم...',
+        'content': AppLocalizations.of(context, 'data_privacy_text'),
         'action': _openPrivacyPolicy,
       },
       {
-        'title': AppLocalizations.of(context, 'account_security') ?? 'أمان الحساب',
+        'title': AppLocalizations.of(context, 'account_security'),
         'icon': Icons.security,
         'color': Ar.info,
-        'content': AppLocalizations.of(context, 'account_security_text') ?? 'أنت مسؤول عن الحفاظ على سرية...',
+        'content': AppLocalizations.of(context, 'account_security_text'),
         'action': null,
       },
       {
-        'title': AppLocalizations.of(context, 'changes_to_terms') ?? 'تغييرات الشروط',
+        'title': AppLocalizations.of(context, 'changes_to_terms'),
         'icon': Icons.notifications_active,
         'color': Ar.amber,
-        'content': AppLocalizations.of(context, 'changes_to_terms_text') ?? 'تحتفظ الشركة بالحق في تحديث...',
+        'content': AppLocalizations.of(context, 'changes_to_terms_text'),
         'action': null,
       },
     ];
@@ -627,7 +626,7 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              AppLocalizations.of(context, 'read_accept') ?? 'يرجى قراءة وقبول الشروط والأحكام',
+              AppLocalizations.of(context, 'read_accept'),
               style: TextStyle(
                 fontSize: 14,
                 color: isDark ? Ar.grey.shade300 : Ar.grey.shade700,
@@ -675,7 +674,7 @@ ${AppLocalizations.of(context, 'user_responsibilities_text') ?? 'يجب على �
                 });
               },
               child: Text(
-                AppLocalizations.of(context, 'i_agree') ?? 'أوافق على الشروط',
+                AppLocalizations.of(context, 'i_agree'),
                 style: TextStyle(
                   fontSize: 16,
                   color: isDark ? Colors.white : Colors.black,

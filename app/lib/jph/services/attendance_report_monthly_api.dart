@@ -54,7 +54,7 @@ class AttendanceReportMonthlyApi {
     const stringKeys = ['lateHours'];
 
     // دالة مساعدة لتحويل النص العربي إلى double
-    double _parseArabicNumber(dynamic value) {
+    double parseArabicNumber(dynamic value) {
       if (value == null) return 0.0;
 
       String text = value.toString().trim();
@@ -92,7 +92,7 @@ class AttendanceReportMonthlyApi {
         // تحويل إلى int
         if (value is String) {
           // أولاً نحول إلى double ثم إلى int
-          final doubleVal = _parseArabicNumber(value);
+          final doubleVal = parseArabicNumber(value);
           converted[key] = doubleVal.toInt();
         } else if (value is int) {
           converted[key] = value;
@@ -104,7 +104,7 @@ class AttendanceReportMonthlyApi {
       } else if (doubleKeys.contains(key)) {
         // تحويل إلى double
         if (value is String) {
-          converted[key] = _parseArabicNumber(value);
+          converted[key] = parseArabicNumber(value);
         } else if (value is double) {
           converted[key] = value;
         } else if (value is int) {

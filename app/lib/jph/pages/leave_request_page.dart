@@ -11,9 +11,7 @@ import '../services/leave_request_api.dart';
 import '../services/employee_api.dart';
 import '../widgets/app_background.dart';
 import '../theme/app_colors.dart';
-import '../l10n/app_localizations.dart';
 import 'leave_summary.dart';
-import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import '../widgets/jph_form_ui.dart';
 import '../services/api_service.dart';
@@ -121,14 +119,6 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
       setState(() {
         _isLoadingEmployees = false;
       });
-    }
-  }
-
-  String _tr(String key) {
-    try {
-      return AppLocalizations.of(context, key);
-    } catch (e) {
-      return key;
     }
   }
 
@@ -1196,7 +1186,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
                           ),
                         ),
                       );
-                    }).toList(),
+                    }),
 
                     const SizedBox(height: 20),
                   ],
@@ -1527,42 +1517,6 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
         _selectedImage = File(image.path);
       });
     }
-  }
-
-  void _showInfoDialog() {
-    final appController = Provider.of<AppController>(context, listen: false);
-    final isRTL = appController.isRTL;
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return Directionality(
-          textDirection: isRTL ? ui.TextDirection.rtl : ui.TextDirection.ltr,
-          child: GlassAlertDialog(
-            title: const Text('معلومات عن طلب الإجازة'),
-            content: const Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text('• تأكد من صحة المعلومات قبل الإرسال'),
-                SizedBox(height: 8),
-                Text('• ستصلك رسالة تأكيد على البريد الإلكتروني'),
-                SizedBox(height: 8),
-                Text('• يمكنك متابعة حالة الطلب من قسم الإجازات'),
-                SizedBox(height: 8),
-                Text('• مدة المعالجة: 1-3 أيام عمل'),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('حسناً'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
   }
 
   Future<void> _submitLeaveRequest() async {

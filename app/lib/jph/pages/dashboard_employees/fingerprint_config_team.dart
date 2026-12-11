@@ -1,6 +1,5 @@
 import 'dart:math';
 import 'package:flutter/material.dart' hide Text;
-import 'package:flutter/rendering.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 

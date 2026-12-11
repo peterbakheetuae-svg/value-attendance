@@ -228,6 +228,7 @@ class _LeadWhatsAppState extends State<LeadWhatsApp> {
             final r = await lpost('/leads/${widget.lead['id']}/whatsapp', {'direction': 'in', 'body': t}, ok: tr('اتحفظ ✅'));
             if (!mounted) return;
             if (r['success'] == true) _reply.clear();
+            if (!context.mounted) return;
             JphUi.toast(context, r);
             _load();
           },

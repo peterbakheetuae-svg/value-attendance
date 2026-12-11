@@ -2,7 +2,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
-import '../../pages/employees/employees_page.dart';
 import '../../services/app_controller.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/app_colors.dart';
@@ -10,9 +9,6 @@ import '../../widgets/app_background.dart';
 import '../../widgets/glass_ui_widgets.dart';
 import '../../widgets/glass_bottom_nav.dart';
 import '../../services/profile_api.dart';
-import '../attendance/attendance_report_page.dart';
-import '../dashboard_employers/dashboard_page.dart';
-import '../settings/settings_page.dart';
 import 'edit_profile_page.dart';
 import '../../widgets/employee_files.dart';
 import '../../widgets/app_nav.dart';

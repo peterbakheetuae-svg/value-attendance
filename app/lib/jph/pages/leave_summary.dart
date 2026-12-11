@@ -13,9 +13,7 @@ import '../services/api_service.dart' show JphRouter;
 import '../services/jph_bridge.dart';
 import '../widgets/app_background.dart';
 import '../theme/app_colors.dart';
-import '../l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
-import 'attendance/attendance_filters.dart';
 import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
@@ -68,8 +66,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
 
   // For searching
   final TextEditingController _searchController = TextEditingController();
-  FocusNode _searchFocusNode = FocusNode();
-  bool _isSearching = false;
+  final FocusNode _searchFocusNode = FocusNode();
 
   // To track expanded state of each card
   Map<String, bool> _expandedCards = {};
@@ -639,8 +636,6 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
 
   Future<void> _updateLeaveStatus(
       String requestId, int index, String status) async {
-    final request = _filteredRequests[index];
-    final currentStatus = request['status']?.toString() ?? '';
 
     final appController = Provider.of<AppController>(context, listen: false);
     final isRTL = appController.isRTL;
@@ -796,6 +791,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('حدث خطأ أثناء التحديث: $e'),
@@ -1042,7 +1038,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
       if (e.isNotEmpty) filters.add('الموظف: ${e.first.value}');
     }
 
-    if (_monthOn) filters.add('التاريخ: ${_filterMonth}/${_filterYear}');
+    if (_monthOn) filters.add('التاريخ: $_filterMonth/$_filterYear');
 
     return filters.join(' • ');
   }
@@ -1701,7 +1697,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
     const SizedBox(height: 8),
     GestureDetector(
     onTap: () {
-    _showImageDialog(context, imageUrl!, isDark);
+    _showImageDialog(context, imageUrl, isDark);
     },
     child: Container(
     width: double.infinity,
@@ -1717,7 +1713,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
     child: ClipRRect(
     borderRadius: BorderRadius.circular(12),
     child: Image.network(
-    imageUrl!,
+    imageUrl,
     fit: BoxFit.cover,
     cacheWidth: 600, // a thumbnail
     loadingBuilder: (context, child, loadingProgress) {
@@ -2044,6 +2040,7 @@ void _showImageDialog(BuildContext context, String imageUrl, bool isDark) {
                           onTap: () async {
                             await Clipboard.setData(
                                 ClipboardData(text: imageUrl));
+                            if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text('تم نسخ رابط الصورة'),

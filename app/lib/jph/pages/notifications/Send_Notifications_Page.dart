@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 import '../../services/app_controller.dart';
 import '../../services/send_notification_api.dart';
 import '../../services/employees_api.dart';
@@ -748,7 +747,7 @@ class _SendNotificationsPageState extends State<SendNotificationsPage> {
               ),
             ),
           );
-        }).toList(),
+        }),
       ],
     );
   }

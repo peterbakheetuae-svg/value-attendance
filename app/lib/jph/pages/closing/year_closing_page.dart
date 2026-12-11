@@ -686,19 +686,24 @@ class _CategoryFigures extends StatelessWidget {
           _row(isDark, 'أموال الملاك (الأمانات) — النهارده', _money(_m(_m(f['payables'])['ownersTrust'])['total'])),
         ]);
       case 'projects':
-        for (final p in _l(_m(_m(f['projects'])['commissions'])['byProject']))
+        for (final p in _l(_m(_m(f['projects'])['commissions'])['byProject'])) {
           rows.add(_row(isDark, '${p['name']}', 'مستحق ${_money(p['due'])} • اتحصل ${_money(p['collected'])}'));
-        for (final p in _l(_m(_m(f['projects'])['box'])['projects']))
+        }
+        for (final p in _l(_m(_m(f['projects'])['box'])['projects'])) {
           rows.add(_row(isDark, 'أمانة: ${p['name']}', _money(p['inTrust'])));
+        }
         if (rows.isEmpty) rows.add(_empty(isDark, 'مفيش حركات مشاريع في السنة دي'));
       case 'partners':
       case 'profit':
         rows.add(_PartnersView(isDark: isDark, f: f));
       case 'assets':
         final a = _m(f['assets']);
-        for (final c in _l(a['custody']))
+        for (final c in _l(a['custody'])) {
           rows.add(_row(isDark, 'عهدة: ${c['type']}', 'معاهم ${c['held']} • اتسلّم ${c['assigned']} • رجع ${c['returned']} • مفقود ${c['lost']}'));
-        for (final x in _l(a['devices'])) rows.add(_row(isDark, 'جهاز ${x['type']} (${x['status']})', '${x['count']} (اتضاف ${x['added']})'));
+        }
+        for (final x in _l(a['devices'])) {
+          rows.add(_row(isDark, 'جهاز ${x['type']} (${x['status']})', '${x['count']} (اتضاف ${x['added']})'));
+        }
         rows.add(_note(isDark, 'مفيش سجل أصول ثابتة بقيم شراء أو إهلاك في السيستم: القيم والإهلاك غير متاحة.'));
       default:
         src.addAll([('ledger', 'كل حركات الخزن'), ('expenses', 'المصروفات'), ('payouts', 'الصرف')]);
@@ -1628,7 +1633,9 @@ class _ReportExport {
     add('ملخص', 'نتيجة السنة', f['result'] == null ? null : _m(f['result'])['net']);
     add('ملخص', 'المقبوضات', _m(f['cashFlow'])['receipts']);
     add('ملخص', 'المدفوعات', _m(f['cashFlow'])['payments']);
-    for (final c in _l(exp['byCategory'])) add('المصروفات', '${c['name']}', c['amount']);
+    for (final c in _l(exp['byCategory'])) {
+      add('المصروفات', '${c['name']}', c['amount']);
+    }
     for (final b in ['office', 'hr']) {
       final x = _m(t[b]);
       final n = b == 'office' ? 'خزنة المكتب' : 'خزنة المحاسب';
@@ -1641,8 +1648,12 @@ class _ReportExport {
     add('المستحقات', 'منها متأخر', _m(_m(f['receivables'])['installments'])['overdue']);
     add('الالتزامات', 'عمولات موظفين مستحقة', _m(f['payables'])['employeeCommissions']);
     add('الموظفين', 'سلف لسه هتتخصم', _m(_m(f['employees'])['advancesOutstanding'])['total']);
-    for (final x in _l(_m(_m(f['employees'])['advancesOutstanding'])['byEmployee'])) add('سلف', '${x['name']}', x['amount']);
-    for (final x in _l(_m(_m(f['employees'])['commissionsUnpaid'])['byEmployee'])) add('عمولات مستحقة', '${x['name']}', x['amount']);
+    for (final x in _l(_m(_m(f['employees'])['advancesOutstanding'])['byEmployee'])) {
+      add('سلف', '${x['name']}', x['amount']);
+    }
+    for (final x in _l(_m(_m(f['employees'])['commissionsUnpaid'])['byEmployee'])) {
+      add('عمولات مستحقة', '${x['name']}', x['amount']);
+    }
     final p = _m(f['partners']);
     for (final x in _l(p['list'])) {
       add('الشركاء', '${x['name']} — أول السنة', x['opening']);
@@ -1664,9 +1675,13 @@ class _ReportExport {
       out.add(['التسويات', '#${r['refNo']} ${_recTypes[r['type']] ?? r['type']} — ${r['reason']}',
         '${r['redacted'] == true ? 'محجوب' : r['amount']} • ${(_recStatus[r['status']] ?? ('${r['status']}', Ar.grey)).$1}']);
     }
-    for (final o in _l(_m(d['snapshot'])['openingBalances'])) out.add(['الأرصدة المرحّلة', '${o['label']}', '${o['carryBalance']}']);
+    for (final o in _l(_m(d['snapshot'])['openingBalances'])) {
+      out.add(['الأرصدة المرحّلة', '${o['label']}', '${o['carryBalance']}']);
+    }
     if (d['snapshot'] != null) out.add(['التقفيل', 'بصمة اللقطة', '${_m(d['snapshot'])['hash']}']);
-    for (final x in (d['limitations'] as List? ?? const [])) out.add(['حدود النظام', '$x', '']);
+    for (final x in (d['limitations'] as List? ?? const [])) {
+      out.add(['حدود النظام', '$x', '']);
+    }
     return out;
   }
 

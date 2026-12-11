@@ -31,7 +31,7 @@ class _BranchesPageState extends State<BranchesPage> {
   bool _loading = true;
   bool _error = false;
   String _errorMessage = '';
-  bool _canManage = false;
+  final bool _canManage = false;
 
   @override
   void initState() {
@@ -290,13 +290,14 @@ class _BranchesPageState extends State<BranchesPage> {
                   'timezone': timezoneController.text.trim(),
               };
               if (isEdit) {
-                payload['id'] = branch!['id']?.toString() ?? '';
+                payload['id'] = branch['id']?.toString() ?? '';
               }
 
               final res = await ApiService.post(payload);
               if (dialogContext.mounted) {
                 if (res['success'] == true) {
                   Navigator.of(dialogContext).pop();
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
@@ -310,6 +311,7 @@ class _BranchesPageState extends State<BranchesPage> {
                   );
                   _loadBranches();
                 } else {
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(res['message']?.toString() ??

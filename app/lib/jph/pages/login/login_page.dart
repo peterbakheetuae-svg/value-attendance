@@ -133,6 +133,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
       await SessionService.save(response);
 
       // حفظ بيانات المستخدم في AppController
+      if (!mounted) return;
       final appController = Provider.of<AppController>(context, listen: false);
       await appController.saveUserData(
         uid: response["uid"]?.toString() ?? '',
@@ -239,7 +240,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  AppLocalizations.of(context, 'language') ?? 'اللغة',
+                  AppLocalizations.of(context, 'language'),
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
@@ -252,7 +253,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                   appController: appController,
                   languageCode: 'ar',
                   flag: '🇸🇦',
-                  languageName: AppLocalizations.of(context, 'arabic') ?? 'العربية',
+                  languageName: AppLocalizations.of(context, 'arabic'),
                   isCurrent: currentLanguage == 'ar',
                   isDark: isDark,
                 ),
@@ -262,7 +263,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                   appController: appController,
                   languageCode: 'en',
                   flag: '🇺🇸',
-                  languageName: AppLocalizations.of(context, 'english') ?? 'English',
+                  languageName: AppLocalizations.of(context, 'english'),
                   isCurrent: currentLanguage == 'en',
                   isDark: isDark,
                 ),
@@ -290,7 +291,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                 SizedBox(
                   width: double.infinity,
                   child: PrimaryButton(
-                    label: AppLocalizations.of(context, 'close') ?? 'إغلاق',
+                    label: AppLocalizations.of(context, 'close'),
                     color: AppColors.primary,
                     onTap: () {
                       Navigator.pop(context);
@@ -478,12 +479,12 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 0),
         Text(
-          AppLocalizations.of(context, 'employer_login') ?? 'تسجيل دخول',
+          AppLocalizations.of(context, 'employer_login'),
           style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: textColor, height: 1.2),
         ),
         const SizedBox(height: 8),
         Text(
-          AppLocalizations.of(context, 'employers_only') ?? 'الدخول مخصص للمستخدمين المسجلين',
+          AppLocalizations.of(context, 'employers_only'),
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: Ar.amber[700]),
         ),
       ],
@@ -539,7 +540,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                     if (!_loading) _login();
                   },
                   decoration: InputDecoration(
-                    labelText: txs(AppLocalizations.of(context, 'password') ?? 'كلمة المرور'),
+                    labelText: txs(AppLocalizations.of(context, 'password')),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: subduedTextColor.withOpacity(0.3))),
                     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: AppColors.primary, width: 2)),
                     labelStyle: TextStyle(color: subduedTextColor),
@@ -560,7 +561,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
           SizedBox(
             width: double.infinity,
             child: PrimaryButton(
-              label: _loading ? (AppLocalizations.of(context, 'logging_in') ?? 'جاري تسجيل الدخول...') : (AppLocalizations.of(context, 'login') ?? 'تسجيل الدخول'),
+              label: _loading ? (AppLocalizations.of(context, 'logging_in')) : (AppLocalizations.of(context, 'login')),
               color: AppColors.primary,
               loading: _loading,
               onTap: _login,
@@ -583,7 +584,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
             );
           },
           child: Text(
-            AppLocalizations.of(context, 'forgot_password') ?? 'نسيت كلمة المرور؟',
+            AppLocalizations.of(context, 'forgot_password'),
             style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600),
           ),
         ),
@@ -595,7 +596,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
     return Center(
       child: Column(
         children: [
-          Text(AppLocalizations.of(context, 'app_name') ?? 'VALUNIVO', style: TextStyle(color: subduedTextColor, fontWeight: FontWeight.w500, fontSize: 14)),
+          Text(AppLocalizations.of(context, 'app_name'), style: TextStyle(color: subduedTextColor, fontWeight: FontWeight.w500, fontSize: 14)),
           const SizedBox(height: 8),
           Text('© ${DateTime.now().year}', style: TextStyle(color: subduedTextColor.withOpacity(0.6), fontSize: 12)),
         ],

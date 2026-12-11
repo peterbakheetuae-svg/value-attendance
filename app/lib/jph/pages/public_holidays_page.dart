@@ -10,7 +10,6 @@ import '../services/public_holidays_api.dart';
 import '../widgets/app_background.dart';
 import '../theme/app_colors.dart';
 import '../l10n/app_localizations.dart';
-import 'package:flutter/services.dart';
 import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
@@ -57,7 +56,6 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
 
   // For searching
   final TextEditingController _searchController = TextEditingController();
-  bool _isSearching = false;
 
   // To track expanded state
   Map<String, bool> _expandedCards = {};
@@ -593,6 +591,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
         _showErrorDialog(result["message"] ?? AppLocalizations.of(context, 'operation_failed'));
       }
     } catch (e) {
+      if (!mounted) return;
       _showErrorDialog('${AppLocalizations.of(context, 'error_occurred')}: $e');
     } finally {
       if (mounted) {
@@ -669,6 +668,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
         _showErrorDialog(result["message"] ?? AppLocalizations.of(context, 'delete_failed'));
       }
     } catch (e) {
+      if (!mounted) return;
       _showErrorDialog('${AppLocalizations.of(context, 'error_occurred')}: $e');
     } finally {
       if (mounted) {
@@ -1209,7 +1209,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
     required Color dividerColor,
   }) {
     if (_loading) {
-      return Container(
+      return SizedBox(
         height: 200,
         child: Center(
           child: Column(
@@ -1231,7 +1231,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
     }
 
     if (_hasError) {
-      return Container(
+      return SizedBox(
         height: 200,
         child: Center(
           child: Column(
@@ -1272,7 +1272,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
     }
 
     if (_filteredHolidays.isEmpty) {
-      return Container(
+      return SizedBox(
         height: 200,
         child: Center(
           child: Column(
@@ -1674,7 +1674,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          fromDate != null ? _months[fromDate!.month - 1] : '',
+                          fromDate != null ? _months[fromDate.month - 1] : '',
                           style: TextStyle(
                             fontSize: 14,
                             color: textColor,
@@ -1700,7 +1700,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      DateFormat('EEEE', AppLocalizations.of(context, 'locale')).format(fromDate!),
+                      DateFormat('EEEE', AppLocalizations.of(context, 'locale')).format(fromDate),
                       style: TextStyle(
                         fontSize: 14,
                         color: textColor,

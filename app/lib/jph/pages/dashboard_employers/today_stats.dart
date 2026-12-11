@@ -8,7 +8,7 @@ import '../../widgets/glass_ui.dart';
 class TodayStats extends StatelessWidget {
   final Map<String, dynamic> sheetData;
 
-  const TodayStats({required this.sheetData});
+  const TodayStats({super.key, required this.sheetData});
 
   @override
   Widget build(BuildContext context) {

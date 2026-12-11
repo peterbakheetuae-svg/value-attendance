@@ -38,45 +38,4 @@ class AppBackground extends StatelessWidget {
     );
   }
 
-  Widget _fallbackBackground(bool isDark, {Widget? child}) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: isDark
-              ? [Colors.black87, Ar.grey[900]!]
-              : [Ar.info[50]!, Colors.white],
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _BackgroundOverlay extends StatelessWidget {
-  final bool isDark;
-
-  const _BackgroundOverlay({required this.isDark});
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              (isDark ? Colors.black : Colors.white)
-                  .withOpacity(isDark ? 0.35 : 0.08),
-              Colors.transparent,
-              (isDark ? Colors.black : Colors.white)
-                  .withOpacity(isDark ? 0.55 : 0.10),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

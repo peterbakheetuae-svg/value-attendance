@@ -30,7 +30,7 @@ class PrivacyPolicyPage extends StatelessWidget {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${AppLocalizations.of(context, 'copied_to_clipboard') ?? 'تم النسخ إلى الحافظة'}'),
+        content: Text(AppLocalizations.of(context, 'copied_to_clipboard')),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
       ),
@@ -65,7 +65,7 @@ class PrivacyPolicyPage extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        AppLocalizations.of(context, 'privacy_policy') ?? 'سياسة الخصوصية',
+                        AppLocalizations.of(context, 'privacy_policy'),
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
@@ -97,8 +97,8 @@ class PrivacyPolicyPage extends StatelessWidget {
                             context: context,
                             isDark: isDark,
                             icon: Icons.collections_bookmark,
-                            title: AppLocalizations.of(context, 'information_we_collect') ?? 'المعلومات التي نجمعها',
-                            content: AppLocalizations.of(context, 'information_we_collect_text') ?? 'يجمع تطبيق فاليو نيفو معلومات الجهاز والاستخدام...',
+                            title: AppLocalizations.of(context, 'information_we_collect'),
+                            content: AppLocalizations.of(context, 'information_we_collect_text'),
                             color: Ar.info,
                           ),
 
@@ -109,8 +109,8 @@ class PrivacyPolicyPage extends StatelessWidget {
                             context: context,
                             isDark: isDark,
                             icon: Icons.how_to_reg,
-                            title: AppLocalizations.of(context, 'how_we_use_information') ?? 'كيف نستخدم المعلومات',
-                            content: AppLocalizations.of(context, 'how_we_use_information_text') ?? 'نستخدم المعلومات التي نجمعها لتقديم خدماتنا...',
+                            title: AppLocalizations.of(context, 'how_we_use_information'),
+                            content: AppLocalizations.of(context, 'how_we_use_information_text'),
                             color: Ar.green,
                           ),
 
@@ -121,8 +121,8 @@ class PrivacyPolicyPage extends StatelessWidget {
                             context: context,
                             isDark: isDark,
                             icon: Icons.share,
-                            title: AppLocalizations.of(context, 'data_sharing') ?? 'مشاركة البيانات',
-                            content: AppLocalizations.of(context, 'data_sharing_text') ?? 'قد تتم مشاركة البيانات المجمعة والمجهولة...',
+                            title: AppLocalizations.of(context, 'data_sharing'),
+                            content: AppLocalizations.of(context, 'data_sharing_text'),
                             color: Ar.amber,
                           ),
 
@@ -133,8 +133,8 @@ class PrivacyPolicyPage extends StatelessWidget {
                             context: context,
                             isDark: isDark,
                             icon: Icons.save,
-                            title: AppLocalizations.of(context, 'data_retention') ?? 'احتفاظ البيانات',
-                            content: AppLocalizations.of(context, 'data_retention_text') ?? 'يتم الاحتفاظ بالبيانات الشخصية فقط...',
+                            title: AppLocalizations.of(context, 'data_retention'),
+                            content: AppLocalizations.of(context, 'data_retention_text'),
                             color: Ar.accent,
                           ),
 
@@ -145,8 +145,8 @@ class PrivacyPolicyPage extends StatelessWidget {
                             context: context,
                             isDark: isDark,
                             icon: Icons.child_care,
-                            title: AppLocalizations.of(context, 'children_privacy') ?? 'خصوصية الأطفال',
-                            content: AppLocalizations.of(context, 'children_privacy_text') ?? 'التطبيق لا يجمع معلومات عن قصد...',
+                            title: AppLocalizations.of(context, 'children_privacy'),
+                            content: AppLocalizations.of(context, 'children_privacy_text'),
                             color: Ar.red,
                           ),
 
@@ -157,8 +157,8 @@ class PrivacyPolicyPage extends StatelessWidget {
                             context: context,
                             isDark: isDark,
                             icon: Icons.verified_user,
-                            title: AppLocalizations.of(context, 'user_rights') ?? 'حقوق المستخدم',
-                            content: AppLocalizations.of(context, 'user_rights_text') ?? 'يمكنك إلغاء الاشتراك في أي وقت...',
+                            title: AppLocalizations.of(context, 'user_rights'),
+                            content: AppLocalizations.of(context, 'user_rights_text'),
                             color: Ar.green,
                           ),
 
@@ -169,8 +169,8 @@ class PrivacyPolicyPage extends StatelessWidget {
                             context: context,
                             isDark: isDark,
                             icon: Icons.security,
-                            title: AppLocalizations.of(context, 'data_protection') ?? 'حماية البيانات',
-                            content: AppLocalizations.of(context, 'data_protection_text') ?? 'تم تنفيذ ضمانات لحماية بياناتك...',
+                            title: AppLocalizations.of(context, 'data_protection'),
+                            content: AppLocalizations.of(context, 'data_protection_text'),
                             color: Ar.red,
                           ),
 
@@ -181,8 +181,8 @@ class PrivacyPolicyPage extends StatelessWidget {
                             context: context,
                             isDark: isDark,
                             icon: Icons.gpp_good,
-                            title: AppLocalizations.of(context, 'consent') ?? 'الموافقة',
-                            content: AppLocalizations.of(context, 'consent_text') ?? 'يوافق المستخدم على سياسة الخصوصية...',
+                            title: AppLocalizations.of(context, 'consent'),
+                            content: AppLocalizations.of(context, 'consent_text'),
                             color: Ar.accent,
                           ),
 
@@ -260,7 +260,7 @@ class PrivacyPolicyPage extends StatelessWidget {
 
           // العنوان
           Text(
-            AppLocalizations.of(context, 'privacy_policy_title') ?? 'سياسة الخصوصية',
+            AppLocalizations.of(context, 'privacy_policy_title'),
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
@@ -281,7 +281,7 @@ class PrivacyPolicyPage extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                '${AppLocalizations.of(context, 'last_updated') ?? 'آخر تحديث'}: $lastUpdated',
+                '${AppLocalizations.of(context, 'last_updated')}: $lastUpdated',
                 style: TextStyle(
                   fontSize: 14,
                   color: isDark ? Ar.grey.shade300 : Ar.grey.shade600,
@@ -293,7 +293,7 @@ class PrivacyPolicyPage extends StatelessWidget {
 
           // نص المقدمة
           Text(
-            AppLocalizations.of(context, 'introduction_text') ?? 'نحن في تطبيق فاليو نيفو ندرك أهمية خصوصية معلوماتك...',
+            AppLocalizations.of(context, 'introduction_text'),
             style: TextStyle(
               fontSize: 14,
               color: isDark ? Ar.grey.shade300 : Ar.grey.shade600,
@@ -377,22 +377,22 @@ class PrivacyPolicyPage extends StatelessWidget {
   Widget _buildPrivacyFeatures(BuildContext context, bool isDark) {
     final List<Map<String, dynamic>> features = [
       {
-        'title': AppLocalizations.of(context, 'encryption') ?? 'التشفير',
+        'title': AppLocalizations.of(context, 'encryption'),
         'icon': Icons.lock,
         'color': Ar.green,
-        'description': AppLocalizations.of(context, 'encryption_text') ?? 'جميع البيانات المرسلة بين جهازك وخوادمنا مشفرة...',
+        'description': AppLocalizations.of(context, 'encryption_text'),
       },
       {
-        'title': AppLocalizations.of(context, 'local_storage') ?? 'التخزين المحلي',
+        'title': AppLocalizations.of(context, 'local_storage'),
         'icon': Icons.storage,
         'color': Ar.info,
-        'description': AppLocalizations.of(context, 'local_storage_text') ?? 'يتم تخزين بعض البيانات محلياً على جهازك...',
+        'description': AppLocalizations.of(context, 'local_storage_text'),
       },
       {
-        'title': AppLocalizations.of(context, 'permissions') ?? 'الأذونات',
+        'title': AppLocalizations.of(context, 'permissions'),
         'icon': Icons.perm_device_information,
         'color': Ar.amber,
-        'description': AppLocalizations.of(context, 'permissions_text') ?? 'التطبيق يطلب فقط الأذونات الضرورية...',
+        'description': AppLocalizations.of(context, 'permissions_text'),
       },
     ];
 
@@ -400,7 +400,7 @@ class PrivacyPolicyPage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          AppLocalizations.of(context, 'privacy_features') ?? 'ميزات الخصوصية',
+          AppLocalizations.of(context, 'privacy_features'),
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.bold,
@@ -485,7 +485,7 @@ class PrivacyPolicyPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            AppLocalizations.of(context, 'contact_us') ?? 'اتصل بنا',
+            AppLocalizations.of(context, 'contact_us'),
             style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
@@ -495,7 +495,7 @@ class PrivacyPolicyPage extends StatelessWidget {
           const SizedBox(height: 12),
 
           Text(
-            AppLocalizations.of(context, 'contact_us_privacy_text') ?? 'إذا كانت لديك أي أسئلة أو استفسارات حول سياسة الخصوصية، يمكنك التواصل معنا عبر البريد الإلكتروني.',
+            AppLocalizations.of(context, 'contact_us_privacy_text'),
             style: TextStyle(
               fontSize: 14,
               color: isDark ? Ar.grey.shade300 : Ar.grey.shade700,
@@ -524,7 +524,7 @@ class PrivacyPolicyPage extends StatelessWidget {
                       ),
                       const SizedBox(width: 12),
                       Text(
-                        AppLocalizations.of(context, 'email_privacy') ?? 'البريد الإلكتروني',
+                        AppLocalizations.of(context, 'email_privacy'),
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -567,7 +567,7 @@ class PrivacyPolicyPage extends StatelessWidget {
                           ),
                           icon: const Icon(Icons.content_copy, size: 18),
                           label: Text(
-                            AppLocalizations.of(context, 'copy_email') ?? 'نسخ',
+                            AppLocalizations.of(context, 'copy_email'),
                             style: const TextStyle(fontSize: 13),
                           ),
                         ),
@@ -622,7 +622,7 @@ class PrivacyPolicyPage extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Text(
-                AppLocalizations.of(context, 'update_policy') ?? 'تحديث السياسة',
+                AppLocalizations.of(context, 'update_policy'),
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -634,7 +634,7 @@ class PrivacyPolicyPage extends StatelessWidget {
           const SizedBox(height: 12),
 
           Text(
-            AppLocalizations.of(context, 'update_policy_text') ?? 'قد نقوم بتحديث سياسة الخصوصية هذه من وقت لآخر. سنقوم بإعلامك بأي تغييرات جوهرية.',
+            AppLocalizations.of(context, 'update_policy_text'),
             style: TextStyle(
               fontSize: 14,
               color: isDark ? Ar.grey.shade300 : Ar.grey.shade700,

@@ -8,7 +8,7 @@ import '../../widgets/glass_ui.dart';
 class MonthStats extends StatelessWidget {
   final Map<String, dynamic> monthData;
 
-  const MonthStats({required this.monthData});
+  const MonthStats({super.key, required this.monthData});
 
   @override
   Widget build(BuildContext context) {

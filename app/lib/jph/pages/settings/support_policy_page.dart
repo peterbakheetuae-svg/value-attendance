@@ -7,7 +7,6 @@ import 'package:share_plus/share_plus.dart'; // لمشاركة معلومات ا
 import '../../services/app_controller.dart';
 import '../../l10n/app_localizations.dart';
 import '../../widgets/app_background.dart';
-import '../../widgets/glass_dialog.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 import 'support_help_pages.dart';
@@ -67,7 +66,7 @@ class SupportPolicyPage extends StatelessWidget {
     // عرض snackbar للإشعار
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$label ${AppLocalizations.of(context, 'copied_to_clipboard') ?? 'تم النسخ إلى الحافظة'}'),
+        content: Text('$label ${AppLocalizations.of(context, 'copied_to_clipboard')}'),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
       ),
@@ -115,7 +114,7 @@ VALUNIVO Support:
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          AppLocalizations.of(context, 'support_policy') ?? 'سياسة الدعم',
+                          AppLocalizations.of(context, 'support_policy'),
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -150,7 +149,7 @@ VALUNIVO Support:
 
                         // عنوان قنوات الاتصال
                         Text(
-                          AppLocalizations.of(context, 'contact_us') ?? 'تواصل معنا',
+                          AppLocalizations.of(context, 'contact_us'),
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -159,7 +158,7 @@ VALUNIVO Support:
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          AppLocalizations.of(context, 'support_description') ?? 'نحن هنا لمساعدتك على مدار الساعة. إذا كان لديك أي أسئلة أو مخاوف أو تحتاج إلى مساعدة بخصوص تطبيق فاليو نيفو، فلا تتردد في التواصل مع فريق الدعم لدينا.',
+                          AppLocalizations.of(context, 'support_description'),
                           style: TextStyle(
                             fontSize: 14,
                             color: isDark ? Ar.grey.shade300 : Ar.grey.shade700,
@@ -239,7 +238,7 @@ VALUNIVO Support:
 
           // العنوان
           Text(
-            AppLocalizations.of(context, 'support_24_7') ?? 'دعم على مدار الساعة',
+            AppLocalizations.of(context, 'support_24_7'),
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
@@ -251,7 +250,7 @@ VALUNIVO Support:
 
           // وصف مختصر
           Text(
-            AppLocalizations.of(context, 'support_description') ?? 'نحن هنا لمساعدتك على مدار الساعة',
+            AppLocalizations.of(context, 'support_description'),
             style: TextStyle(
               fontSize: 14,
               color: isDark ? Ar.grey.shade300 : Ar.grey.shade600,
@@ -278,7 +277,7 @@ VALUNIVO Support:
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '24/7 ${AppLocalizations.of(context, 'available_24_7') ?? 'متاح'}',
+                  '24/7 ${AppLocalizations.of(context, 'available_24_7')}',
                   style: const TextStyle(
                     color: Ar.green,
                     fontWeight: FontWeight.bold,
@@ -301,7 +300,7 @@ VALUNIVO Support:
           context: context,
           isDark: isDark,
           icon: Icons.email,
-          title: AppLocalizations.of(context, 'email') ?? 'البريد الإلكتروني',
+          title: AppLocalizations.of(context, 'email'),
           subtitle: supportEmail,
           color: Ar.info,
           onTap: _sendEmail,
@@ -315,7 +314,7 @@ VALUNIVO Support:
           context: context,
           isDark: isDark,
           icon: Icons.language,
-          title: AppLocalizations.of(context, 'website') ?? 'الموقع الإلكتروني',
+          title: AppLocalizations.of(context, 'website'),
           subtitle: 'VALUE ATTENDANCE',
           color: Ar.green,
           onTap: () => _launchUrl(websiteUrl),
@@ -329,7 +328,7 @@ VALUNIVO Support:
           context: context,
           isDark: isDark,
           icon: Icons.phone,
-          title: AppLocalizations.of(context, 'phone_support') ?? 'دعم الهاتف',
+          title: AppLocalizations.of(context, 'phone_support'),
           subtitle: supportPhone,
           color: Ar.amber,
           onTap: _makePhoneCall,
@@ -343,7 +342,7 @@ VALUNIVO Support:
           context: context,
           isDark: isDark,
           icon: Icons.chat,
-          title: AppLocalizations.of(context, 'whatsapp') ?? 'واتساب',
+          title: AppLocalizations.of(context, 'whatsapp'),
           subtitle: whatsappNumber,
           color: Ar.green,
           onTap: _openWhatsApp,
@@ -428,7 +427,7 @@ VALUNIVO Support:
                   color: color,
                 ),
                 onPressed: onCopy,
-                tooltip: txs(AppLocalizations.of(context, 'copy_email') ?? 'نسخ'),
+                tooltip: txs(AppLocalizations.of(context, 'copy_email')),
               ),
             ],
           ),
@@ -441,25 +440,25 @@ VALUNIVO Support:
   Widget _buildQuickLinks(BuildContext context, bool isDark) {
     final quickLinks = [
       {
-        'title': AppLocalizations.of(context, 'frequently_asked_questions') ?? 'الأسئلة الشائعة',
+        'title': AppLocalizations.of(context, 'frequently_asked_questions'),
         'icon': Icons.question_answer,
         'color': Ar.info,
         'page': const FaqPage(),
       },
       {
-        'title': AppLocalizations.of(context, 'user_guide') ?? 'دليل المستخدم',
+        'title': AppLocalizations.of(context, 'user_guide'),
         'icon': Icons.book,
         'color': Ar.green,
         'page': const UserGuidePage(),
       },
       {
-        'title': AppLocalizations.of(context, 'troubleshooting') ?? 'استكشاف الأخطاء',
+        'title': AppLocalizations.of(context, 'troubleshooting'),
         'icon': Icons.build,
         'color': Ar.amber,
         'page': const TroubleshootingPage(),
       },
       {
-        'title': AppLocalizations.of(context, 'report_issue') ?? 'الإبلاغ عن مشكلة',
+        'title': AppLocalizations.of(context, 'report_issue'),
         'icon': Icons.bug_report,
         'color': Ar.red,
         'page': const ReportIssuePage(),
@@ -470,7 +469,7 @@ VALUNIVO Support:
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          AppLocalizations.of(context, 'quick_links') ?? 'روابط سريعة',
+          AppLocalizations.of(context, 'quick_links'),
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
@@ -542,7 +541,7 @@ VALUNIVO Support:
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            AppLocalizations.of(context, 'support_team') ?? 'فريق الدعم',
+            AppLocalizations.of(context, 'support_team'),
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -554,8 +553,8 @@ VALUNIVO Support:
           // معلومات الاستجابة
           _buildInfoRow(
             icon: Icons.access_time,
-            title: AppLocalizations.of(context, 'response_time') ?? 'وقت الاستجابة',
-            value: AppLocalizations.of(context, 'within_24_hours') ?? 'خلال 24 ساعة',
+            title: AppLocalizations.of(context, 'response_time'),
+            value: AppLocalizations.of(context, 'within_24_hours'),
             color: Ar.green,
             isDark: isDark,
           ),
@@ -565,7 +564,7 @@ VALUNIVO Support:
           // الدعم الفني
           _buildInfoRow(
             icon: Icons.computer,
-            title: AppLocalizations.of(context, 'technical_support') ?? 'الدعم الفني',
+            title: AppLocalizations.of(context, 'technical_support'),
             value: 'متاح',
             color: Ar.info,
             isDark: isDark,
@@ -576,7 +575,7 @@ VALUNIVO Support:
           // دعم الحساب
           _buildInfoRow(
             icon: Icons.person,
-            title: AppLocalizations.of(context, 'account_support') ?? 'دعم الحساب',
+            title: AppLocalizations.of(context, 'account_support'),
             value: 'متاح',
             color: Ar.accent,
             isDark: isDark,
@@ -587,7 +586,7 @@ VALUNIVO Support:
           // دعم الفواتير
           _buildInfoRow(
             icon: Icons.receipt,
-            title: AppLocalizations.of(context, 'billing_support') ?? 'دعم الفواتير',
+            title: AppLocalizations.of(context, 'billing_support'),
             value: 'متاح',
             color: Ar.amber,
             isDark: isDark,
@@ -622,7 +621,7 @@ VALUNIVO Support:
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        AppLocalizations.of(context, 'working_hours') ?? 'ساعات العمل',
+                        AppLocalizations.of(context, 'working_hours'),
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
@@ -631,7 +630,7 @@ VALUNIVO Support:
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        AppLocalizations.of(context, 'available_24_7') ?? 'متاح 24/7',
+                        AppLocalizations.of(context, 'available_24_7'),
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark ? Ar.grey.shade300 : Ar.grey.shade600,
@@ -692,19 +691,4 @@ VALUNIVO Support:
     );
   }
 
-  void _showComingSoonDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => GlassAlertDialog(
-        title: const Text('قريباً'),
-        content: const Text('هذه الميزة قيد التطوير وسوف تكون متاحة قريباً.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('حسناً'),
-          ),
-        ],
-      ),
-    );
-  }
 }

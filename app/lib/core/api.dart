@@ -456,7 +456,9 @@ class ValueNotifierLite<T> {
   set value(T v) {
     if (v == _value) return;
     _value = v;
-    for (final l in List.of(_listeners)) l(v);
+    for (final l in List.of(_listeners)) {
+      l(v);
+    }
   }
   void listen(void Function(T) l) => _listeners.add(l);
 }

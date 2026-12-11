@@ -272,6 +272,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
                 if (res['success'] == true) {
                   _loadAdvances();
                 } else {
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text(res['message']?.toString() ?? '')),
                   );

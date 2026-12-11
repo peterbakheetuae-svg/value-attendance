@@ -1,5 +1,4 @@
 import '../../widgets/side_sheet.dart';
-import 'dart:ui';
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import '../../services/attendance_report_monthly_api.dart';
@@ -132,14 +131,14 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
         setState(() {
           employees = [];
           loadingEmployees = false;
-          errorMessage = res["message"] ?? AppLocalizations.of(context!, 'failed_to_load');
+          errorMessage = res["message"] ?? AppLocalizations.of(context, 'failed_to_load');
         });
       }
     } catch (e) {
       setState(() {
         employees = [];
         loadingEmployees = false;
-        errorMessage = "${AppLocalizations.of(context!, 'connection_error')}: ${e.toString()}";
+        errorMessage = "${AppLocalizations.of(context, 'connection_error')}: ${e.toString()}";
       });
     }
   }
@@ -150,8 +149,9 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
     if (_intCache.containsKey(key)) return _intCache[key]!;
 
     int result = 0;
-    if (value == null) result = 0;
-    else if (value is int) result = value;
+    if (value == null) {
+      result = 0;
+    } else if (value is int) result = value;
     else if (value is double) result = value.toInt();
     else if (value is String) {
       final doubleValue = _safeToDouble(value);
@@ -168,8 +168,9 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
 
     double result = 0.0;
     try {
-      if (value == null) result = 0.0;
-      else if (value is double) result = value;
+      if (value == null) {
+        result = 0.0;
+      } else if (value is double) result = value;
       else if (value is int) result = value.toDouble();
       else if (value is String) {
         String text = value.toString().trim();
@@ -309,11 +310,11 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
         setState(() {
           monthly = {};
           loading = false;
-          errorMessage = res["message"] ?? AppLocalizations.of(context!, 'failed_to_load');
+          errorMessage = res["message"] ?? AppLocalizations.of(context, 'failed_to_load');
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context!).showSnackBar(
+          ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(errorMessage!),
               backgroundColor: Ar.red,
@@ -326,11 +327,11 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
       setState(() {
         monthly = {};
         loading = false;
-        errorMessage = "${AppLocalizations.of(context!, 'connection_error')}: ${e.toString()}";
+        errorMessage = "${AppLocalizations.of(context, 'connection_error')}: ${e.toString()}";
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context!).showSnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errorMessage!),
             backgroundColor: Ar.red,
@@ -376,11 +377,11 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
         setState(() {
           daily = [];
           loading = false;
-          errorMessage = res["message"] ?? AppLocalizations.of(context!, 'failed_to_load');
+          errorMessage = res["message"] ?? AppLocalizations.of(context, 'failed_to_load');
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context!).showSnackBar(
+          ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(errorMessage!),
               backgroundColor: Ar.red,
@@ -393,11 +394,11 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
       setState(() {
         daily = [];
         loading = false;
-        errorMessage = "${AppLocalizations.of(context!, 'connection_error')}: ${e.toString()}";
+        errorMessage = "${AppLocalizations.of(context, 'connection_error')}: ${e.toString()}";
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context!).showSnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errorMessage!),
             backgroundColor: Ar.red,
@@ -503,7 +504,6 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
         final attendanceReportTitle = AppLocalizations.of(context, 'attendance_report');
         final monthlyReportText = AppLocalizations.of(context, 'monthly_report');
         final dailyReportText = AppLocalizations.of(context, 'daily_report');
-        final filterText = AppLocalizations.of(context, 'filter');
         final loadingText = AppLocalizations.of(context, 'loading_data');
         final noMonthlyDataText = AppLocalizations.of(context, 'no_monthly_data');
         final noDailyDataText = AppLocalizations.of(context, 'no_daily_data');
@@ -676,11 +676,11 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
     }
 
     if (errorMessage != null && isMonthly && monthly.isEmpty) {
-      return _buildErrorState(errorMessage!, isDark, onReload, errorText, retryText);
+      return _buildErrorState(errorMessage, isDark, onReload, errorText, retryText);
     }
 
     if (errorMessage != null && !isMonthly && daily.isEmpty) {
-      return _buildErrorState(errorMessage!, isDark, onReload, errorText, retryText);
+      return _buildErrorState(errorMessage, isDark, onReload, errorText, retryText);
     }
 
     if (isMonthly && monthly.isEmpty) {

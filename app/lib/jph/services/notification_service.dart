@@ -1,10 +1,8 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:device_info_plus/device_info_plus.dart';
 import 'api_service.dart';
 import '../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/core/dev_log.dart';
@@ -31,7 +29,7 @@ class NotificationService {
     try {
       devLog('🚀 بدء تهيئة خدمة الإشعارات...');
 
-      this.onNotificationTap = onNotificationTapCallback;
+      onNotificationTap = onNotificationTapCallback;
 
       await _setupLocalNotifications();
       await _setupFirebaseMessaging();
@@ -132,16 +130,6 @@ class NotificationService {
 
 
 
-  Future<void> _saveDeviceToken(String token) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('fcm_token', token);
-      devLog('💾 تم حفظ FCM Token محلياً');
-    } catch (e) {
-      devLog('❌ خطأ في حفظ التوكن: $e');
-    }
-  }
-
   Future<String?> getDeviceToken() async => null; // no push token (no Firebase)
 
 
@@ -149,7 +137,6 @@ class NotificationService {
     required String title,
     required String body,
     required String payload,
-    Map<String, dynamic>? data,
   }) async {
     try {
       devLog('📤 عرض إشعار محلي: $title');
@@ -367,7 +354,7 @@ class NotificationService {
         return {
           'success': true,
           'message': 'تم إعادة تفعيل الإشعارات بنجاح!',
-          'tokenPreview': newToken.substring(0, 20) + '...'
+          'tokenPreview': '${newToken.substring(0, 20)}...'
         };
       } else {
         return result;
@@ -391,7 +378,7 @@ class NotificationService {
         'success': true,
         'hasToken': token != null,
         'tokenSent': tokenSent,
-        'tokenPreview': token != null ? token.substring(0, 20) + '...' : null,
+        'tokenPreview': token != null ? '${token.substring(0, 20)}...' : null,
         'message': token == null
             ? 'لم يتم الحصول على توكن إشعارات. يرجى التأكد من تفعيل الإشعارات.'
             : (tokenSent ? 'الإشعارات مفعلة وجاهزة' : 'لم يتم إرسال التوكن للسيرفر بعد')
@@ -405,23 +392,6 @@ class NotificationService {
   }
 
   // دالة مساعدة: إرسال التوكن عند الحاجة
-  Future<void> _sendTokenToServerIfNeeded(String token) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final lastUserId = prefs.getString('last_logged_in_user');
-
-      if (lastUserId != null && lastUserId.isNotEmpty) {
-        final tokenSent = await isTokenSent(lastUserId);
-
-        if (!tokenSent) {
-          devLog('🔄 إرسال التوكن المحدث للمستخدم: $lastUserId');
-          await sendTokenToServer(lastUserId, token);
-        }
-      }
-    } catch (e) {
-      devLog('❌ خطأ في إرسال التوكن عند التحديث: $e');
-    }
-  }
 
   // دالة لجلب إشعارات المستخدم من السيرفر
   Future<Map<String, dynamic>> getUserNotifications(String userId, {int limit = 50}) async {

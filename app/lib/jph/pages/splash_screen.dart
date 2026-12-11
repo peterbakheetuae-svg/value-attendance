@@ -265,20 +265,6 @@ class _SplashScreenState extends State<SplashScreen>
 
   Widget _buildBackground(bool isDark) => AppBackdrop(isDark: isDark);
 
-  Widget _fallbackBackground(bool isDark) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: isDark
-              ? [Colors.black87, Ar.grey[900]!]
-              : [Ar.info[50]!, Colors.white],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Consumer<AppController>(
@@ -365,31 +351,4 @@ class CirclePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _BackgroundOverlay extends StatelessWidget {
-  final bool isDark;
-
-  const _BackgroundOverlay({required this.isDark});
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              (isDark ? Colors.black : Colors.white)
-                  .withOpacity(isDark ? 0.35 : 0.08),
-              Colors.transparent,
-              (isDark ? Colors.black : Colors.white)
-                  .withOpacity(isDark ? 0.55 : 0.10),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

@@ -16,7 +16,6 @@ import 'cash/cash_page.dart' show cashGet, cashPost, cashList, cashFormSheet, ca
 import '../services/app_controller.dart';
 import '../widgets/app_background.dart';
 import '../theme/app_colors.dart';
-import '../l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 import '../widgets/glass_dialog.dart';
 import '../widgets/glass_ui.dart';
@@ -69,8 +68,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
 
   // For searching
   final TextEditingController _searchController = TextEditingController();
-  FocusNode _searchFocusNode = FocusNode();
-  bool _isSearching = false;
+  final FocusNode _searchFocusNode = FocusNode();
 
   // To track expanded state of each card
   Map<String, bool> _expandedCards = {};
@@ -696,8 +694,6 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
 
   Future<void> _updateFinancialStatus(
       String requestId, int index, String status) async {
-    final request = _filteredRequests[index];
-    final currentStatus = request['status']?.toString() ?? '';
 
     final appController = Provider.of<AppController>(context, listen: false);
     final isRTL = appController.isRTL;
@@ -859,6 +855,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('حدث خطأ أثناء التحديث: $e'),
@@ -1104,7 +1101,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
       filters.add('بحث: ${_searchController.text}');
     }
 
-    filters.add('التاريخ: ${_monthNameAr(_filterMonth)} ${_filterYear}');
+    filters.add('التاريخ: ${_monthNameAr(_filterMonth)} $_filterYear');
 
     return filters.join(' • ');
   }
@@ -1473,7 +1470,9 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
   Future<void> _pay(Map<String, dynamic> r) async {
     final amount = (r['amount'] as num?) ?? 0;
     if (!await _confirm('صرف ${r['requestType'] ?? ''}', '${r['employeeName'] ?? ''} — ${_fmtAmount(amount)} جنيه\n'
-        'هيظهرله كود من 4 أرقام، تكتبه إنت، والمبلغ بيتخصم من الخزنة ساعتها.')) return;
+        'هيظهرله كود من 4 أرقام، تكتبه إنت، والمبلغ بيتخصم من الخزنة ساعتها.')) {
+      return;
+    }
     await _runPayout({
       'action': 'payout_create', 'employeeId': r['employeeUuid'], 'kind': r['kind'], 'amount': amount,
       'month': r['periodMonth'], 'advanceId': r['id'],
@@ -1964,7 +1963,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                     const SizedBox(height: 8),
                     GestureDetector(
                       onTap: () {
-                        _showImageDialog(context, imageUrl!, isDark);
+                        _showImageDialog(context, imageUrl, isDark);
                       },
                       child: Container(
                         width: double.infinity,
@@ -1980,7 +1979,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(12),
                           child: Image.network(
-                            imageUrl!,
+                            imageUrl,
                             fit: BoxFit.cover,
                             cacheWidth: 600, // a thumbnail
                             loadingBuilder: (context, child, loadingProgress) {
@@ -2307,6 +2306,7 @@ void _showImageDialog(BuildContext context, String imageUrl, bool isDark) {
                           onTap: () async {
                             await Clipboard.setData(
                                 ClipboardData(text: imageUrl));
+                            if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text('تم نسخ رابط الصورة'),

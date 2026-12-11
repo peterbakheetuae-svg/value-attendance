@@ -187,21 +187,6 @@ Future<bool> _form(BuildContext context, bool isDark, String title, List<Widget>
   return r == true;
 }
 
-Widget _methodPicker(BuildContext context, bool isDark, String method, ValueChanged<String> onPick) => JphUi.picker(
-      isDark: isDark, icon: method == 'cash' ? Icons.payments_rounded : Icons.account_balance_rounded,
-      iconColor: method == 'cash' ? Ar.green : Ar.accent, label: 'الفلوس', value: method == 'cash' ? 'نقدي' : 'بنك',
-      onTap: () async {
-        final v = await JphUi.sheet<String>(context, isDark, 'الفلوس', [
-          ('cash', 'نقدي', Icons.payments_rounded),
-          ('bank_transfer', 'بنك (تحويل)', Icons.account_balance_rounded),
-          ('cheque', 'شيك', Icons.receipt_rounded),
-          ('card', 'كارت', Icons.credit_card_rounded),
-          ('wallet', 'محفظة', Icons.phone_iphone_rounded),
-        ], selected: method);
-        if (v != null) onPick(v);
-      },
-    );
-
 // ==================================================================== the list
 class ExclusiveProjectsList extends StatefulWidget {
   final bool isDark;
@@ -1735,49 +1720,6 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
   }
 
   Map<String, dynamic> get _u => _m(_d?['unit']);
-
-  Future<void> _collect(bool isDark, {String kind = 'reservation', Map<String, dynamic>? inst}) async {
-    String k = kind, method = 'cash';
-    final c = _m(_u['contract']), money = _m(_u['money']);
-    num suggest() => k == 'reservation'
-        ? _n(_u['depositAmount']) - _n(money['depositPaid'])
-        : k == 'down_payment'
-            ? _n(c['downPayment']) - _n(money['downPaid'])
-            : _n(inst?['left']);
-    final amount = TextEditingController(text: suggest() > 0 ? '${suggest()}' : '');
-    final ext = TextEditingController(), notes = TextEditingController();
-    final st = '${_u['status']}';
-    final kinds = [
-      if (['reserving', 'reserved', 'contract_pending'].contains(st)) ('reservation', 'عربون حجز', Icons.bookmark_rounded),
-      if (['contract_pending', 'contracted'].contains(st) && _n(c['downPayment']) - _n(money['downPaid']) > 0) ('down_payment', 'مقدم تعاقد', Icons.handshake_rounded),
-      if (st == 'contracted' && c['paymentType'] == 'installments') ('installment', 'قسط', Icons.event_repeat_rounded),
-    ];
-    if (kinds.isEmpty) return;
-    if (!kinds.any((x) => x.$1 == k)) k = kinds.first.$1;
-    final ok = await _form(context, isDark, 'تسجيل فلوس — وحدة ${_u['unitNo']}', (set) => [
-          JphUi.picker(
-            isDark: isDark, icon: Icons.category_rounded, iconColor: Ar.accent, label: 'النوع',
-            value: kinds.firstWhere((x) => x.$1 == k).$2,
-            onTap: inst != null ? null : () async {
-              final v = await JphUi.sheet<String>(context, isDark, 'النوع', kinds, selected: k);
-              if (v != null) set(() { k = v; amount.text = suggest() > 0 ? '${suggest()}' : ''; });
-            },
-          ),
-          if (inst != null) Text('القسط ${inst['seq']} — ميعاده ${_date(inst['dueDate'])}', style: TextStyle(color: JphUi.sub(isDark))),
-          JphUi.input(isDark: isDark, label: 'المبلغ', controller: amount, number: true, suffix: 'جنيه', icon: Icons.payments_rounded),
-          _methodPicker(context, isDark, method, (v) => set(() => method = v)),
-          JphUi.input(isDark: isDark, label: 'رقم الإيصال الورقي (لو فيه)', controller: ext, icon: Icons.receipt_long_rounded),
-          JphUi.input(isDark: isDark, label: 'ملاحظات', controller: notes, icon: Icons.notes_rounded),
-        ], () async {
-      final r = await _post('/exclusive/units/${widget.unitId}/receipts', {
-        'kind': k, 'amount': num.tryParse(amount.text.replaceAll(',', '')), 'paymentMethod': method,
-        'externalNo': ext.text.trim(), 'notes': notes.text.trim(), if (inst != null) 'installmentId': inst['id'],
-      }, 'اتسجلت الفلوس في خزنة المحاسب ✅');
-      if (mounted) JphUi.toast(context, r);
-      return r['success'] == true;
-    }, saveLabel: 'تسجيل');
-    if (ok) _load();
-  }
 
   /// تعديل الحجز / التعاقد: before the contract everything of the reservation; after it the client's details only.
   Future<void> _edit(bool isDark) async {

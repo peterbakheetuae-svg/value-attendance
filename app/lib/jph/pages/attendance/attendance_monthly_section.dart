@@ -205,7 +205,7 @@ class MonthlySection extends StatelessWidget {
                 ),
                 right: MonthlyMini(
                   onTap: onFilter == null ? null : () => onFilter!('late'),
-                  top: "$oh",
+                  top: oh,
                   bottom: overtimeHoursText,
                   bottomColor: isDark ? AppColors.primaryLight : AppColors.primary,
                   isDark: isDark,

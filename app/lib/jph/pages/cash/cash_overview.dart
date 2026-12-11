@@ -37,7 +37,6 @@ class CashOverview extends StatefulWidget {
 Map<String, dynamic> _m(Object? v) => (v as Map?)?.cast<String, dynamic>() ?? const {};
 List<Map<String, dynamic>> _l(Object? v) => ((v as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
 num _n(Object? v) => v is num ? v : num.tryParse('${v ?? ''}') ?? 0;
-String _d(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 class _CashOverviewState extends State<CashOverview> {
   Map<String, dynamic> _o = {};
@@ -379,17 +378,6 @@ class _CashOverviewState extends State<CashOverview> {
     );
   }
 
-  Widget _action(bool isDark, String label, IconData icon, Color color, VoidCallback onTap) => SizedBox(
-        height: 50,
-        child: OutlinedButton.icon(
-          onPressed: onTap,
-          icon: Icon(icon, color: color),
-          label: Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
-          style: OutlinedButton.styleFrom(side: BorderSide(color: color.withOpacity(0.5)),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-        ),
-      );
-
   // ------------------------------------------------------------------ the details sheets
   Future<void> _sheet(bool isDark, String title, List<Widget> rows) => showAppSheet<void>(
         context: context,
@@ -439,12 +427,6 @@ class _CashOverviewState extends State<CashOverview> {
     ], phone: 3);
   }
 
-  String _monthName(String ym) {
-    if (ym.length < 7) return 'من غير تاريخ متوقع';
-    final m = int.tryParse(ym.substring(5, 7)) ?? 1;
-    return '${JphUi.monthsAr[m - 1]} ${ym.substring(0, 4)}';
-  }
-
   void _trustSheet(bool isDark, Map<String, dynamic> t) => _sheet(isDark, 'الأمانات — فلوس ملاك المشاريع الحصري', [
         _row(isDark, 'دخل الشهر (حجز / تعاقد / أقساط)', t['in'], color: Ar.green),
         _row(isDark, 'خرج الشهر (صرف للمالك / رد عربون)', t['out'], color: Ar.red),
@@ -476,75 +458,6 @@ class _CashOverviewState extends State<CashOverview> {
   }
 
   // ------------------------------------------------------------------ actions
-  Future<void> _commissionIn(bool isDark) async {
-    final pr = await ApiService.post({'action': 'cash_get', 'path': '/exclusive/projects', 'query': {'kind': 'marketing'}});
-    if (!mounted) return;
-    final projects = _l(pr['projects']);
-    Map<String, dynamic>? project;
-    String method = 'bank_transfer';
-    final amount = TextEditingController(), payer = TextEditingController(), unit = TextEditingController();
-    await showAppSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Directionality(
-        textDirection: ui.TextDirection.rtl,
-        child: StatefulBuilder(builder: (ctx, set) {
-          return Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-            child: Container(
-              margin: const EdgeInsets.all(12),
-              padding: const EdgeInsets.all(18),
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.9),
-              decoration: Glass.sheet(isDark, r: 24),
-              child: SingleChildScrollView(
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text('عمولة مستلمة من المطور', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-                  const SizedBox(height: 12),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final p in projects)
-                      ChoiceChip(label: Text('${p['name']}'), selected: project?['id'] == p['id'], onSelected: (_) => set(() {
-                        project = p;
-                        if (payer.text.trim().isEmpty) payer.text = '${p['name']}';
-                      })),
-                  ]),
-                  const SizedBox(height: 12),
-                  JphUi.input(isDark: isDark, label: 'المبلغ', controller: amount, number: true, suffix: 'جنيه', icon: Icons.payments_rounded),
-                  const SizedBox(height: 10),
-                  JphUi.input(isDark: isDark, label: 'من (المطور)', controller: payer, icon: Icons.business_rounded),
-                  const SizedBox(height: 10),
-                  JphUi.input(isDark: isDark, label: 'الوحدات (اختياري)', controller: unit, icon: Icons.tag_rounded),
-                  const SizedBox(height: 10),
-                  Wrap(spacing: 8, children: [
-                    for (final t in const [('bank_transfer', 'البنك'), ('cash', 'نقدي — خزنة المكتب'), ('cheque', 'شيك')])
-                      ChoiceChip(label: Text(t.$2), selected: method == t.$1, onSelected: (_) => set(() => method = t.$1)),
-                  ]),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    height: 50,
-                    child: FilledButton.icon(
-                      onPressed: () async {
-                        final r = await ApiService.post({'action': 'cash_post', 'path': '/cash/receipts', 'ok': 'اتسجلت العمولة ✅', 'body': {
-                          'recipient': 'manager', 'kind': 'commission', 'amount': num.tryParse(amount.text.replaceAll(',', '')),
-                          'payerName': payer.text.trim(), 'paymentMethod': method, if (project != null) 'projectId': project!['id'],
-                          'purpose': 'عمولة${project != null ? ' ${project!['name']}' : ''}${unit.text.trim().isEmpty ? '' : ' — ${unit.text.trim()}'}',
-                        }});
-                        if (ctx.mounted) JphUi.toast(ctx, r);
-                        if (r['success'] == true && ctx.mounted) Navigator.pop(ctx);
-                      },
-                      icon: const Icon(Icons.check_rounded),
-                      label: const Text('تسجيل', style: TextStyle(fontWeight: FontWeight.w800)),
-                    ),
-                  ),
-                ]),
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-    await _changed();
-  }
 }
 
 
@@ -881,6 +794,7 @@ Future<void> showOwnerDrawSheet(BuildContext context, bool isDark, {Map<String, 
     final amount = TextEditingController(), note = TextEditingController();
     var bank = false;
     final ref = newClientRef();
+    if (!context.mounted) return;
     await showAppSheet<void>(
       context: context,
       isScrollControlled: true,

@@ -4,13 +4,11 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/material.dart' hide Text;
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/app_controller.dart';
 import '../services/advance_request_api.dart';
 import '../widgets/app_background.dart';
 import '../theme/app_colors.dart';
-import '../l10n/app_localizations.dart';
 import '../widgets/payouts_widgets.dart';
 import 'cash/cashbox_hub_page.dart';
 import '../widgets/jph_form_ui.dart';
@@ -97,14 +95,6 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
     _amountController.dispose();
     _cashMonth.dispose();
     super.dispose();
-  }
-
-  String _tr(String key) {
-    try {
-      return AppLocalizations.of(context, key);
-    } catch (e) {
-      return key;
-    }
   }
 
   @override
@@ -998,7 +988,7 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
                           ),
                         ),
                       );
-                    }).toList(),
+                    }),
 
                     const SizedBox(height: 20),
                   ],

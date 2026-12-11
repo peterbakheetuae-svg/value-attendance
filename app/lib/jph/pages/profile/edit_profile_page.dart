@@ -113,9 +113,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
       if (result["photo"] != null) {
         await appController.saveUserPhoto(result["photo"]);
       }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(result["message"] ?? "Update successful")),
       );
+      if (!mounted) return;
       Navigator.pop(context, true);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(

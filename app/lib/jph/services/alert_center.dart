@@ -572,6 +572,7 @@ class AlertCenter with WidgetsBindingObserver {
     try {
       final type = '${n['type']}';
       if (type == 'outing_overdue') {
+        if (!ctx.mounted) return;
         await _overdue(ctx);
       } else if ((type == 'outing_awaiting' || type == 'outing_extension_awaiting') && n['entity_id'] != null) {
         final o = await ApiService.post({'action': 'outing_get', 'id': n['entity_id']});
@@ -607,6 +608,7 @@ class AlertCenter with WidgetsBindingObserver {
       }
     } else if (choice == 'extend' || choice == 'new') {
       if (choice == 'new') await ApiService.post({'action': 'outing_return'});
+      if (!ctx.mounted) return;
       final kind = choice == 'new' ? await showOutingKindPicker(ctx) : '${active['kind']}';
       if (kind == null || !ctx.mounted) return;
       final form = await showOutingForm(ctx, kind: kind, extension: choice == 'extend',

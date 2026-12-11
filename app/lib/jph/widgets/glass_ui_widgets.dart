@@ -67,13 +67,7 @@ class GlassCard extends StatelessWidget {
     final isDark = appController.isDark;
 
     final bgColor = backgroundColor ?? Colors.transparent;
-    final borderColor = isDark
-        ? AppColors.outlineDark.withOpacity(0.3)
-        : Colors.white.withOpacity(0.30);
 
-    final shadowColor = isDark
-        ? Colors.black.withOpacity(0.30)
-        : Colors.black.withOpacity(0.12);
 
     final blurSigma = isDark ? 18.0 : 14.0;
 

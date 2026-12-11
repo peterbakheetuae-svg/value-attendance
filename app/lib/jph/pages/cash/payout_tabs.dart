@@ -235,7 +235,9 @@ class _SalariesPayTabState extends _MonthTabState<SalariesPayTab> {
   Future<void> _pay(Map<String, dynamic> x) async {
     final m = _ym(widget.month.value);
     if (!await _confirm(context, 'صرف الراتب', '${x['employeeName']} — ${JphUi.money(x['remaining'])}\n'
-        'مرتب ${JphUi.monthAr(m)} — هيظهرله كود من 4 أرقام، تكتبه إنت، والمبلغ بيتخصم من الخزنة ساعتها.')) return;
+        'مرتب ${JphUi.monthAr(m)} — هيظهرله كود من 4 أرقام، تكتبه إنت، والمبلغ بيتخصم من الخزنة ساعتها.')) {
+      return;
+    }
     await run({'action': 'cash_post', 'path': '/payouts/salary', 'body': {'employeeId': x['employeeId'], 'month': m},
       'ok': 'اتصرف الراتب — اكتب كود الاستلام'});
   }
@@ -347,7 +349,9 @@ class _SalariesPayTabState extends _MonthTabState<SalariesPayTab> {
   Future<void> _payCompany(Map<String, dynamic> c) async {
     final m = _ym(widget.month.value);
     if (!await _confirm(context, 'صرف راتب الشركة', '${c['name']} — ${JphUi.money(c['left'])}\n'
-        'راتب ${JphUi.monthAr(m)} — اختار صورة إيصال الصرف بعد ما المستلم يمضي عليه، والمبلغ بيتخصم من الخزنة على طول.')) return;
+        'راتب ${JphUi.monthAr(m)} — اختار صورة إيصال الصرف بعد ما المستلم يمضي عليه، والمبلغ بيتخصم من الخزنة على طول.')) {
+      return;
+    }
     if (!mounted) return;
     final receipt = await pickSignedReceipt(context);
     if (receipt == null) return;
@@ -433,7 +437,9 @@ class _CommissionsPayTabState extends _MonthTabState<CommissionsPayTab> {
     // what is left to pay (an older payroll sheet may have paid part of it inside the salary)
     final amount = x['payment'] == 'partly_in_payroll' ? (x['leftToPay'] ?? x['amount']) : x['amount'];
     if (!await _confirm(context, 'صرف العمولة', '${x['employeeName']} — ${JphUi.money(amount)}\n'
-        '${x['projectName'] ?? ''} ${x['unitNo'] ?? ''}\nهيظهرله كود من 4 أرقام، تكتبه إنت، والمبلغ بيتخصم من الخزنة ساعتها.')) return;
+        '${x['projectName'] ?? ''} ${x['unitNo'] ?? ''}\nهيظهرله كود من 4 أرقام، تكتبه إنت، والمبلغ بيتخصم من الخزنة ساعتها.')) {
+      return;
+    }
     await run({
       'action': 'payout_create', 'employeeId': x['employeeId'], 'kind': 'commission', 'amount': amount,
       'month': x['period'], 'entitlementId': x['id'],
@@ -443,7 +449,9 @@ class _CommissionsPayTabState extends _MonthTabState<CommissionsPayTab> {
 
   Future<void> _payCompany(Map<String, dynamic> c) async {
     if (!await _confirm(context, 'صرف عمولة الشركة', '${c['name']} — ${JphUi.money(c['left'])}\n'
-        'اختار صورة إيصال الصرف بعد ما المستلم يمضي عليه، والمبلغ بيتخصم من الخزنة على طول.')) return;
+        'اختار صورة إيصال الصرف بعد ما المستلم يمضي عليه، والمبلغ بيتخصم من الخزنة على طول.')) {
+      return;
+    }
     if (!mounted) return;
     final receipt = await pickSignedReceipt(context);
     if (receipt == null) return;

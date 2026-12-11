@@ -127,8 +127,10 @@ void main() {
     } finally {
       FlutterError.onError = old;
     }
-    // ignore: avoid_print
-    for (final e in errors) print('PAGE: $e');
+    for (final e in errors) {
+      // ignore: avoid_print
+      print('PAGE: $e');
+    }
     final real = errors.where((e) => !e.contains('overflowed') && !e.startsWith('---')).toList();
     expect(real, isEmpty);
     expect([boxes > 0, listed > 0, opened], [true, true, 1]);

@@ -1,8 +1,6 @@
-import 'dart:math' as math;
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:ui';
 import '../theme/appearance.dart';
 import 'package:jph_real_estate_hr/core/dev_log.dart';
 

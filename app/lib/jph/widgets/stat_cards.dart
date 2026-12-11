@@ -164,13 +164,7 @@ class _StatRightCardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = isDark
-        ? AppColors.outlineDark.withOpacity(0.3)
-        : Colors.white.withOpacity(0.30);
 
-    final shadowColor = isDark
-        ? Colors.black.withOpacity(0.25)
-        : Colors.black.withOpacity(0.08);
 
     return RepaintBoundary(
       child: ClipRRect(
@@ -417,13 +411,7 @@ class _StatMiniCardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = isDark
-        ? AppColors.outlineDark.withOpacity(0.3)
-        : Colors.white.withOpacity(0.30);
 
-    final shadowColor = isDark
-        ? Colors.black.withOpacity(0.20)
-        : Colors.black.withOpacity(0.06);
 
     final valueColor = isDark
         ? AppColors.onSurfaceDark

@@ -5,7 +5,6 @@ import '../../../core/web_push.dart';
 import '../../../core/shift_tracker.dart';
 import '../../services/jph_bridge.dart';
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -18,17 +17,12 @@ import '../../services/dashboard_api.dart';
 import '../../services/dashboard_state.dart';
 import '../../services/camera_service.dart';
 import '../../services/notification_service.dart'; // ✅ إضافة الاستيراد
-import '../attendance/attendance_report_page.dart';
-import '../employees/employees_page.dart';
 import '../selfie_preview_page.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/glass_bottom_nav.dart';
 import '../profile/profile_page.dart';
-import '../settings/settings_page.dart';
-import '../id_card_page.dart';
 import '../leave_request_page.dart';
 import 'attendance_today_page.dart';
-import 'break_alert_dialog.dart';
 import 'break_page.dart';
 import 'fingerprint_config.dart';
 import 'top_tabs.dart';
@@ -36,7 +30,7 @@ import '../../services/api_service.dart';
 import '../../widgets/new_leads_box.dart';
 import 'dash_mode.dart';
 import '../notifications/notifications_page.dart';
-import '../notifications/notification_settings.dart'; // ✅ إضافة صفحة إعدادات الإشعارات
+// ✅ إضافة صفحة إعدادات الإشعارات
 import '../../widgets/outing_dialogs.dart';
 import '../../widgets/performance_avatar.dart';
 import '../../widgets/app_nav.dart';
@@ -603,7 +597,6 @@ class _DashboardPageState extends State<DashboardPage>
           line3Title: 'sick_leave', line3Value: _n(m['sickDays']), line3Icon: Icons.medical_services_rounded,
         );
       case DashMode.check:
-      default:
         return StatRightCardModel.check(
           checkTime: state.checkInTime,
           checkOutTime: state.checkOutTime,
@@ -712,8 +705,9 @@ class _DashboardPageState extends State<DashboardPage>
           if (!gate.go || !mounted) return;
         }
         if (sheetData['selfieRequired'] == true) {
+          if (!currentContext.mounted) return;
           final capture = await _cameraService.captureWithLocation(currentContext);
-          if (!mounted) return;
+          if (!currentContext.mounted) return;
           final approved = await Navigator.push(
             currentContext,
             MaterialPageRoute(fullscreenDialog: true, builder: (_) => SelfiePreviewPage(imageFile: capture.file)),
@@ -728,13 +722,13 @@ class _DashboardPageState extends State<DashboardPage>
         }
         if (!mounted) return;
         await Future.wait([loadToday(), _loadAdditionalData()]);
-        if (!mounted) return;
+        if (!currentContext.mounted) return;
         ScaffoldMessenger.of(currentContext).showSnackBar(SnackBar(
           content: Text(res["message"] ?? (res["success"] == true ? 'تم' : 'حصل خطأ')),
           backgroundColor: res["success"] == true ? Ar.green : Ar.red,
         ));
       } catch (e) {
-        if (!mounted) return;
+        if (!currentContext.mounted) return;
         ScaffoldMessenger.of(currentContext).showSnackBar(SnackBar(content: Text('$e'), backgroundColor: Ar.red));
       } finally {
         _cameraInUse = false;
@@ -960,7 +954,7 @@ class _DashboardPageState extends State<DashboardPage>
                 ],
               ),
             );
-          }).toList(),
+          }),
         ],
       ),
     );
@@ -1201,166 +1195,15 @@ class _DashboardPageState extends State<DashboardPage>
                 ],
               ),
             );
-          }).toList(),
+          }),
         ],
       ),
     );
   }
 
   // ✅ ويدجت لكارت إحصائيات اليوم
-  Widget _buildTodayStatsCard(BuildContext context) {
-    final appController = Provider.of<AppController>(context);
-    final isDark = appController.isDark;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: Glass.panel(isDark, r: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '📊 ${AppLocalizations.of(context, 'today_stats')}',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Ar.accent[800],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _buildStatItem(
-                  context: context,
-                  icon: '👥',
-                  title: AppLocalizations.of(context, 'total_employees'),
-                  value: _todayStats['totalEmployees'].toString(),
-                  color: Ar.info,
-                ),
-              ),
-              Expanded(
-                child: _buildStatItem(
-                  context: context,
-                  icon: '✅',
-                  title: AppLocalizations.of(context, 'present'),
-                  value: _todayStats['presentCount'].toString(),
-                  color: Ar.green,
-                ),
-              ),
-              Expanded(
-                child: _buildStatItem(
-                  context: context,
-                  icon: '❌',
-                  title: AppLocalizations.of(context, 'absent'),
-                  value: _todayStats['absentCount'].toString(),
-                  color: Ar.red,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 
   // ✅ ويدجت لكارت الحضور حسب المشروع
-  Widget _buildProjectAttendanceCard(BuildContext context) {
-    if (_attendanceByProject.isEmpty) return const SizedBox.shrink();
-
-    final appController = Provider.of<AppController>(context);
-    final isDark = appController.isDark;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: Glass.panel(isDark, r: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '🏗️ ${AppLocalizations.of(context, 'attendance_by_project')}',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Ar.amber[800],
-            ),
-          ),
-          const SizedBox(height: 12),
-          ..._attendanceByProject.map((project) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      project['projectName'],
-                      style: TextStyle(
-                        color: isDark ? Colors.white : Colors.black,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isDark ? Colors.white.withOpacity(0.2) : Ar.amber.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${project['attendanceCount']} ${AppLocalizations.of(context, 'employees')}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : Ar.amber[800],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }).toList(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatItem({
-    required BuildContext context,
-    required String icon,
-    required String title,
-    required String value,
-    required Color color,
-  }) {
-    final appController = Provider.of<AppController>(context);
-    final isDark = appController.isDark;
-
-    return Column(
-      children: [
-        Text(
-          icon,
-          style: const TextStyle(fontSize: 24),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : color,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 12,
-            color: isDark ? Colors.white70 : Ar.grey[700],
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ],
-    );
-  }
 
   // ✅ دوال للموافقة والرفض - محدثة
   // ✅ دوال للموافقة والرفض - محدثة
@@ -1808,7 +1651,7 @@ class _DashboardPageState extends State<DashboardPage>
           children: [
             GestureDetector(
               onTap: () async {
-                final result = await Navigator.push(
+                await Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => NotificationsPage(
@@ -1949,21 +1792,7 @@ class _DashboardPageState extends State<DashboardPage>
         builder: (context, appController, _) {
           final isDark = appController.isDark;
 
-          Widget _fallbackBackground(bool isDark) {
-            return Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: isDark
-                      ? [Colors.black87, Ar.grey[900]!]
-                      : [Ar.info[50]!, Colors.white],
-                ),
-              ),
-            );
-          }
-
-          Widget _buildBackground(bool isDark) => AppBackdrop(isDark: isDark);
+          Widget buildBackground(bool isDark) => AppBackdrop(isDark: isDark);
 
           return Directionality(
             textDirection: appController.isRTL ? TextDirection.rtl : TextDirection.ltr,
@@ -1972,7 +1801,7 @@ class _DashboardPageState extends State<DashboardPage>
               body: Stack(
                 children: [
                   Positioned.fill(
-                    child: _buildBackground(isDark),
+                    child: buildBackground(isDark),
                   ),
 
                   Center(
@@ -2006,61 +1835,4 @@ class _DashboardPageState extends State<DashboardPage>
       },
     );
   }
-}
-
-class _DashboardCirclePainter extends CustomPainter {
-  final bool isDark;
-
-  _DashboardCirclePainter({this.isDark = false});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.width / 2;
-
-    final orangePaint = Paint()
-      ..shader = LinearGradient(
-        colors: isDark
-            ? [Ar.amber, Ar.amber]
-            : [Ar.amber, Ar.amber],
-      ).createShader(Rect.fromCircle(center: center, radius: radius))
-      ..strokeWidth = 10
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      0,
-      math.pi,
-      false,
-      orangePaint,
-    );
-
-    final bluePaint = Paint()
-      ..shader = LinearGradient(
-        colors: isDark
-            ? [Ar.info.shade200, Ar.info.shade400]
-            : [Ar.info.shade300, Ar.info.shade700],
-      ).createShader(Rect.fromCircle(center: center, radius: radius))
-      ..strokeWidth = 10
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      math.pi,
-      math.pi,
-      false,
-      bluePaint,
-    );
-
-    final glowPaint = Paint()
-      ..color = (isDark ? Ar.info.shade200 : Ar.info).withOpacity(0.1)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 15.0);
-
-    canvas.drawCircle(center, radius + 5, glowPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

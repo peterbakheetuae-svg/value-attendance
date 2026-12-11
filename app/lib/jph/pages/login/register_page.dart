@@ -99,7 +99,7 @@ class _RegisterPageState extends State<RegisterPage> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          title: Text(AppLocalizations.of(context, 'register') ?? 'تسجيل جديد'),
+          title: Text(AppLocalizations.of(context, 'register')),
           backgroundColor: Colors.transparent,
           elevation: 0,
         ),
@@ -113,14 +113,14 @@ class _RegisterPageState extends State<RegisterPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    AppLocalizations.of(context, 'register_as_employee') ?? 'سجل كموظف',
+                    AppLocalizations.of(context, 'register_as_employee'),
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 20),
                   TextField(
                     controller: _uidController,
                     decoration: InputDecoration(
-                      labelText: txs(AppLocalizations.of(context, 'employee_id') ?? 'رقم الموظف'),
+                      labelText: txs(AppLocalizations.of(context, 'employee_id')),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       errorText: txs(_uidError),
                     ),
@@ -130,7 +130,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     controller: _passwordController,
                     obscureText: true,
                     decoration: InputDecoration(
-                      labelText: txs(AppLocalizations.of(context, 'password') ?? 'كلمة المرور'),
+                      labelText: txs(AppLocalizations.of(context, 'password')),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       errorText: txs(_passwordError),
                     ),
@@ -139,7 +139,7 @@ class _RegisterPageState extends State<RegisterPage> {
                   TextField(
                     controller: _nameController,
                     decoration: InputDecoration(
-                      labelText: txs(AppLocalizations.of(context, 'full_name') ?? 'الاسم الكامل'),
+                      labelText: txs(AppLocalizations.of(context, 'full_name')),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       errorText: txs(_nameError),
                     ),
@@ -149,7 +149,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
                     decoration: InputDecoration(
-                      labelText: txs(AppLocalizations.of(context, 'email') ?? 'البريد الإلكتروني'),
+                      labelText: txs(AppLocalizations.of(context, 'email')),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       errorText: txs(_emailError),
                     ),
@@ -159,7 +159,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     controller: _phoneController,
                     keyboardType: TextInputType.phone,
                     decoration: InputDecoration(
-                      labelText: txs(AppLocalizations.of(context, 'phone') ?? 'رقم الهاتف'),
+                      labelText: txs(AppLocalizations.of(context, 'phone')),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                   ),
@@ -167,14 +167,14 @@ class _RegisterPageState extends State<RegisterPage> {
                   TextField(
                     controller: _companyIdController,
                     decoration: InputDecoration(
-                      labelText: txs(AppLocalizations.of(context, 'company_id') ?? 'معرف الشركة'),
+                      labelText: txs(AppLocalizations.of(context, 'company_id')),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       errorText: txs(_companyIdError),
                     ),
                   ),
                   const SizedBox(height: 24),
                   PrimaryButton(
-                    label: _loading ? 'جاري التسجيل...' : (AppLocalizations.of(context, 'register') ?? 'تسجيل'),
+                    label: _loading ? 'جاري التسجيل...' : (AppLocalizations.of(context, 'register')),
                     color: primaryColor,
                     loading: _loading,
                     onTap: _register,

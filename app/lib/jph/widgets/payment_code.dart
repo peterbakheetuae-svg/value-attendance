@@ -44,7 +44,7 @@ class PaymentCode {
       final ctx = nav.currentContext;
       if (ctx == null || !ctx.mounted) return;
       _shown.add(id);
-      await show(ctx, id, company: partner, title: partner ? '${p['what'] ?? 'صرف'}' : '${payoutKindAr(p['kind'])}',
+      await show(ctx, id, company: partner, title: partner ? '${p['what'] ?? 'صرف'}' : payoutKindAr(p['kind']),
           amount: partner ? p['amount'] : p['amount_egp'], payer: partner ? p['payerName'] : p['created_by_name']);
       return; // one at a time
     }

@@ -40,7 +40,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
     // التحقق من تطابق كلمة المرور الجديدة
     if (_newPassword != _confirmPassword) {
       _showErrorDialog(
-        AppLocalizations.of(context, 'passwords_not_match') ?? 'كلمة المرور الجديدة غير متطابقة',
+        AppLocalizations.of(context, 'passwords_not_match'),
       );
       return;
     }
@@ -48,7 +48,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
     // التحقق من عدم تساوي كلمة المرور الجديدة بالقديمة
     if (_oldPassword == _newPassword) {
       _showErrorDialog(
-        AppLocalizations.of(context, 'new_password_same_as_old') ?? 'كلمة المرور الجديدة يجب أن تختلف عن القديمة',
+        AppLocalizations.of(context, 'new_password_same_as_old'),
       );
       return;
     }
@@ -70,8 +70,9 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
       });
 
       if (result['success'] == true) {
+        if (!mounted) return;
         _showSuccessDialog(
-          result['message'] ?? (AppLocalizations.of(context, 'password_changed_successfully') ?? 'تم تغيير كلمة المرور بنجاح'),
+          result['message'] ?? (AppLocalizations.of(context, 'password_changed_successfully')),
         );
 
         // مسح الحقول بعد التغيير الناجح
@@ -79,8 +80,9 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
         _newPasswordController.clear();
         _confirmPasswordController.clear();
       } else {
+        if (!mounted) return;
         _showErrorDialog(
-          result['message'] ?? (AppLocalizations.of(context, 'password_change_failed') ?? 'فشل تغيير كلمة المرور'),
+          result['message'] ?? (AppLocalizations.of(context, 'password_change_failed')),
         );
       }
     } catch (e) {
@@ -88,8 +90,9 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
         _isLoading = false;
       });
 
+      if (!mounted) return;
       _showErrorDialog(
-        '${AppLocalizations.of(context, 'password_change_error') ?? 'حدث خطأ أثناء تغيير كلمة المرور'}: $e',
+        '${AppLocalizations.of(context, 'password_change_error')}: $e',
       );
     }
   }
@@ -98,12 +101,12 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
     showDialog(
       context: context,
       builder: (context) => GlassAlertDialog(
-        title: Text(AppLocalizations.of(context, 'success') ?? 'نجاح'),
+        title: Text(AppLocalizations.of(context, 'success')),
         content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context, 'ok') ?? 'موافق'),
+            child: Text(AppLocalizations.of(context, 'ok')),
           ),
         ],
       ),
@@ -114,12 +117,12 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
     showDialog(
       context: context,
       builder: (context) => GlassAlertDialog(
-        title: Text(AppLocalizations.of(context, 'error') ?? 'خطأ'),
+        title: Text(AppLocalizations.of(context, 'error')),
         content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context, 'ok') ?? 'موافق'),
+            child: Text(AppLocalizations.of(context, 'ok')),
           ),
         ],
       ),
@@ -150,7 +153,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
               controller: _oldPasswordController,
               obscureText: !_showOldPassword,
               decoration: InputDecoration(
-                labelText: txs(AppLocalizations.of(context, 'old_password') ?? 'كلمة المرور القديمة'),
+                labelText: txs(AppLocalizations.of(context, 'old_password')),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -168,12 +171,10 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return AppLocalizations.of(context, 'old_password_required') ??
-                      'كلمة المرور القديمة مطلوبة';
+                  return AppLocalizations.of(context, 'old_password_required');
                 }
                 if (value.trim().length < 6) {
-                  return AppLocalizations.of(context, 'password_min_length') ??
-                      'كلمة المرور يجب أن تكون 6 أحرف على الأقل';
+                  return AppLocalizations.of(context, 'password_min_length');
                 }
                 return null;
               },
@@ -186,7 +187,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
               controller: _newPasswordController,
               obscureText: !_showNewPassword,
               decoration: InputDecoration(
-                labelText: txs(AppLocalizations.of(context, 'new_password') ?? 'كلمة المرور الجديدة'),
+                labelText: txs(AppLocalizations.of(context, 'new_password')),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -204,12 +205,10 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return AppLocalizations.of(context, 'new_password_required') ??
-                      'كلمة المرور الجديدة مطلوبة';
+                  return AppLocalizations.of(context, 'new_password_required');
                 }
                 if (value.trim().length < 6) {
-                  return AppLocalizations.of(context, 'password_min_length') ??
-                      'كلمة المرور يجب أن تكون 6 أحرف على الأقل';
+                  return AppLocalizations.of(context, 'password_min_length');
                 }
                 return null;
               },
@@ -222,7 +221,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
               controller: _confirmPasswordController,
               obscureText: !_showConfirmPassword,
               decoration: InputDecoration(
-                labelText: txs(AppLocalizations.of(context, 'confirm_new_password') ?? 'تأكيد كلمة المرور الجديدة'),
+                labelText: txs(AppLocalizations.of(context, 'confirm_new_password')),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -240,8 +239,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return AppLocalizations.of(context, 'confirm_password_required') ??
-                      'تأكيد كلمة المرور مطلوب';
+                  return AppLocalizations.of(context, 'confirm_password_required');
                 }
                 return null;
               },
@@ -272,7 +270,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
                   ),
                 )
                     : Text(
-                  AppLocalizations.of(context, 'save_new_password') ?? 'حفظ',
+                  AppLocalizations.of(context, 'save_new_password'),
                   style: const TextStyle(fontSize: 16),
                 ),
               ),

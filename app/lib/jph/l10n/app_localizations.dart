@@ -164,9 +164,9 @@ class AppLocalizations {
   static String getLanguageTranslatedName(BuildContext context, String languageCode) {
     switch (languageCode) {
       case 'ar':
-        return get(context, 'arabic') ?? 'Arabic';
+        return get(context, 'arabic');
       case 'en':
-        return get(context, 'english') ?? 'English';
+        return get(context, 'english');
       case 'ur':
         return 'Urdu'; // يمكنك إضافته في ملفات الترجمة إذا أردت
       case 'hi':
