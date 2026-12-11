@@ -147,6 +147,13 @@ test('a corrected commission amount; the seller is also the lister (one share); 
   // the lister withdraws it from the offer; another salesperson no longer sees it
   assert.equal((await h.call(c.t.e1, 'POST', `/brokerage/listings/${l2.id}/withdraw`)).body.listing.status, 'withdrawn');
   assert.equal((await h.call(c.t.e2, 'GET', '/brokerage/listings')).body.listings.some((x: any) => x.id === l2.id), false);
+  // withdrawn by mistake: only the lister (or the office) can put it back on offer
+  assert.equal((await h.call(c.t.e1, 'GET', '/brokerage/listings')).body.listings.find((x: any) => x.id === l2.id).can.restore, true);
+  assert.equal((await h.call(c.t.e2, 'POST', `/brokerage/listings/${l2.id}/restore`)).status, 403);
+  assert.equal((await h.call(c.t.e1, 'POST', `/brokerage/listings/${l2.id}/restore`)).body.listing.status, 'available');
+  assert.equal((await h.call(c.t.e1, 'POST', `/brokerage/listings/${l2.id}/restore`)).status, 409, 'already on offer');
+  assert.equal((await h.call(c.t.e2, 'GET', '/brokerage/listings')).body.listings.some((x: any) => x.id === l2.id), true);
+  assert.equal((await h.db.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'brokerage.listing.restore'`)).rows[0].n, 1);
 });
 
 test('nobody receives a sale he is part of', async () => {
