@@ -94,7 +94,7 @@ test('an older app sending % of the price: read as the same share of the commiss
   assert.equal((await h.call(c.t.owner, 'PATCH', `/exclusive/projects/${pr.body.project.id}`, { salesShare: 80, managerShare: 30 })).status, 400);
 });
 
-test('115 on a database from before it: projects take 20 / 5 / 5 % of their commission; open reservations follow, a contracted unit does not', async () => {
+test('115 on a database from before it: every project and unit keeps its % exactly; the shares are worked out from them', async () => {
   const { readFileSync } = await import('node:fs');
   const h2 = await harness('2026-12-10T10:00:00Z', { migrationsExcept: ['115_commission_shares.sql'] });
   try {
@@ -112,15 +112,25 @@ test('115 on a database from before it: projects take 20 / 5 / 5 % of their comm
         contracted ? 'cash' : null, contracted ? 1000000 : null, contracted ? gm : null])).rows[0].id;
     const open = await unit('reserved', false, co), done = await unit('contracted', true, null), gone = await unit('cancelled', false, null);
     await h2.db.query(readFileSync(new URL('../../db/migrations/115_commission_shares.sql', import.meta.url), 'utf8'));
-    const p = async (id: string) => (await h2.db.query(`SELECT sales_pct, manager_pct, marketing_pct, company_pct, total_pct FROM commission_projects WHERE id = $1`, [id])).rows[0];
-    assert.deepEqual(Object.values(await p(ex)).map(Number), [0.6, 0.15, 0.15, 4.25, 5]);
-    assert.deepEqual(Object.values(await p(mk)).map(Number), [0.3, 0.075, 0.075, 1.125, 1.5], '20 / 5 / 5 % of its 1.5%');
+    const p = async (id: string) => (await h2.db.query(`SELECT sales_pct, manager_pct, marketing_pct, company_pct, total_pct, sales_share, manager_share, mk_campaign_share
+      FROM commission_projects WHERE id = $1`, [id])).rows[0];
+    assert.deepEqual(Object.values(await p(ex)).map(Number), [0.2, 0.1, 0, 4.7, 5, 6.6667, 3.3333, 0], 'the % unchanged; 0.2% of a 3% contract = 6.67% of it');
+    assert.deepEqual(Object.values(await p(mk)).map(Number), [0.3, 0.15, 0, 1.05, 1.5, 20, 10, 0], 'of its 1.5%');
     const u = async (id: string) => (await h2.db.query(`SELECT sales_pct, manager_pct, mk_pct, partner_pct FROM ex_units WHERE id = $1`, [id])).rows[0];
-    assert.deepEqual(Object.values(await u(open)).map(Number), [0.6, 0.15, 0.15, 0], 'an open reservation follows');
-    assert.deepEqual(Object.values(await u(done)).map(Number), [0.2, 0.1, 0, 0], 'a contracted unit keeps its own');
-    assert.deepEqual(Object.values(await u(gone)).map(Number), [0.2, 0.1, 0, 0], 'a cancelled one too');
+    assert.deepEqual(Object.values(await u(open)).map(Number), [0.2, 0.1, 0.5, 0], 'an open reservation is not touched');
+    assert.deepEqual(Object.values(await u(done)).map(Number), [0.2, 0.1, 0, 0]);
+    assert.deepEqual(Object.values(await u(gone)).map(Number), [0.2, 0.1, 0, 0]);
     // safe to re-run
     await h2.db.query(readFileSync(new URL('../../db/migrations/115_commission_shares.sql', import.meta.url), 'utf8'));
-    assert.deepEqual(Object.values(await p(ex)).map(Number), [0.6, 0.15, 0.15, 4.25, 5]);
+    assert.deepEqual(Object.values(await p(ex)).map(Number), [0.2, 0.1, 0, 4.7, 5, 6.6667, 3.3333, 0]);
   } finally { await h2.close(); }
+});
+
+test('an existing project (0.2% / 0.1% of the price) edited for its name only: its % stay exactly as they were', async () => {
+  const pr = await h.call(c.t.owner, 'POST', '/exclusive/projects', { name: 'برج بنسب قديمة', ownerName: 'أ. سامي', ownerPhone: '0100', salesPct: 0.2, managerPct: 0.1 });
+  assert.equal(pr.status, 201, JSON.stringify(pr.body));
+  assert.deepEqual([pr.body.project.salesShare, pr.body.project.managerShare], [6.6667, 3.3333], 'written as a share of the 3%');
+  const ed = await h.call(c.t.owner, 'PATCH', `/exclusive/projects/${pr.body.project.id}`, { name: 'برج بنسب قديمة ٢' });
+  assert.equal(ed.status, 200, JSON.stringify(ed.body));
+  assert.deepEqual([ed.body.project.salesPct, ed.body.project.managerPct, ed.body.project.companyPct], [0.2, 0.1, 4.7]);
 });

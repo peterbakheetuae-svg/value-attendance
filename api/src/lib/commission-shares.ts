@@ -108,7 +108,8 @@ export async function unitShares(q: Q, p: any, lead: { channel_id?: string | nul
     ? await one(q, `SELECT id FROM marketing_companies WHERE id = $1 AND kind = 'commission' AND status = 'active'`, [p.partner_company_id]) : null;
   return {
     salesPct: r4(base * sales / 100), managerPct: r4(base * manager / 100),
-    mkPct: mk && mkKind === 'commission' ? r4(base * sh.mkCampaign / 100) : 0,
+    // a project with no campaign share keeps the marketing company's own % of the price (as before 115)
+    mkPct: mk && mkKind === 'commission' ? (sh.mkCampaign > 0 ? r4(base * sh.mkCampaign / 100) : n((mk as any).default_pct)) : 0,
     partnerCompanyId: partner?.id ?? null, partnerPct: partner ? r4(base * sh.mkPartner / 100) : 0,
     shares: { sales, manager },
   };
