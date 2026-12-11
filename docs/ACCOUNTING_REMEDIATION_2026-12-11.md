@@ -196,3 +196,53 @@ See `docs/ACCOUNTING_ARCHITECTURE_PROPOSAL.md` for the design, value, complexity
 6. Production read-only verification (**only with the owner's explicit approval**): count the posted documents affected by
    F-01 (reversed after their year end), F-05 (active entitlements of cancelled sales), and F-09 (sales with refunds > collections).
    This sizes any historical clean-up, which must itself be an approved, reversible operation.
+
+---
+
+## 11. Follow-up (same day): production check, UI, and proposed controls
+
+### 11.1 Production sizing (read-only, owner-approved)
+
+One `SET TRANSACTION READ ONLY` transaction on the production database (Neon project `valunivo-attendance-eu`,
+default branch). Counts and sums only, no personal data, nothing written.
+
+| Check | Result |
+|---|---|
+| Volume | 1 receipt, 4 expenses, 0 unit sales, 6 exclusive units, 0 commission entitlements |
+| Fiscal-year closings | one: 2026, `in_review` (none closed) |
+| F-01: documents reversed in a later month than their own | 0 receipts, 0 expenses |
+| F-07: cash-count adjustments | none |
+| F-05: active entitlements of cancelled sales | 0 |
+| F-09: sales with refunds > collections · exclusive projects with negative trust | 0 · 0 |
+| F-06: units whose shares exceed the commission | 0 |
+| F-02: fixed-company months paid both as fee and untagged | 0 |
+| F-03: client funds held | 0 |
+| F-11: exclusive schedules not summing to price − down payment | 0 |
+
+**Conclusion: no historical record was affected by any finding, so no data correction is needed.** The fixes act on new
+documents only. The 2026 closing in review keeps the same figures (no cross-month reversal exists).
+
+### 11.2 Flutter (additive; built only by CI on `main`, not compiled here)
+
+- `cash_overview.dart`: shows «أمانات عملاء البيع» (clientFunds), «التزامات مستحقة» (obligations.total) and
+  «المتاح للتوزيع على الملاك» (distributable) under «المتاح بعد الأمانة», only when the API sends them.
+- F-14: the owner dashboard dial now says «فائض تشغيلي / عجز تشغيلي» (operating surplus / deficit) instead of
+  «الربح / العجز», so it is not confused with «صافي المكتب». English strings were added to `ui_en.dart` (no duplicate keys).
+
+### 11.3 Proposed migration 121: document immutability (F-13), NOT applied
+
+`db/proposed/121_cash_doc_immutability.sql` (+ `121_rollback.sql`): an extra trigger on `cash_receipts` / `cash_expenses`.
+Once a document is posted, reversed or rejected, only the columns the application writes afterwards may change
+(approval, review, reversal, attachment, classification; the campaign and fee-month tags may be set once). The status only
+moves forward. It changes no row and refuses nothing already stored. Test: `api/test/cash-doc-immutability-121.test.ts`
+(applies the proposed file in its own test database).
+
+**Verification of 121 against every existing flow:** the full suite was run with 121 copied temporarily into
+`db/migrations` (local throw-away PostgreSQL; the copy was removed afterwards and is not committed):
+**1068 tests, 1065 pass, 0 fail, 3 skipped**. No application path writes a frozen column.
+
+### 11.4 Still open (owner decision or new design needed)
+
+F-02 untagged payments to a fixed company (option a / b) · F-07 / F-10 second approval for adjustments and office expenses ·
+F-12 bank reconciliation · F-16 cancellation / resale of a contracted exclusive unit · F-17 per-unit commission transfer ·
+a "remit to developer" document · accrual-basis profit (the GL proposal).
