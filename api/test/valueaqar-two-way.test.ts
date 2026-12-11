@@ -46,7 +46,8 @@ test('a unit reserved on Value Aqar comes in on, marked «محجوزة على ف
   assert.equal(ad.status, 200, JSON.stringify(ad.body));
   pid = ad.body.projectId;
   const inv = (await h.call(c.t.owner, 'GET', `/exclusive/projects/${pid}/inventory`)).body.units;
-  const a = inv.find((x: any) => x.unitNo === 'VA-1'), b = inv.find((x: any) => x.unitNo === 'VA-2');
+  // 2026-12-11 (owner): a unit is named by its number (here its title «محل 1»), never by its code (VA-1)
+  const a = inv.find((x: any) => x.unitNo === 'محل 1'), b = inv.find((x: any) => x.unitNo === 'محل 2');
   inv1 = a.id; inv2 = b.id;
   assert.deepEqual([a.state, a.active], ['free', true]);
   assert.deepEqual([b.state, b.stateAr, b.active, b.externalState], ['reserved', 'محجوزة على فاليو عقار', true, 'reserved']);
@@ -67,7 +68,7 @@ test('an edit and a reservation / contract / cancellation here → the feed, onc
   assert.equal(e.status, 200, JSON.stringify(e.body));
   const sales = c.ids.e1;
   const deal = (await h.db.query(`INSERT INTO ex_units (project_id, unit_no, client_name, unit_price, deposit_amount, sales_id, total_pct, contract_pct, sales_pct, manager_pct, inventory_id)
-      VALUES ($1, 'VA-1', 'عميل الحجز', 3200000, 50000, $2, 5, 3, 0.2, 0.1, $3) RETURNING id`, [pid, sales, inv1])).rows[0].id;
+      VALUES ($1, 'محل 1', 'عميل الحجز', 3200000, 50000, $2, 5, 3, 0.2, 0.1, $3) RETURNING id`, [pid, sales, inv1])).rows[0].id;
   await h.db.query(`UPDATE ex_units SET status = 'reserved' WHERE id = $1`, [deal]);          // still «reserved»: not repeated
   await h.db.query(`UPDATE ex_units SET status = 'contracted', payment_type = 'cash', down_payment = 3200000, contracted_by = $2 WHERE id = $1`, [deal, c.ids.owner]);
   await h.db.query(`UPDATE ex_units SET status = 'cancelled' WHERE id = $1`, [deal]);

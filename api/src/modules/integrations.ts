@@ -150,6 +150,20 @@ export function vaPhotoUrls(d: Record<string, any>): string[] {
     try { const h = new URL(u).hostname; return !/^(localhost|[\d.]+|\[.*\])$/i.test(h) && !h.endsWith('.local') && !h.endsWith('.internal'); } catch { return false; }
   }).slice(0, MAX_PHOTOS);
 }
+/**
+ * A Value Aqar unit's number (owner 2026-12-11: «رقم الوحدة» — never the listing code VA-80): its unit_no when it has one;
+ * else its title when the title IS a unit number (F1, G-1-1 — a mall's units: short, not a description «عيادة 42 م² —
+ * الدور الأول»); only when Value Aqar sends no number at all, its code (VA-80), so the unit still has one.
+ */
+export function vaUnitNo(d: Record<string, any>, externalId: string): string {
+  const s = (k: string) => (typeof d?.[k] === 'string' || typeof d?.[k] === 'number' ? String(d[k]).trim() : '');
+  const own = s('unit_no') || s('unit_number') || s('unit_code');
+  if (own) return own.slice(0, 60);
+  const t = s('title');
+  if (t && t.length <= 30 && !/م²|m²|—/.test(t) && /^[\p{L}\p{N}]/u.test(t)) return t;
+  return (s('code') || s('number') || s('listing_no') || externalId).slice(0, 60);
+}
+
 /** one photo from Value Aqar (best effort: 8 s, at most ~1 MB, JPEG / PNG / WebP) */
 async function fetchPhoto(url: string): Promise<{ mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string } | null> {
   try {
@@ -842,7 +856,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     let n = 0;
     for (const u of units) {
       const d = u.data ?? {};
-      const unitNo = (pick(d, ['unit_no', 'unit_number', 'unit_code', 'code', 'number', 'title', 'name']) || `${u.external_id}`).slice(0, 60);
+      const unitNo = vaUnitNo(d, `${u.external_id}`);
       const area = numOf(pick(d, ['area_m2', 'area', 'size', 'bua', 'gross_area', 'built_up_area']));
       const net = numOf(pick(d, ['net_area_m2', 'net_area']));
       const price = numOf(pick(d, ['unit_price', 'price', 'total_price']));
