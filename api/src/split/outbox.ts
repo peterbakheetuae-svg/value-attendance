@@ -1,7 +1,7 @@
 import type { Db, Q } from '../db.ts';
 import type { Dbs } from '../db-split.ts';
 import { DOMAINS, type Domain } from '../db-domains.ts';
-import { REPLICA_OWNER } from './replicas.ts';
+import { REPLICA_OWNER, REPLICA_REDACT, replicaJson } from './replicas.ts';
 import { route } from '../db-router.ts';
 
 /**
@@ -130,9 +130,10 @@ async function applyReplica(dbs: Dbs, table: string, keys: unknown[] | 'all', ta
   if (d.pk.join() !== s.pk.join()) throw new Error(`replica ${table}: primary key differs between ${owner} and ${target}`);
   const cols = d.cols.filter((c) => s.cols.includes(c));
   const T = ident(table);
+  const J = replicaJson(table, s.cols); // a read-only copy never receives the owner's secrets (replicas.ts REPLICA_REDACT)
   const read = keys === 'all'
-    ? await src.query<{ r: unknown }>(`SELECT to_jsonb(x) AS r FROM ${T} x`)
-    : await src.query<{ r: unknown }>(`SELECT to_jsonb(x) AS r FROM ${T} x WHERE (${pk}) IN (SELECT ${pk} FROM jsonb_populate_recordset(NULL::${T}, $1::jsonb))`,
+    ? await src.query<{ r: unknown }>(`SELECT ${J} AS r FROM ${T} x`)
+    : await src.query<{ r: unknown }>(`SELECT ${J} AS r FROM ${T} x WHERE (${pk}) IN (SELECT ${pk} FROM jsonb_populate_recordset(NULL::${T}, $1::jsonb))`,
       [JSON.stringify(keys)]);
   const rows = read.rows.map((x) => x.r);
   if (phase === 'upsert') {
@@ -261,8 +262,12 @@ export async function outboxStatus(dbs: Dbs) {
 /** compares every replica copy with its owner: row count and a checksum of the rows (same columns on both sides) */
 export async function verifyReplicas(dbs: Dbs) {
   const out: { table: string; owner: Domain; copy: Domain; ownerRows: number; copyRows: number; same: boolean }[] = [];
-  const sum = async (db: Db, table: string, cols: string[]) => (await db.query<{ n: number; h: string }>(
-    `SELECT count(*)::int AS n, md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM (SELECT ${cols.map(ident).join(', ')} FROM ${ident(table)}) x`)).rows[0];
+  // the owner's side is compared as the copy must hold it: the redacted columns as their stand-ins
+  const sum = async (db: Db, table: string, cols: string[], redact = false) => (await db.query<{ n: number; h: string }>(
+    `SELECT count(*)::int AS n, md5(coalesce(string_agg(y::text, '|' ORDER BY y::text), '')) AS h FROM (SELECT ${cols.map((c) => {
+      const r = redact ? REPLICA_REDACT[table]?.[c] : undefined;
+      return r ? `${r} AS ${ident(c)}` : `x.${ident(c)}`;
+    }).join(', ')} FROM ${ident(table)} x) y`)).rows[0];
   for (const table of REPLICA_ORDER) {
     const owner = REPLICA_OWNER.get(table)!; const src = dbs.of(owner);
     const s = await shape(src, src, table); if (!s) continue;
@@ -271,7 +276,7 @@ export async function verifyReplicas(dbs: Dbs) {
       const dst = dbs.of(copy); const d = await shape(dst, dst, table);
       if (!d) { out.push({ table, owner, copy, ownerRows: (await sum(src, table, s.cols)).n, copyRows: 0, same: false }); continue; }
       const cols = d.cols.filter((c) => s.cols.includes(c));
-      const [a, b] = [await sum(src, table, cols), await sum(dst, table, cols)];
+      const [a, b] = [await sum(src, table, cols, true), await sum(dst, table, cols)];
       out.push({ table, owner, copy, ownerRows: a.n, copyRows: b.n, same: a.n === b.n && a.h === b.h });
     }
   }

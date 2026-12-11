@@ -7,6 +7,7 @@ import { DOMAINS, TABLE_DOMAIN, type Domain } from '../db-domains.ts';
 import { migrate, MIGRATIONS_DIR } from '../migrate-core.ts';
 import { categoriesOf } from './file-domains.ts';
 import { layoutJson, placement, perDbTarget, PER_DB_COPY, PER_DB_SEQUENCES, SEQUENCE_OFFSET } from './layout.ts';
+import { replicaJson } from './replicas.ts';
 
 /**
  * Phase 3 of the 4-database split: the tool that builds the four databases from the single one, checks them, and
@@ -50,6 +51,17 @@ export interface TableInfo {
   cols: string[];
   /** columns written in a second pass (a foreign key to the table itself, or one that closes a cycle) — see fkPlan */
   selfCols: string[];
+  /** the row as JSON (alias x) when it is not plain to_jsonb(x): a read-only copy's redacted projection (replicas.ts) */
+  json?: string;
+}
+
+const rowJson = (t: TableInfo) => t.json ?? 'to_jsonb(x)';
+
+/** the projection a database's copy of `name` holds: redacted where `name` is only a read-only copy there */
+function asPlaced(t: TableInfo, d: Domain): TableInfo {
+  if (placement(t.name, d) !== 'replica') return t;
+  const j = replicaJson(t.name, t.cols.map((c) => c.replace(/^"|"$/g, '')));
+  return j === 'to_jsonb(x)' ? t : { ...t, json: j };
 }
 
 export async function tables(q: Q): Promise<string[]> {
@@ -170,7 +182,7 @@ const SETUP_TABLES = new Set(['schema_migrations', 'split_identity', 'split_soft
 export async function digest(q: Q, t: TableInfo, where?: string): Promise<{ rows: number; digest: string }> {
   const order = t.pk.map((c) => `x.${c.col}`).join(', ');
   const r = (await q.query<{ n: string; d: string | null }>(`SELECT count(*)::text AS n,
-      md5(string_agg(md5(to_jsonb(x)::text), '' ORDER BY ${order})) AS d FROM public.${ident(t.name)} x ${where ? `WHERE ${where}` : ''}`)).rows[0];
+      md5(string_agg(md5(${rowJson(t)}::text), '' ORDER BY ${order})) AS d FROM public.${ident(t.name)} x ${where ? `WHERE ${where}` : ''}`)).rows[0];
   return { rows: Number(r.n), digest: r.d ?? '-' };
 }
 
@@ -178,7 +190,7 @@ export async function digest(q: Q, t: TableInfo, where?: string): Promise<{ rows
 async function rowHashes(q: Q, t: TableInfo, where?: string): Promise<Map<string, string>> {
   const key = `jsonb_build_array(${t.pk.map((c) => `x.${c.col}`).join(', ')})::text`;
   const m = new Map<string, string>();
-  const res = await q.query<{ k: string; h: string }>(`SELECT ${key} AS k, md5(to_jsonb(x)::text) AS h FROM public.${ident(t.name)} x ${where ? `WHERE ${where}` : ''}`);
+  const res = await q.query<{ k: string; h: string }>(`SELECT ${key} AS k, md5(${rowJson(t)}::text) AS h FROM public.${ident(t.name)} x ${where ? `WHERE ${where}` : ''}`);
   for (const r of res.rows) m.set(r.k, r.h);
   return m;
 }
@@ -193,7 +205,7 @@ async function* pages(src: Q, t: TableInfo, where?: string, keys?: string[]): As
   if (keys) {
     for (let i = 0; i < keys.length; i += BATCH) {
       const part = keys.slice(i, i + BATCH);
-      const res = await src.query<{ j: string }>(`SELECT to_jsonb(x)::text AS j FROM public.${ident(t.name)} x
+      const res = await src.query<{ j: string }>(`SELECT ${rowJson(t)}::text AS j FROM public.${ident(t.name)} x
           WHERE jsonb_build_array(${cols.join(', ')})::text = ANY($1::text[]) ORDER BY ${cols.join(', ')}`, [part]);
       yield res.rows.map((r) => r.j);
     }
@@ -204,7 +216,7 @@ async function* pages(src: Q, t: TableInfo, where?: string, keys?: string[]): As
     const cond: string[] = [];
     if (where) cond.push(`(${where})`);
     if (after) cond.push(`(${cols.join(', ')}) > (${t.pk.map((c, i) => `$${i + 1}::text::${c.type}`).join(', ')})`);
-    const res: { rows: { j: string; k: string[] }[] } = await src.query(`SELECT to_jsonb(x)::text AS j, ARRAY[${cols.map((c) => `${c}::text`).join(', ')}] AS k
+    const res: { rows: { j: string; k: string[] }[] } = await src.query(`SELECT ${rowJson(t)}::text AS j, ARRAY[${cols.map((c) => `${c}::text`).join(', ')}] AS k
         FROM public.${ident(t.name)} x ${cond.length ? `WHERE ${cond.join(' AND ')}` : ''} ORDER BY ${cols.join(', ')} LIMIT ${BATCH}`, after ?? []);
     if (!res.rows.length) return;
     yield res.rows.map((r) => r.j);
@@ -416,7 +428,7 @@ export async function copy(source: Db, targets: Targets, log: (s: string) => voi
     const fp = await fkPlan(targets[d], plan[d]);
     const infos = new Map<string, { src: TableInfo; tgt: TableInfo; where?: string }>();
     for (const t of fp.order) {
-      const src = await tableInfo(source, t, fp.late.get(t));
+      const src = asPlaced(await tableInfo(source, t, fp.late.get(t)), d);
       const tgt = await tableInfo(targets[d], t, fp.late.get(t));
       if (tgt.cols.slice().sort().join() !== src.cols.slice().sort().join()) throw new Error(`split copy: ${d}.${t} columns differ from the source`);
       const s = share(t, d)!;
@@ -487,7 +499,7 @@ export async function verify(source: Db, targets: Targets, opts: { afterSwitch?:
         continue;
       }
       if (opts.afterSwitch) continue;
-      const info = await tableInfo(source, t);
+      const info = asPlaced(await tableInfo(source, t), d);
       const a = await digest(source, info, s === 'all' ? undefined : s);
       const b = await digest(q, await tableInfo(q, t));
       const same = a.rows === b.rows && a.digest === b.digest;

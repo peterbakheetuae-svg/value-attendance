@@ -28,6 +28,9 @@ before(async () => {
   const url = (d: Domain) => { const u = new URL(process.env.TEST_PG_URL ?? 'postgres://postgres:dev@127.0.0.1:5433/postgres'); u.pathname = '/' + hs[d].dbName; return u.toString(); };
   dbs = createDbs({ core: url('core'), crm: url('crm'), finance: url('finance'), realestate: url('realestate') }, (u) => createDb(u, 4));
   db = createRouterDb(dbs, true, { leastPrivilege: false });   // the suite connects as the owner; split-guards.test.ts checks the runtime role
+  // the copies as the switch-time copy leaves them: the owner's secrets replaced by stand-ins (split/replicas.ts REPLICA_REDACT) —
+  // the four clones of one template otherwise start with core's own media_secret in every database
+  for (const d of ['crm', 'finance', 'realestate'] as Domain[]) await resyncReplica(dbs, 'company_settings', d);
 });
 after(async () => { await dbs.end(); for (const d of DOMAINS) await hs[d].close(); });
 
@@ -166,3 +169,44 @@ test('a connection string pointing at another database stops the split before an
   await assert.rejects(installSplitTriggers(hs.crm.db, 'finance'), /this database is crm, not finance/);
 });
 function url2(d: Domain) { const u = new URL(process.env.TEST_PG_URL ?? 'postgres://postgres:dev@127.0.0.1:5433/postgres'); u.pathname = '/' + hs[d].dbName; return u.toString(); }
+
+test('copies never hold the owner secrets; a read on its own reaches the owner (partner sign-in, public campaign form, media links)', async () => {
+  const { route } = await import('../src/db-router.ts');
+  const ownerId = (await hs.core.db.query(`SELECT id FROM employees ORDER BY created_at LIMIT 1`)).rows[0].id;
+  const co = (await db.query(`INSERT INTO marketing_companies (name, kind, created_by, login_email, password_hash)
+                                VALUES ('شركة سر', 'commission', $1, 'secret@x.test', 'scrypt$co-hash') RETURNING id`, [ownerId])).rows[0].id;
+  const pr = (await db.query(`INSERT INTO commission_projects (name, kind, total_pct, sales_pct, manager_pct, company_pct, created_by)
+                                VALUES ('مشروع سر', 'marketing', 2, 1, 0, 1, $1) RETURNING id`, [ownerId])).rows[0].id;
+  const camp = (await db.query(`INSERT INTO lead_campaigns (name, marketing_company_id, project_id, form_token, meta_form_id, meta_campaign_ids)
+                                  VALUES ('حملة سر', $1, $2, 'tok-sync-1', 'mf-1', '{mc1}') RETURNING id`, [co, pr])).rows[0].id;
+  await db.query(`UPDATE employees SET iban = 'EG11SYNC' WHERE id = $1`, [ownerId]);
+  // the relay delivered every change, with the stand-ins
+  for (const d of ['core', 'finance', 'realestate'] as Domain[]) {
+    const c = (await hs[d].db.query(`SELECT form_token, meta_form_id, meta_campaign_ids FROM lead_campaigns WHERE id = $1`, [camp])).rows[0];
+    assert.deepEqual(c, { form_token: null, meta_form_id: null, meta_campaign_ids: [] }, d);
+    assert.equal((await hs[d].db.query(`SELECT password_hash FROM marketing_companies WHERE id = $1`, [co])).rows[0].password_hash, '!replica', d);
+  }
+  for (const d of ['crm', 'finance', 'realestate'] as Domain[]) {
+    assert.equal((await hs[d].db.query(`SELECT iban FROM employees WHERE id = $1`, [ownerId])).rows[0].iban, null, d);
+    assert.equal((await hs[d].db.query(`SELECT media_secret FROM company_settings`)).rows[0].media_secret, '!replica', d);
+  }
+  assert.ok((await verifyReplicas(dbs)).every((r) => r.same), 'copies equal their owner, compared through the same stand-ins');
+  // routing: the owner whose secrets the statement may need
+  assert.deepEqual(route(`SELECT password_hash FROM marketing_companies WHERE login_email = $1`).secretOwners, ['crm']);
+  assert.deepEqual(route(`SELECT c.* FROM lead_campaigns c LEFT JOIN commission_projects p ON p.id = c.project_id`).secretOwners, ['crm']);
+  // partner sign-in (auth.ts, a statement on its own): the real hash, from crm
+  const login = (await db.query(`SELECT id, password_hash, failed_logins FROM marketing_companies
+                                   WHERE password_hash IS NOT NULL AND lower(login_email) = lower($1) LIMIT 1`, ['secret@x.test'])).rows[0];
+  assert.equal(login.password_hash, 'scrypt$co-hash');
+  // the public campaign form (leads2.ts formCampaign): the token is only at crm, joined with realestate's project
+  const form = (await db.query(`SELECT c.*, p.name AS project_name FROM lead_campaigns c LEFT JOIN commission_projects p ON p.id = c.project_id
+                                  WHERE c.form_token = $1 AND c.active`, ['tok-sync-1'])).rows[0];
+  assert.equal(form?.id, camp); assert.equal(form.project_name, 'مشروع سر');
+  // employee self-service bank details: core
+  assert.equal((await db.query(`SELECT iban FROM employees WHERE id = $1`, [ownerId])).rows[0].iban, 'EG11SYNC');
+  // a media link signed inside a finance transaction uses core's secret, never the stand-in
+  const { signedMediaPath, verifyMedia } = await import('../src/lib/media.ts');
+  const path = await db.tx(async (q) => { await q.query(`SELECT 1 FROM cash_receipts LIMIT 1`); return signedMediaPath(q, 'photo', ownerId, ownerId); });
+  const u = new URL('http://x' + path);
+  assert.equal(await verifyMedia(hs.core.db, 'photo', ownerId, u.searchParams.get('exp'), u.searchParams.get('v'), u.searchParams.get('sig')), ownerId);
+});

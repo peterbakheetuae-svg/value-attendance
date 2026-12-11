@@ -19,7 +19,7 @@ import { markSplit, WRITES_OUTBOX, drain, checkIdentity, type NotifyEvent } from
  * Single-database mode (today): everything goes to core, unchanged.
  */
 export { REPLICA_OWNER, REPLICATED, PER_DATABASE } from './split/replicas.ts';
-import { REPLICA_OWNER, REPLICATED, PER_DATABASE } from './split/replicas.ts';
+import { REPLICA_OWNER, REPLICATED, PER_DATABASE, REPLICA_REDACT } from './split/replicas.ts';
 
 export class CrossDatabaseError extends Error {
   constructor(public domains: Domain[], public sql: string) {
@@ -58,11 +58,17 @@ export const LOCKS = /\bfor\s+(update|share|no\s+key\s+update|key\s+share)\b|pg_
  *  transaction is on — read or written before the transaction knows its database, they would be core's */
 export const PER_DB_REF = /\b(from|join|into|update)\s+(?:public\.)?(action_otps|form_counters|archived_rows|archive_restores|outbox|inbox_processed|file_objects|file_purge_log|file_backfill)\b/i;
 
-export interface Routed { domains: Domain[]; floating: boolean; writesReplica: boolean }
+export interface Routed {
+  domains: Domain[]; floating: boolean; writesReplica: boolean;
+  /** the owners of the replicated tables the statement reads (a read on its own goes there: fresh, and unredacted) */
+  owners: Domain[];
+  /** the owners of those of them whose copies hold stand-ins for secrets (split/replicas.ts REPLICA_REDACT) */
+  secretOwners: Domain[];
+}
 
 /** which databases a statement needs: floating = only replicated / per-database tables (runs anywhere) */
 export function route(sql: string): Routed {
-  const own = new Set<Domain>(); let floating = true; let writesReplica = false;
+  const own = new Set<Domain>(); const owners = new Set<Domain>(); const secretOwners = new Set<Domain>(); let floating = true; let writesReplica = false;
   const writing = WRITE.test(sql);
   // the table a DELETE removes rows from (a FROM inside its sub-selects only reads)
   const delTarget = /^\s*(?:with\b[\s\S]*?\)\s*)?delete\s+from\s+(?:only\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)/i.exec(sql)?.[1]?.toLowerCase();
@@ -71,6 +77,8 @@ export function route(sql: string): Routed {
     if (!d && !PER_DATABASE.has(t)) continue;
     if (PER_DATABASE.has(t)) continue;
     if (REPLICATED.has(t)) {
+      owners.add(REPLICA_OWNER.get(t)!);
+      if (REPLICA_REDACT[t]) secretOwners.add(REPLICA_OWNER.get(t)!);
       if (writing && (kw === 'into' || kw === 'update' || kw === 'truncate' || (kw === 'from' && t === delTarget))) {
         writesReplica = true; own.add(REPLICA_OWNER.get(t)!); floating = false;
       }
@@ -78,7 +86,7 @@ export function route(sql: string): Routed {
     }
     own.add(d!); floating = false;
   }
-  return { domains: [...own].sort() as Domain[], floating, writesReplica };
+  return { domains: [...own].sort() as Domain[], floating, writesReplica, owners: [...owners].sort() as Domain[], secretOwners: [...secretOwners].sort() as Domain[] };
 }
 
 export interface RouterOptions {
@@ -111,7 +119,14 @@ export function createRouterDb(dbs: Dbs, split: boolean, opts: RouterOptions = {
   const pick = (sql: string, current?: Domain): Domain => {
     const r = route(sql);
     if (r.domains.length > 1) throw new CrossDatabaseError(r.domains, sql);
-    return r.domains[0] ?? current ?? 'core';
+    if (r.domains[0]) return r.domains[0];
+    // a statement on its own that reads only copied tables reads them at their owner: the copies may lag the relay and
+    // hold stand-ins for the owner's secrets (password hashes, tokens — split/replicas.ts REPLICA_REDACT). A statement
+    // on a per-database table (OTPs, counters, archive) stays on core, as before.
+    // (several owners: the one whose secrets the statement may need — every database holds a copy of the others' tables)
+    const at = r.secretOwners.length === 1 ? r.secretOwners[0] : r.secretOwners.length === 0 && r.owners.length === 1 ? r.owners[0] : null;
+    if (!current && at && !PER_DB_REF.test(sql)) return at;
+    return current ?? 'core';
   };
   const router: Db = markSplit({
     query: async (t: string, v?: unknown[]) => {

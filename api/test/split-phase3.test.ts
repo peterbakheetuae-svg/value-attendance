@@ -43,6 +43,10 @@ before(async () => {
   await h.db.query(`UPDATE employees SET sales_manager_id = $1 WHERE id = $2`, [ids.sm1, ids.e1]);            // self-reference
   const co = (await h.db.query(`INSERT INTO marketing_companies (name, kind, created_by) VALUES ('شركة', 'commission', $1) RETURNING id`, [ids.owner])).rows[0].id;
   const camp = (await h.db.query(`INSERT INTO lead_campaigns (name, marketing_company_id) VALUES ('حملة', $1) RETURNING id`, [co])).rows[0].id;
+  // secrets the read-only copies must not receive (split/replicas.ts REPLICA_REDACT)
+  await h.db.query(`UPDATE marketing_companies SET login_email = 'co@x.test', password_hash = 'scrypt$secret-co' WHERE id = $1`, [co]);
+  await h.db.query(`UPDATE lead_campaigns SET form_token = 'tok-secret-1', meta_form_id = 'form-9', meta_campaign_ids = '{m1,m2}', meta_synced_at = now() WHERE id = $1`, [camp]);
+  await h.db.query(`UPDATE employees SET iban = 'EG00SECRET', bank_name = 'بنك', account_number = '123', account_holder = 'x' WHERE id = $1`, [ids.e1]);
   ref.lead = (await h.db.query(`INSERT INTO leads (full_name, phone, phone_norm, campaign_id) VALUES ('عميل', '01011112222', '01011112222', $1) RETURNING id`, [camp])).rows[0].id;
   ref.deal = (await h.db.query(`INSERT INTO brokerage_deals (kind, property, owner_name, client_name, price_egp, arrangement, owner_commission_egp,
       contributor_id, closer_id, proposed_by, lead_id) VALUES ('rental', 'شقة', 'مالك', 'مستأجر', 10000, 'owner_month', 10000, $1, $1, $1, $2) RETURNING id`, [ids.e1, ref.lead])).rows[0].id;
@@ -131,6 +135,22 @@ test('copy fills every database from the single one; verify finds them equal; a 
   assert.ok((await nxt(targets.crm, 'audit_log_id_seq')) >= 1_000_000_000_000_000n);
   assert.ok((await nxt(targets.finance, 'audit_log_id_seq')) >= 2_000_000_000_000_000n);
   assert.ok((await nxt(targets.core, 'audit_log_id_seq')) < 1_000_000_000_000_000n);
+  // the copies hold stand-ins for the owner's secrets; the owners hold them as the single database did (verify above compared both)
+  const one = async (q: Db, sql: string) => (await q.query(sql)).rows[0];
+  const srcSecret = (await one(h.db, `SELECT media_secret FROM company_settings`)).media_secret;
+  assert.equal((await one(targets.core, `SELECT media_secret FROM company_settings`)).media_secret, srcSecret);
+  for (const d of ['crm', 'finance', 'realestate'] as Domain[]) {
+    assert.equal((await one(targets[d], `SELECT media_secret FROM company_settings`)).media_secret, '!replica', d);
+    assert.equal(await count(targets[d], `employees WHERE password_hash <> '!replica' OR iban IS NOT NULL OR account_number IS NOT NULL OR photo IS NOT NULL`), 0, d);
+  }
+  for (const d of ['core', 'finance', 'realestate'] as Domain[]) {
+    assert.deepEqual(await one(targets[d], `SELECT form_token, meta_form_id, meta_campaign_ids, meta_synced_at FROM lead_campaigns`),
+      { form_token: null, meta_form_id: null, meta_campaign_ids: [], meta_synced_at: null }, d);
+    assert.equal((await one(targets[d], `SELECT password_hash FROM marketing_companies`)).password_hash, '!replica', d);
+  }
+  assert.equal((await one(targets.crm, `SELECT form_token FROM lead_campaigns`)).form_token, 'tok-secret-1');
+  assert.equal((await one(targets.crm, `SELECT password_hash FROM marketing_companies`)).password_hash, 'scrypt$secret-co');
+  assert.equal((await one(targets.core, `SELECT iban FROM employees WHERE id = '${ids.e1}'`)).iban, 'EG00SECRET');
   await assert.rejects(copy(h.db, targets), /only empty tables are filled/);
 });
 
