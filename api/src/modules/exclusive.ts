@@ -375,7 +375,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     if (!canReserve(a) && !canSeeAll(a)) throw forbidden();
     const kind = req.query.get('kind') ?? 'exclusive';
     const kindSql = kind === 'all' ? 'true' : kind === 'marketing' ? `kind = 'marketing'` : `kind = 'exclusive'`;
-    // 116: an archived project is in no list; who sets projects up sees them apart (?archived=1) to restore one
+    // 117: an archived project is in no list; who sets projects up sees them apart (?archived=1) to restore one
     const archived = req.query.get('archived') === '1' && canSetup(a);
     const rows = await db.query(`SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
                                   LEFT JOIN project_images pi ON pi.project_id = p.id

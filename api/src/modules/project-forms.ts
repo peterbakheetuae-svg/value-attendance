@@ -255,7 +255,7 @@ export const projectFormsModule: Module = (r, { db, clock }) => {
              (SELECT count(*)::int FROM project_form_templates t WHERE t.project_id = p.id AND t.status = 'archived') AS archived_templates,
              (SELECT count(*)::int FROM project_form_templates t WHERE t.project_id = p.id AND t.is_default) AS defaults
       FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id
-      WHERE p.status <> 'archived'   -- 116: an archived project is in no list
+      WHERE p.status <> 'archived'   -- 117: an archived project is in no list
       ORDER BY (p.status = 'active') DESC, p.name`);
     const nKinds = (await kindsHere(db)).length;
     return ok({

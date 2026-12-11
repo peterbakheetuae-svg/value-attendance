@@ -1,4 +1,4 @@
--- 116 — owner request 2026-12-11: a project can be archived («أرشفة» — the owner's choice for «حذف»): it leaves every list
+-- 117 — owner request 2026-12-11: a project can be archived («أرشفة» — the owner's choice for «حذف»): it leaves every list
 -- and picker and stays in the records (its history, its reports), and can be restored. A project merged into another one
 -- (e.g. a Value Aqar project into the same project typed by hand) is archived the same way. A project with reservations
 -- or money on it is never archived (checked by the API).
