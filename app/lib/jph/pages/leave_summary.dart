@@ -397,7 +397,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                             ),
                             Container(
                               width: 2,
-                              color: isDark ? AppColors.primaryLight.withOpacity(0.15) : AppColors.primary.withOpacity(0.15),
+                              color: isDark ? AppColors.primaryLight.withValues(alpha: 0.15) : AppColors.primary.withValues(alpha: 0.15),
                             ),
                             Expanded(
                               child: Column(
@@ -843,9 +843,9 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
             ? AppColors.onSurfaceVariantDark
             : AppColors.onSurfaceVariantLight;
         final cardColor =
-        isDark ? Colors.white.withOpacity(0.15) : Colors.white;
+        isDark ? Colors.white.withValues(alpha: 0.15) : Colors.white;
         final dividerColor =
-        isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade300;
+        isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade300;
 
         return AppBackground(
           child: Directionality(
@@ -935,7 +935,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                           const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           decoration: BoxDecoration(
                             color: isDark
-                                ? Ar.info.shade900.withOpacity(0.3)
+                                ? Ar.info.shade900.withValues(alpha: 0.3)
                                 : Ar.info.shade50,
                             borderRadius: BorderRadius.circular(12),
                           ),
@@ -1091,7 +1091,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                 icon: Icons.pending_rounded,
                 iconColor: const Color(0xFFF7A928),
                 bgColor: isDark
-                    ? const Color(0xFFE65100).withOpacity(0.3)
+                    ? const Color(0xFFE65100).withValues(alpha: 0.3)
                     : const Color(0xFFFFF3E0),
                 isDark: isDark,
               ),
@@ -1106,7 +1106,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                 icon: Icons.check_circle_rounded,
                 iconColor: const Color(0xFF4FCF73),
                 bgColor: isDark
-                    ? const Color(0xFF1B5E20).withOpacity(0.3)
+                    ? const Color(0xFF1B5E20).withValues(alpha: 0.3)
                     : const Color(0xFFE8F5E9),
                 isDark: isDark,
               ),
@@ -1121,7 +1121,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                 icon: Icons.cancel_rounded,
                 iconColor: const Color(0xFFFF7D6E),
                 bgColor: isDark
-                    ? const Color(0xFFB71C1C).withOpacity(0.3)
+                    ? const Color(0xFFB71C1C).withValues(alpha: 0.3)
                     : const Color(0xFFFFEBEE),
                 isDark: isDark,
               ),
@@ -1136,7 +1136,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                 icon: Icons.block_rounded,
                 iconColor: const Color(0xFF8F8B84),
                 bgColor: isDark
-                    ? Ar.grey.withOpacity(0.3)
+                    ? Ar.grey.withValues(alpha: 0.3)
                     : Ar.grey.shade100,
                 isDark: isDark,
               ),
@@ -1298,7 +1298,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 6,
             offset: const Offset(0, 3),
           ),
@@ -1387,9 +1387,9 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
         padding:
             const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: statusColor.withOpacity(0.1),
+          color: statusColor.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: statusColor.withOpacity(0.3)),
+          border: Border.all(color: statusColor.withValues(alpha: 0.3)),
         ),
         child: Row(
           children: [
@@ -1509,12 +1509,12 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
     index,
     'approved'),
     style: ElevatedButton.styleFrom(
-    backgroundColor: Ar.green.withOpacity(0.1),
+    backgroundColor: Ar.green.withValues(alpha: 0.1),
     foregroundColor: Ar.green,
     elevation: 0,
     shape: RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(12),
-    side: BorderSide(color: Ar.green.withOpacity(0.3)),
+    side: BorderSide(color: Ar.green.withValues(alpha: 0.3)),
     ),
     ),
     child: const Row(
@@ -1537,12 +1537,12 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
     index,
     'rejected'),
     style: ElevatedButton.styleFrom(
-    backgroundColor: Ar.red.withOpacity(0.1),
+    backgroundColor: Ar.red.withValues(alpha: 0.1),
     foregroundColor: Ar.red,
     elevation: 0,
     shape: RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(12),
-    side: BorderSide(color: Ar.red.withOpacity(0.3)),
+    side: BorderSide(color: Ar.red.withValues(alpha: 0.3)),
     ),
     ),
     child: const Row(
@@ -1706,7 +1706,7 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
     borderRadius: BorderRadius.circular(12),
     border: Border.all(
     color: isDark
-    ? Colors.white.withOpacity(0.2)
+    ? Colors.white.withValues(alpha: 0.2)
         : Ar.grey.shade300,
     ),
     ),
@@ -1799,7 +1799,7 @@ class _SheetHeader extends StatelessWidget {
           height: 54,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFF0EDE8),
+            color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFF0EDE8),
           ),
           child: Icon(
             icon,
@@ -1950,7 +1950,7 @@ void _showImageDialog(BuildContext context, String imageUrl, bool isDark) {
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
+                          color: Colors.black.withValues(alpha: 0.1),
                           blurRadius: 15,
                           spreadRadius: 1,
                         ),
@@ -2019,13 +2019,13 @@ void _showImageDialog(BuildContext context, String imageUrl, bool isDark) {
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: isDark
-                        ? Colors.black.withOpacity(0.3)
-                        : Colors.white.withOpacity(0.5),
+                        ? Colors.black.withValues(alpha: 0.3)
+                        : Colors.white.withValues(alpha: 0.5),
                     border: Border(
                       top: BorderSide(
                         color: isDark
-                            ? Colors.white.withOpacity(0.1)
-                            : Ar.grey.withOpacity(0.2),
+                            ? Colors.white.withValues(alpha: 0.1)
+                            : Ar.grey.withValues(alpha: 0.2),
                       ),
                     ),
                     borderRadius: const BorderRadius.only(

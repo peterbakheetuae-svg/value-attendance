@@ -181,7 +181,7 @@ Widget leadBtn(bool isDark, String label, IconData icon, VoidCallback? onTap, {C
               icon: Icon(icon, size: 20),
               label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
               style: OutlinedButton.styleFrom(foregroundColor: color ?? JphUi.primary(isDark),
-                  side: BorderSide(color: (color ?? JphUi.primary(isDark)).withOpacity(0.6)),
+                  side: BorderSide(color: (color ?? JphUi.primary(isDark)).withValues(alpha: 0.6)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
             )
           : ElevatedButton.icon(
@@ -296,9 +296,9 @@ Future<List<String>?> pickPeople(BuildContext context, bool isDark, String title
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           decoration: BoxDecoration(
-                            color: on ? c.withOpacity(isDark ? 0.3 : 0.15) : (isDark ? Colors.white.withOpacity(0.08) : Ar.grey.shade50),
+                            color: on ? c.withValues(alpha: isDark ? 0.3 : 0.15) : (isDark ? Colors.white.withValues(alpha: 0.08) : Ar.grey.shade50),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: on ? c.withOpacity(0.5) : (isDark ? Colors.white.withOpacity(0.18) : Ar.grey.shade300), width: on ? 1.5 : 1),
+                            border: Border.all(color: on ? c.withValues(alpha: 0.5) : (isDark ? Colors.white.withValues(alpha: 0.18) : Ar.grey.shade300), width: on ? 1.5 : 1),
                           ),
                           child: Row(children: [
                             JphUi.personAvatar('${p['name']}', snap.data?[id], size: 44),
@@ -443,7 +443,7 @@ Widget leadAvatar(String name, {double size = 38}) => Container(
 /// a rounded pill: a dot (or an icon) and its text
 Widget pill(String text, Color color, {IconData? icon, bool dot = true}) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: color.withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null)
           Icon(icon, size: 14, color: color)
@@ -469,7 +469,7 @@ Widget dirChip(bool isDark, String label, bool on, VoidCallback onTap, {int? cou
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: on ? (isDark ? Colors.white : const Color(0xFF1C1B19)) : (isDark ? Colors.white.withOpacity(0.07) : const Color(0xFFF1F0EE)),
+            color: on ? (isDark ? Colors.white : const Color(0xFF1C1B19)) : (isDark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFF1F0EE)),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: on ? Colors.transparent : (isDark ? Colors.white12 : const Color(0xFFE4E2DE))),
           ),
@@ -502,7 +502,7 @@ Widget dirBtn(bool isDark, String label, IconData icon, VoidCallback? onTap, {bo
                 icon: Icon(icon, size: 18),
                 label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
                 style: ElevatedButton.styleFrom(backgroundColor: color ?? Ar.accent.shade700, foregroundColor: Colors.white, elevation: 3,
-                    shadowColor: (color ?? Ar.accent).withOpacity(0.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                    shadowColor: (color ?? Ar.accent).withValues(alpha: 0.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
               )
             : OutlinedButton.icon(
                 onPressed: onTap,

@@ -254,7 +254,7 @@ class _MarketingCompanyFormPageState extends State<MarketingCompanyFormPage> {
                                     height: 120,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: isDark ? Colors.white.withOpacity(0.2) : Ar.grey[200],
+                                      color: isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey[200],
                                       border: Border.all(color: _isActive ? Ar.green : Ar.red, width: 3),
                                     ),
                                     child: ClipOval(
@@ -455,9 +455,9 @@ class _MarketingCompanyFormPageState extends State<MarketingCompanyFormPage> {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: isDark ? Ar.info.withOpacity(0.1) : Ar.info.withOpacity(0.05),
+                                color: isDark ? Ar.info.withValues(alpha: 0.1) : Ar.info.withValues(alpha: 0.05),
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: isDark ? Ar.info.withOpacity(0.3) : Ar.info.withOpacity(0.2)),
+                                border: Border.all(color: isDark ? Ar.info.withValues(alpha: 0.3) : Ar.info.withValues(alpha: 0.2)),
                               ),
                               child: Row(children: [
                                 Icon(Icons.info, color: isDark ? Ar.info[300] : Ar.info[700], size: 20),

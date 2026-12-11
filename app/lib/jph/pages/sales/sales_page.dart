@@ -428,7 +428,7 @@ class _ClientDetailsPageState extends State<ClientDetailsPage> {
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Ar.grey.withOpacity(0.15)))),
+                                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Ar.grey.withValues(alpha: 0.15)))),
                                   child: Row(children: [
                                     Expanded(
                                       flex: 3,

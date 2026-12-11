@@ -142,7 +142,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
                   });
                   _loadAdvances();
                 },
-                selectedColor: AppColors.primary.withOpacity(0.15),
+                selectedColor: AppColors.primary.withValues(alpha: 0.15),
                 checkmarkColor: AppColors.primary,
               ),
             );
@@ -198,7 +198,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
           children: [
             Icon(Icons.payments_outlined,
                 size: 48,
-                color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+                color: AppColors.onSurfaceVariantLight.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
             Text(
               AppLocalizations.of(context, 'no_advances'),
@@ -400,7 +400,7 @@ class _AdvanceCard extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: AppColors.accent.withOpacity(0.1),
+                    color: AppColors.accent.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(Icons.payments,
@@ -435,7 +435,7 @@ class _AdvanceCard extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.15),
+                    color: statusColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(

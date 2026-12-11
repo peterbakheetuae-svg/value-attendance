@@ -854,7 +854,7 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: isDark ? Ar.red.shade900.withOpacity(0.3) : Ar.red.shade50,
+                color: isDark ? Ar.red.shade900.withValues(alpha: 0.3) : Ar.red.shade50,
                 borderRadius: BorderRadius.circular(40),
               ),
               child: const Icon(

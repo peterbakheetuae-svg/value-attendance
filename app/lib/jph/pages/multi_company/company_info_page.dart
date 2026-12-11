@@ -148,7 +148,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
               Row(children: [
                 Container(
                   width: 48, height: 48,
-                  decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
+                  decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
                   child: Icon(Icons.business, color: AppColors.primary, size: 26),
                 ),
                 const SizedBox(width: 14),
@@ -554,7 +554,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
       child: Container(
         decoration: BoxDecoration(
-          color: isDark ? Ar.grey.shade900.withOpacity(0.98) : Colors.white.withOpacity(0.98),
+          color: isDark ? Ar.grey.shade900.withValues(alpha: 0.98) : Colors.white.withValues(alpha: 0.98),
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),

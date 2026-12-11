@@ -49,7 +49,7 @@ class _AppLockTileState extends State<AppLockTile> {
         child: Row(children: [
           Container(
             width: 40, height: 40,
-            decoration: BoxDecoration(color: Ar.grey.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: Ar.grey.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(10)),
             child: Icon(Icons.fingerprint_rounded, color: isDark ? Colors.white : Ar.amber[700]),
           ),
           const SizedBox(width: 12),

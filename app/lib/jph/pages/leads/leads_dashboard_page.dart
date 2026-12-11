@@ -352,7 +352,7 @@ class _LeadsDashboardPageState extends State<LeadsDashboardPage> {
             margin: const EdgeInsets.only(bottom: 6),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: b['me'] == true ? Ar.accent.withOpacity(0.14) : Colors.transparent,
+              color: b['me'] == true ? Ar.accent.withValues(alpha: 0.14) : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(children: [

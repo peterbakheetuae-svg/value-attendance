@@ -528,7 +528,7 @@ class _SendNotificationsPageState extends State<SendNotificationsPage> {
                                   borderRadius: BorderRadius.circular(20),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: primaryColor.withOpacity(0.4),
+                                      color: primaryColor.withValues(alpha: 0.4),
                                       blurRadius: 20,
                                       spreadRadius: 2,
                                     ),
@@ -692,16 +692,16 @@ class _SendNotificationsPageState extends State<SendNotificationsPage> {
               borderRadius: BorderRadius.circular(16),
               color: isSelected
                   ? (isDark
-                  ? primaryColor.withOpacity(0.3)
-                  : primaryColor.withOpacity(0.1))
+                  ? primaryColor.withValues(alpha: 0.3)
+                  : primaryColor.withValues(alpha: 0.1))
                   : (isDark
-                  ? Colors.white.withOpacity(0.1)
+                  ? Colors.white.withValues(alpha: 0.1)
                   : Ar.grey.shade50),
               border: Border.all(
                 color: isSelected
-                    ? primaryColor.withOpacity(0.5)
+                    ? primaryColor.withValues(alpha: 0.5)
                     : (isDark
-                    ? Colors.white.withOpacity(0.2)
+                    ? Colors.white.withValues(alpha: 0.2)
                     : Ar.grey.shade300),
               ),
             ),
@@ -713,9 +713,9 @@ class _SendNotificationsPageState extends State<SendNotificationsPage> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(10),
                   color: isSelected
-                      ? primaryColor.withOpacity(0.2)
+                      ? primaryColor.withValues(alpha: 0.2)
                       : (isDark
-                      ? Colors.white.withOpacity(0.1)
+                      ? Colors.white.withValues(alpha: 0.1)
                       : Ar.grey.shade100),
                 ),
                 child: Icon(

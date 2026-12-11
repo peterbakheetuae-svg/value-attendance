@@ -751,7 +751,7 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
       const SizedBox(height: 8),
       Container(
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: Ar.amber.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: Ar.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${tr('فيه')} ${rows.length} ${tr('حملة شغالة على فيسبوك مش مربوطة بحملة من حملاتنا — ليدزها مش هتدخل:')}',
               style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
@@ -781,7 +781,7 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
       const SizedBox(height: 8),
       Container(
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: Ar.amber.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: Ar.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(tr('حملات Meta وصل منها ليدز ومش مربوطة (الليدز دي مدخلتش):'), style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
           for (final m in rows)
@@ -939,7 +939,7 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
         Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: const Color(0xFF1877F2).withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(color: const Color(0xFF1877F2).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
           child: Text(tr('بيدخل بس ليدز حملات Meta اللي انت ربطتها بحملة من حملاتنا (تحت). أي حملة تانية على حافظة الأعمال مش بتدخل.'),
               style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark))),
         ),

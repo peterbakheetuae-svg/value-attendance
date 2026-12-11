@@ -140,7 +140,7 @@ class _AnimatedFingerprintActionState extends State<AnimatedFingerprintAction>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final primaryColor = disabled ? Ar.grey : c.color;
-    final circleColor = primaryColor.withOpacity(0.2);
+    final circleColor = primaryColor.withValues(alpha: 0.2);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -185,11 +185,11 @@ class _AnimatedFingerprintActionState extends State<AnimatedFingerprintAction>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: isDark
-                      ? Colors.black.withOpacity(0.3)
-                      : Colors.white.withOpacity(0.7),
+                      ? Colors.black.withValues(alpha: 0.3)
+                      : Colors.white.withValues(alpha: 0.7),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.1),
+                      color: Colors.black.withValues(alpha: 0.1),
                       blurRadius: 10,
                       spreadRadius: 2,
                     ),
@@ -214,10 +214,10 @@ class _AnimatedFingerprintActionState extends State<AnimatedFingerprintAction>
                         shape: BoxShape.circle,
                         gradient: SweepGradient(
                           colors: [
-                            primaryColor.withOpacity(0.1),
-                            primaryColor.withOpacity(0.3),
-                            primaryColor.withOpacity(0.6),
-                            primaryColor.withOpacity(0.1),
+                            primaryColor.withValues(alpha: 0.1),
+                            primaryColor.withValues(alpha: 0.3),
+                            primaryColor.withValues(alpha: 0.6),
+                            primaryColor.withValues(alpha: 0.1),
                           ],
                           stops: const [0.0, 0.25, 0.5, 0.75],
                           transform: GradientRotation(
@@ -274,7 +274,7 @@ class _FingerprintCirclePainter extends CustomPainter {
 
     // رسم الدائرة الخلفية
     final backgroundPaint = Paint()
-      ..color = color.withOpacity(0.1)
+      ..color = color.withValues(alpha: 0.1)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3;
 
@@ -300,7 +300,7 @@ class _FingerprintCirclePainter extends CustomPainter {
 
       // تأثير الوهج
       final glowPaint = Paint()
-        ..color = color.withOpacity(0.3)
+        ..color = color.withValues(alpha: 0.3)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 8
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
@@ -319,7 +319,7 @@ class _FingerprintCirclePainter extends CustomPainter {
     // رسم النقاط البصمة (نمط بصمة)
     if (!isPressed) {
       final dotPaint = Paint()
-        ..color = color.withOpacity(0.5)
+        ..color = color.withValues(alpha: 0.5)
         ..style = PaintingStyle.fill;
 
       final dotRadius = 2.0;

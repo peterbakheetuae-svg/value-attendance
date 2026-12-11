@@ -337,7 +337,7 @@ class _Icon extends StatelessWidget {
       width: 36,
       height: 36,
       decoration: BoxDecoration(
-        color: iconColor.withOpacity(0.12),
+        color: iconColor.withValues(alpha: 0.12),
         shape: BoxShape.circle,
       ),
       child: Icon(icon, size: 18, color: iconColor),
@@ -360,8 +360,8 @@ class _Divider extends StatelessWidget {
       height: 1,
       margin: const EdgeInsets.symmetric(vertical: 6),
       color: darkMode
-          ? AppColors.outlineDark.withOpacity(0.3)
-          : Colors.white.withOpacity(0.25),
+          ? AppColors.outlineDark.withValues(alpha: 0.3)
+          : Colors.white.withValues(alpha: 0.25),
     );
   }
 }
@@ -444,7 +444,7 @@ class _StatMiniCardContent extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: (isDark
                             ? AppColors.primaryLight
-                            : AppColors.primary).withOpacity(0.1),
+                            : AppColors.primary).withValues(alpha: 0.1),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(

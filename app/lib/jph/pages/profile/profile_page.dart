@@ -382,7 +382,7 @@ class _ProgressRingAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final inner = size - (strokeWidth * 2);
     final hasPhoto = imageUrl.trim().isNotEmpty;
-    final ringBgColor = isDark ? Colors.white.withOpacity(0.2) : Colors.white.withOpacity(0.9);
+    final ringBgColor = isDark ? Colors.white.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.9);
     final progressColor = PerformanceScore.colorFor((percent * 100).round());
     final badgeColor = isDark ? AppColors.surfaceVariantDark : AppColors.primaryDark;
     final initialsColor = isDark ? AppColors.primaryLight : AppColors.primary;
@@ -414,7 +414,7 @@ class _ProgressRingAvatar extends StatelessWidget {
               height: inner,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: isDark ? AppColors.surfaceVariantDark.withOpacity(0.3) : Ar.green.shade50,
+                color: isDark ? AppColors.surfaceVariantDark.withValues(alpha: 0.3) : Ar.green.shade50,
               ),
               child: ClipOval(
                 child: hasPhoto

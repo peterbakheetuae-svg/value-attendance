@@ -163,7 +163,7 @@ class _PermissionsGateState extends State<PermissionsGate> with WidgetsBindingOb
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.07),
+          color: Colors.white.withValues(alpha: 0.07),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: ok ? const Color(0xFF4FCF73) : (required ? const Color(0xFFFF6A3D) : Colors.white24)),
         ),

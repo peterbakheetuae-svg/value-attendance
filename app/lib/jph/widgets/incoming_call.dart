@@ -148,7 +148,7 @@ class _IncomingCallPageState extends State<IncomingCallPage> with SingleTickerPr
         child: Scaffold(
           backgroundColor: const Color(0xFF0E1015),
           body: Stack(fit: StackFit.expand, children: [
-            Image.asset('assets/bg/dark_bg.webp', fit: BoxFit.cover, color: Colors.black.withOpacity(0.45), colorBlendMode: BlendMode.darken),
+            Image.asset('assets/bg/dark_bg.webp', fit: BoxFit.cover, color: Colors.black.withValues(alpha: 0.45), colorBlendMode: BlendMode.darken),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
@@ -183,7 +183,7 @@ class _IncomingCallPageState extends State<IncomingCallPage> with SingleTickerPr
                   child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, crossAxisAlignment: CrossAxisAlignment.end, children: [
                     _SwipeButton(
                       size: 74,
-                      color: Colors.white.withOpacity(0.16),
+                      color: Colors.white.withValues(alpha: 0.16),
                       icon: Icons.chat_bubble_outline_rounded,
                       iconColor: Colors.white70,
                       label: 'الرسالة',
@@ -225,8 +225,8 @@ class _IncomingCallPageState extends State<IncomingCallPage> with SingleTickerPr
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.white.withOpacity(0.14),
-              border: Border.all(color: Colors.white.withOpacity(0.35), width: 1.5),
+              color: Colors.white.withValues(alpha: 0.14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1.5),
             ),
             child: Image.asset('assets/images/login_logo.png', fit: BoxFit.contain, filterQuality: FilterQuality.medium),
           ),
@@ -286,7 +286,7 @@ class _SwipeButtonState extends State<_SwipeButton> {
       width: s,
       height: s,
       decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color,
-          boxShadow: [BoxShadow(color: widget.color.withOpacity(0.45), blurRadius: 18)]),
+          boxShadow: [BoxShadow(color: widget.color.withValues(alpha: 0.45), blurRadius: 18)]),
       child: Icon(widget.icon, color: widget.iconColor, size: s * 0.4),
     );
     final p = widget.pulse;
@@ -297,7 +297,7 @@ class _SwipeButtonState extends State<_SwipeButton> {
           Container(
             width: s * (1 + 0.35 * p.value),
             height: s * (1 + 0.35 * p.value),
-            decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color.withOpacity(0.35 * (1 - p.value))),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color.withValues(alpha: 0.35 * (1 - p.value))),
           ),
           child!,
         ]),

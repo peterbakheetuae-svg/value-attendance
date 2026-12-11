@@ -50,12 +50,12 @@ class WindowsAttendanceOverview extends StatelessWidget {
         gradient: LinearGradient(
             begin: Alignment(-0.8, -1), end: Alignment(0.9, 1), colors: [Glass.blueHi, Glass.blue]),
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: Glass.blue.withOpacity(0.35), blurRadius: 30, offset: const Offset(0, 14), spreadRadius: -18)],
+        boxShadow: [BoxShadow(color: Glass.blue.withValues(alpha: 0.35), blurRadius: 30, offset: const Offset(0, 14), spreadRadius: -18)],
       ),
       child: Row(children: [
         Container(
           width: 52, height: 52,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(0.18)),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.18)),
           child: Icon(icon, color: Colors.white, size: 26),
         ),
         const SizedBox(width: 14),
@@ -63,7 +63,7 @@ class WindowsAttendanceOverview extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white)),
             const SizedBox(height: 4),
-            Text(sub, style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.85))),
+            Text(sub, style: TextStyle(fontSize: 14, color: Colors.white.withValues(alpha: 0.85))),
           ]),
         ),
         if (_in && !_out && liveWork != null)
@@ -71,7 +71,7 @@ class WindowsAttendanceOverview extends StatelessWidget {
             valueListenable: liveWork!,
             builder: (_, v, __) => Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(v, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
-              Text('وقت الشغل', style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.8))),
+              Text('وقت الشغل', style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.8))),
             ]),
           ),
       ]),

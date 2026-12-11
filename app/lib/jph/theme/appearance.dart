@@ -195,7 +195,7 @@ class Appearance {
     final extra = ButtonStyle(
       shape: roundness != 20 ? WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius(12)))) : null,
       elevation: glow > 0 ? WidgetStatePropertyAll(2 + glow / 3) : null,
-      shadowColor: glow > 0 ? WidgetStatePropertyAll(primaryNow.withOpacity((glow / 30) * 0.8)) : null,
+      shadowColor: glow > 0 ? WidgetStatePropertyAll(primaryNow.withValues(alpha: (glow / 30) * 0.8)) : null,
     );
     out = out.copyWith(elevatedButtonTheme: ElevatedButtonThemeData(style: extra.merge(btn)));
     return out;

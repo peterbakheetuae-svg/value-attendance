@@ -116,7 +116,7 @@ class DashboardCards {
                   const SizedBox(height: 3),
                   Container(
                     height: 4 + 86 * (((x['n'] as num?) ?? 0) / max),
-                    decoration: BoxDecoration(color: Ar.info.withOpacity(0.75), borderRadius: BorderRadius.circular(6)),
+                    decoration: BoxDecoration(color: Ar.info.withValues(alpha: 0.75), borderRadius: BorderRadius.circular(6)),
                   ),
                   const SizedBox(height: 4),
                   Text(_dayName('${x['day']}'), style: TextStyle(fontSize: 10.5, color: JphUi.sub(isDark))),
@@ -145,7 +145,7 @@ class DashboardCards {
                   const SizedBox(height: 3),
                   Container(
                     height: 4 + 86 * (((x['min'] as num?) ?? 0) / max),
-                    decoration: BoxDecoration(color: Ar.amber.withOpacity(0.8), borderRadius: BorderRadius.circular(6)),
+                    decoration: BoxDecoration(color: Ar.amber.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(6)),
                   ),
                   const SizedBox(height: 4),
                   Text(_dayName('${x['day']}'), style: TextStyle(fontSize: 10.5, color: JphUi.sub(isDark))),
@@ -311,7 +311,7 @@ class DashboardCards {
         for (final x in rows)
           Container(
             padding: const EdgeInsets.fromLTRB(6, 4, 10, 4),
-            decoration: BoxDecoration(color: Ar.green.withOpacity(0.10), borderRadius: BorderRadius.circular(20)),
+            decoration: BoxDecoration(color: Ar.green.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(20)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Stack(children: [
                 leadAvatar('${x['name']}', size: 26),

@@ -101,19 +101,19 @@ class _OfficeMapState extends State<OfficeMap> {
               point: _center(o),
               radius: (o['radius_m'] as num? ?? 100).toDouble(),
               useRadiusInMeter: true,
-              color: AppColors.primary.withOpacity(0.18),
+              color: AppColors.primary.withValues(alpha: 0.18),
               borderColor: AppColors.primary,
               borderStrokeWidth: 2,
             ),
           if (widget.pick != null && widget.radius != null && draft.isEmpty)
             CircleMarker(point: widget.pick!, radius: widget.radius!, useRadiusInMeter: true,
-                color: AppColors.secondary.withOpacity(0.2), borderColor: AppColors.secondary, borderStrokeWidth: 2),
+                color: AppColors.secondary.withValues(alpha: 0.2), borderColor: AppColors.secondary, borderStrokeWidth: 2),
         ]),
         PolygonLayer(polygons: [
           for (final p in outlines)
-            Polygon(points: p, color: Ar.green.withOpacity(0.22), borderColor: Ar.green, borderStrokeWidth: 3),
+            Polygon(points: p, color: Ar.green.withValues(alpha: 0.22), borderColor: Ar.green, borderStrokeWidth: 3),
           if (draft.length >= 3)
-            Polygon(points: draft, color: Ar.amber.withOpacity(0.25), borderColor: Ar.amber, borderStrokeWidth: 3),
+            Polygon(points: draft, color: Ar.amber.withValues(alpha: 0.25), borderColor: Ar.amber, borderStrokeWidth: 3),
         ]),
         if (draft.length == 2) PolylineLayer(polylines: [Polyline(points: draft, color: Ar.amber, strokeWidth: 3)]),
         MarkerLayer(markers: [
@@ -140,7 +140,7 @@ class _OfficeMapState extends State<OfficeMap> {
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Material(
-              color: Colors.black.withOpacity(0.55),
+              color: Colors.black.withValues(alpha: 0.55),
               borderRadius: BorderRadius.circular(20),
               child: InkWell(
                 borderRadius: BorderRadius.circular(20),

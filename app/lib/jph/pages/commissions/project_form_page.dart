@@ -117,9 +117,9 @@ class _ProjectFormPageState extends State<ProjectFormPage> {
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: (problem == null ? Ar.green : Ar.amber).withOpacity(isDark ? 0.18 : 0.08),
+                            color: (problem == null ? Ar.green : Ar.amber).withValues(alpha: isDark ? 0.18 : 0.08),
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: (problem == null ? Ar.green : Ar.amber).withOpacity(0.5), width: 1.4),
+                            border: Border.all(color: (problem == null ? Ar.green : Ar.amber).withValues(alpha: 0.5), width: 1.4),
                           ),
                           child: Row(children: [
                             Icon(problem == null ? Icons.check_circle_rounded : Icons.info_rounded,

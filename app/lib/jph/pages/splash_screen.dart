@@ -343,7 +343,7 @@ class CirclePainter extends CustomPainter {
 
     // تأثير الوهج
     final glowPaint = Paint()
-      ..color = (isDark ? Ar.info.shade200 : Ar.info).withOpacity(0.1)
+      ..color = (isDark ? Ar.info.shade200 : Ar.info).withValues(alpha: 0.1)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 15.0);
 
     canvas.drawCircle(center, radius + 5, glowPaint);

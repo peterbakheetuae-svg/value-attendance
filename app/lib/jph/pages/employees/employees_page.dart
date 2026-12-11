@@ -574,8 +574,8 @@ class _EmployeesPageState extends State<EmployeesPage> {
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
                             color: active
-                                ? (isDark ? Ar.green.withOpacity(0.2) : Ar.green.withOpacity(0.1))
-                                : (isDark ? Ar.red.withOpacity(0.2) : Ar.red.withOpacity(0.1)),
+                                ? (isDark ? Ar.green.withValues(alpha: 0.2) : Ar.green.withValues(alpha: 0.1))
+                                : (isDark ? Ar.red.withValues(alpha: 0.2) : Ar.red.withValues(alpha: 0.1)),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
@@ -620,10 +620,10 @@ class _EmployeesPageState extends State<EmployeesPage> {
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: _getStatusColor(status, isDark).withOpacity(isDark ? 0.2 : 0.1),
+                          color: _getStatusColor(status, isDark).withValues(alpha: isDark ? 0.2 : 0.1),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: _getStatusColor(status, isDark).withOpacity(0.3),
+                            color: _getStatusColor(status, isDark).withValues(alpha: 0.3),
                             width: 1,
                           ),
                         ),
@@ -748,11 +748,11 @@ class _EmployeesPageState extends State<EmployeesPage> {
           height: 60,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: isDark ? Colors.white.withOpacity(0.2) : Ar.grey[200],
+            color: isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey[200],
             border: Border.all(
               color: active
-                  ? (isDark ? Ar.green.withOpacity(0.3) : Ar.green.withOpacity(0.3))
-                  : (isDark ? Ar.red.withOpacity(0.3) : Ar.red.withOpacity(0.3)),
+                  ? (isDark ? Ar.green.withValues(alpha: 0.3) : Ar.green.withValues(alpha: 0.3))
+                  : (isDark ? Ar.red.withValues(alpha: 0.3) : Ar.red.withValues(alpha: 0.3)),
               width: 2,
             ),
           ),
@@ -812,10 +812,10 @@ class _EmployeesPageState extends State<EmployeesPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(isDark ? 0.2 : 0.1),
+        color: color.withValues(alpha: isDark ? 0.2 : 0.1),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: color.withOpacity(0.3),
+          color: color.withValues(alpha: 0.3),
           width: 1,
         ),
       ),

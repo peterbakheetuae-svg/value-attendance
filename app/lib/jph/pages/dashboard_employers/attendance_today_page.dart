@@ -122,7 +122,7 @@ class _AttendanceTodayPageState extends State<AttendanceTodayPage> {
             height: 50,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: isDark ? Ar.info.withOpacity(0.2) : Ar.info[100],
+              color: isDark ? Ar.info.withValues(alpha: 0.2) : Ar.info[100],
             ),
             child: Center(
               child: Text(
@@ -182,7 +182,7 @@ class _AttendanceTodayPageState extends State<AttendanceTodayPage> {
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: isDark ? c.withOpacity(0.2) : c[100],
+                color: isDark ? c.withValues(alpha: 0.2) : c[100],
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Text(label, style: TextStyle(color: isDark ? c[300] : c[800], fontWeight: FontWeight.bold)),
@@ -197,9 +197,9 @@ class _AttendanceTodayPageState extends State<AttendanceTodayPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Text(
         text,

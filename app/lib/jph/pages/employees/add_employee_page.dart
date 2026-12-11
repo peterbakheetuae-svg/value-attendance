@@ -507,7 +507,7 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
                                         color: isDark
-                                            ? Colors.white.withOpacity(0.2)
+                                            ? Colors.white.withValues(alpha: 0.2)
                                             : Ar.grey[200],
                                         border: Border.all(
                                           color: _isActive
@@ -961,10 +961,10 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: isDark ? Ar.info.withOpacity(0.1) : Ar.info.withOpacity(0.05),
+                                color: isDark ? Ar.info.withValues(alpha: 0.1) : Ar.info.withValues(alpha: 0.05),
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: isDark ? Ar.info.withOpacity(0.3) : Ar.info.withOpacity(0.2),
+                                  color: isDark ? Ar.info.withValues(alpha: 0.3) : Ar.info.withValues(alpha: 0.2),
                                 ),
                               ),
                               child: Row(

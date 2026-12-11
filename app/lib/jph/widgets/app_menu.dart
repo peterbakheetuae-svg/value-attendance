@@ -222,7 +222,7 @@ class AppMenu {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withOpacity(0.45),
+      barrierColor: Colors.black.withValues(alpha: 0.45),
       builder: (sheet) => _MoreSheet(active: active, onOpen: (e) {
         Navigator.pop(sheet);
         open(context, e);
@@ -266,7 +266,7 @@ class _MoreSheet extends StatelessWidget {
               ),
               child: Column(children: [
                 const SizedBox(height: 10),
-                Container(width: 44, height: 5, decoration: BoxDecoration(color: Glass.muted(d).withOpacity(0.5), borderRadius: BorderRadius.circular(9))),
+                Container(width: 44, height: 5, decoration: BoxDecoration(color: Glass.muted(d).withValues(alpha: 0.5), borderRadius: BorderRadius.circular(9))),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 14, 24, 14),
                   child: Row(children: [
@@ -294,9 +294,9 @@ class _MoreSheet extends StatelessWidget {
                             child: Container(
                               height: 64, // the site's quick squares
                               decoration: BoxDecoration(
-                                color: Glass.blue.withOpacity(d ? 0.22 : 0.12),
+                                color: Glass.blue.withValues(alpha: d ? 0.22 : 0.12),
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: Glass.blue.withOpacity(0.18)),
+                                border: Border.all(color: Glass.blue.withValues(alpha: 0.18)),
                               ),
                               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                                 Icon(q.icon, color: d ? Glass.blueHi : Glass.blue, size: 20),
@@ -347,7 +347,7 @@ class _MoreSheet extends StatelessWidget {
             if (e.isGroup)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                decoration: BoxDecoration(color: Glass.ink(d).withOpacity(0.12), borderRadius: BorderRadius.circular(99)),
+                decoration: BoxDecoration(color: Glass.ink(d).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
                 child: Text('${e.children.length}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Glass.ink(d))),
               ),
           ]),
@@ -511,7 +511,7 @@ class _AppSidebarState extends State<AppSidebar> {
                   Row(children: [
                     CircleAvatar(
                       radius: 17,
-                      backgroundColor: Glass.blue.withOpacity(0.2),
+                      backgroundColor: Glass.blue.withValues(alpha: 0.2),
                       child: Text(_initials(AppMenu.name), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: d ? Glass.blueHi : Glass.blue)),
                     ),
                     const SizedBox(width: 10),
@@ -541,7 +541,7 @@ class _AppSidebarState extends State<AppSidebar> {
           borderRadius: BorderRadius.circular(14),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            hoverColor: Glass.ink(d).withOpacity(0.06),
+            hoverColor: Glass.ink(d).withValues(alpha: 0.06),
             onTap: () {
               if (e.isGroup) {
                 setState(() => open ? _open.remove(e.key) : _open.add(e.key));

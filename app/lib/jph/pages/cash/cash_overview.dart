@@ -232,7 +232,7 @@ class _CashOverviewState extends State<CashOverview> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
           gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [p, Color.lerp(p, Colors.black, 0.3)!]),
-          boxShadow: [BoxShadow(color: p.withOpacity(0.25), blurRadius: 12, offset: const Offset(0, 6))],
+          boxShadow: [BoxShadow(color: p.withValues(alpha: 0.25), blurRadius: 12, offset: const Offset(0, 6))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 22, color: Colors.white),
@@ -251,7 +251,7 @@ class _CashOverviewState extends State<CashOverview> {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
         gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [p, Color.lerp(p, Colors.black, 0.35)!]),
-        boxShadow: [BoxShadow(color: p.withOpacity(0.3), blurRadius: 18, offset: const Offset(0, 8))],
+        boxShadow: [BoxShadow(color: p.withValues(alpha: 0.3), blurRadius: 18, offset: const Offset(0, 8))],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (i, c) in children.indexed) ...[if (i > 0) const SizedBox(height: 10), c],
@@ -262,7 +262,7 @@ class _CashOverviewState extends State<CashOverview> {
   /// one box inside the orange card; [sub] is a line under the figure
   Widget _piece(String label, Object? v, {IconData? icon, String? sub, double size = 19, String? prefix}) => Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: Colors.white.withOpacity(0.14), borderRadius: BorderRadius.circular(16)),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(16)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Row(children: [
             if (icon != null) ...[Icon(icon, color: Colors.white70, size: 18), const SizedBox(width: 6)],

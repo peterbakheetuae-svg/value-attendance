@@ -147,7 +147,7 @@ class _DealCommissionFormState extends State<DealCommissionForm> {
         margin: const EdgeInsets.only(bottom: 30),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          boxShadow: [BoxShadow(color: primary.withOpacity(0.4), blurRadius: 20, spreadRadius: 2)],
+          boxShadow: [BoxShadow(color: primary.withValues(alpha: 0.4), blurRadius: 20, spreadRadius: 2)],
         ),
         child: ElevatedButton(
           onPressed: _saving ? null : _submit,

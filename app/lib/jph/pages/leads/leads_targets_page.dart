@@ -134,7 +134,7 @@ Widget targetCard(bool isDark, Map<String, dynamic> p, {VoidCallback? onEdit, bo
                   minHeight: 10,
                   borderRadius: BorderRadius.circular(8),
                   color: ((a[r.$1] as num?) ?? 0) >= ((t[r.$1] as num?) ?? 1) ? Ar.green : Ar.accent,
-                  backgroundColor: Ar.accent.withOpacity(0.12),
+                  backgroundColor: Ar.accent.withValues(alpha: 0.12),
                 ),
               ),
               SizedBox(

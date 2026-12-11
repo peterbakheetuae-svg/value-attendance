@@ -589,7 +589,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
                                         color: isDark
-                                            ? Colors.white.withOpacity(0.2)
+                                            ? Colors.white.withValues(alpha: 0.2)
                                             : Ar.grey[200],
                                         border: Border.all(
                                           color: _isActive
@@ -1025,8 +1025,8 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                       decoration: BoxDecoration(
                                         color: _isActive
-                                            ? (isDark ? Ar.green.withOpacity(0.2) : Ar.green.withOpacity(0.1))
-                                            : (isDark ? Ar.red.withOpacity(0.2) : Ar.red.withOpacity(0.1)),
+                                            ? (isDark ? Ar.green.withValues(alpha: 0.2) : Ar.green.withValues(alpha: 0.1))
+                                            : (isDark ? Ar.red.withValues(alpha: 0.2) : Ar.red.withValues(alpha: 0.1)),
                                         borderRadius: BorderRadius.circular(20),
                                       ),
                                       child: Text(
@@ -1150,7 +1150,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.primary,
-                                    side: BorderSide(color: AppColors.primary.withOpacity(0.6)),
+                                    side: BorderSide(color: AppColors.primary.withValues(alpha: 0.6)),
                                     padding: const EdgeInsets.symmetric(vertical: 16),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                   ),

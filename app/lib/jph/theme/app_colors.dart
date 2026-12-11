@@ -67,7 +67,7 @@ class AppColors {
   // =================== FUNCTIONAL COLORS ===================
   static Color get textPrimary => onSurfaceLight;
   static Color get textSecondary => onSurfaceVariantLight;
-  static Color get textDisabled => onSurfaceVariantLight.withOpacity(0.6);
+  static Color get textDisabled => onSurfaceVariantLight.withValues(alpha: 0.6);
 
   static Color get divider => outlineLight;
   static Color get icon => onSurfaceVariantLight;
@@ -82,13 +82,13 @@ class AppColors {
   static Color get buttonPrimaryText => onPrimary;
   static Color get buttonSecondary => primaryContainer;
   static Color get buttonSecondaryText => primary;
-  static Color get buttonDisabled => onSurfaceVariantLight.withOpacity(0.12);
-  static Color get buttonDisabledText => onSurfaceVariantLight.withOpacity(0.38);
+  static Color get buttonDisabled => onSurfaceVariantLight.withValues(alpha: 0.12);
+  static Color get buttonDisabledText => onSurfaceVariantLight.withValues(alpha: 0.38);
 
   // =================== FOR DARK MODE ===================
   static Color darkTextPrimary = onSurfaceDark;
   static Color darkTextSecondary = onSurfaceVariantDark;
-  static Color darkTextDisabled = onSurfaceVariantDark.withOpacity(0.6);
+  static Color darkTextDisabled = onSurfaceVariantDark.withValues(alpha: 0.6);
 
   static Color darkDivider = outlineDark;
   static Color darkIcon = onSurfaceVariantDark;
@@ -101,6 +101,6 @@ class AppColors {
   static Color darkButtonPrimaryText = onPrimary;
   static Color darkButtonSecondary = surfaceVariantDark;
   static Color darkButtonSecondaryText = primaryLight;
-  static Color darkButtonDisabled = onSurfaceVariantDark.withOpacity(0.12);
-  static Color darkButtonDisabledText = onSurfaceVariantDark.withOpacity(0.38);
+  static Color darkButtonDisabled = onSurfaceVariantDark.withValues(alpha: 0.12);
+  static Color darkButtonDisabledText = onSurfaceVariantDark.withValues(alpha: 0.38);
 }

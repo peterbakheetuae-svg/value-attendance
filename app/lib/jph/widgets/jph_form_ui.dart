@@ -131,7 +131,7 @@ class JphUi {
 
   static Widget iconTile(bool isDark, IconData icon, Color color) => Container(
         width: 44, height: 44,
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: color.withOpacity(isDark ? 0.2 : 0.1)),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: color.withValues(alpha: isDark ? 0.2 : 0.1)),
         child: Icon(icon, color: color, size: 22),
       );
 
@@ -146,10 +146,10 @@ class JphUi {
       hintText: hint == null ? null : txs(hint),
       floatingLabelBehavior: FloatingLabelBehavior.auto,
       alignLabelWithHint: multiline,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: sub(isDark).withOpacity(0.3))),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: sub(isDark).withValues(alpha: 0.3))),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: AppColors.primary, width: 2)),
       labelStyle: TextStyle(color: sub(isDark)),
-      hintStyle: TextStyle(color: sub(isDark).withOpacity(0.8), fontSize: 14),
+      hintStyle: TextStyle(color: sub(isDark).withValues(alpha: 0.8), fontSize: 14),
       contentPadding: dense ? const EdgeInsets.symmetric(horizontal: 12, vertical: 12) : const EdgeInsets.all(16),
       isDense: dense,
       prefixIcon: prefixIcon,
@@ -184,9 +184,9 @@ class JphUi {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: isDark ? c.withOpacity(0.15) : c.withOpacity(0.07),
+        color: isDark ? c.withValues(alpha: 0.15) : c.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: c.withOpacity(isDark ? 0.5 : 0.35), width: 1.2),
+        border: Border.all(color: c.withValues(alpha: isDark ? 0.5 : 0.35), width: 1.2),
       ),
       child: Row(children: [
         iconTile(isDark, icon, c),
@@ -294,10 +294,10 @@ class JphUi {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: on ? c.withOpacity(isDark ? 0.3 : 0.15) : (isDark ? Colors.white.withOpacity(0.1) : Ar.grey.shade50),
+            color: on ? c.withValues(alpha: isDark ? 0.3 : 0.15) : (isDark ? Colors.white.withValues(alpha: 0.1) : Ar.grey.shade50),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-                color: on ? c.withOpacity(0.5) : (isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade300), width: on ? 1.5 : 1),
+                color: on ? c.withValues(alpha: 0.5) : (isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade300), width: on ? 1.5 : 1),
           ),
           child: Row(children: [
             lead ?? iconTile(isDark, icon, c),
@@ -414,8 +414,8 @@ class JphUi {
   /// Status chip used in lists.
   static Widget chip(String label, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(color: color.withOpacity(0.14), borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: color.withOpacity(0.5))),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color.withValues(alpha: 0.5))),
         child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 12)),
       );
 
@@ -423,9 +423,9 @@ class JphUi {
   static Widget stat(bool isDark, String label, String value, IconData icon, Color color) => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: color.withOpacity(isDark ? 0.2 : 0.1),
+          color: color.withValues(alpha: isDark ? 0.2 : 0.1),
           borderRadius: BorderRadius.circular(16),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 3))],
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 6, offset: const Offset(0, 3))],
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(

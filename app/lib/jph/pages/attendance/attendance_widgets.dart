@@ -210,7 +210,7 @@ class TopStats extends StatelessWidget {
                 value: "$topTotal",
                 label: label2, // 🔥 استخدام الترجمة
                 icon: Icons.calendar_month_rounded,
-                softIconBg: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFEDEAE5),
+                softIconBg: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFEDEAE5),
                 iconColor: isDark ? AppColors.primaryLight : AppColors.primary,
                 valueColor: isDark ? AppColors.primaryLight : AppColors.primary,
                 isDark: isDark,
@@ -479,7 +479,7 @@ class SmallIcon extends StatelessWidget {
       height: 42,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        color: isDark ? AppColors.primaryLight.withOpacity(0.3) : const Color(0xFFF0EDE8),
+        color: isDark ? AppColors.primaryLight.withValues(alpha: 0.3) : const Color(0xFFF0EDE8),
       ),
       child: Icon(
         icon,
@@ -592,7 +592,7 @@ class PillTab extends StatelessWidget {
           boxShadow: active
               ? [
             BoxShadow(
-              color: Colors.black.withOpacity(0.12),
+              color: Colors.black.withValues(alpha: 0.12),
               blurRadius: 18,
               offset: const Offset(0, 8),
             ),
@@ -676,7 +676,7 @@ class ErrorState extends StatelessWidget {
                 width: 80,
                 height: 80,
                 decoration: BoxDecoration(
-                  color: isDark ? Ar.red.shade900.withOpacity(0.3) : Ar.red.shade50,
+                  color: isDark ? Ar.red.shade900.withValues(alpha: 0.3) : Ar.red.shade50,
                   borderRadius: BorderRadius.circular(40),
                 ),
                 child: const Icon(

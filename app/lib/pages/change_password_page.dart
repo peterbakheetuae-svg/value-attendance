@@ -91,7 +91,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                         child: Container(
                           width: 84,
                           height: 84,
-                          decoration: BoxDecoration(color: JphUi.primary(isDark).withOpacity(0.15), shape: BoxShape.circle),
+                          decoration: BoxDecoration(color: JphUi.primary(isDark).withValues(alpha: 0.15), shape: BoxShape.circle),
                           child: Icon(Icons.lock_reset_rounded, size: 42, color: JphUi.primary(isDark)),
                         ),
                       ),

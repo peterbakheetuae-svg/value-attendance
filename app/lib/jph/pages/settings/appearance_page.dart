@@ -124,7 +124,7 @@ class _AppearancePageState extends State<AppearancePage> {
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(color: Glass.blue.withOpacity(d ? 0.16 : 0.10), borderRadius: BorderRadius.circular(_a.radius(14))),
+          decoration: BoxDecoration(color: Glass.blue.withValues(alpha: d ? 0.16 : 0.10), borderRadius: BorderRadius.circular(_a.radius(14))),
           child: Row(children: [
             Icon(Icons.auto_awesome_rounded, size: 18, color: Glass.accentText),
             const SizedBox(width: 8),
@@ -186,7 +186,7 @@ class _AppearancePageState extends State<AppearancePage> {
                 duration: Duration(milliseconds: _a.calm ? 0 : 200),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: BoxDecoration(
-                  color: v == value ? (d ? Colors.white.withOpacity(0.14) : Colors.white) : Colors.transparent,
+                  color: v == value ? (d ? Colors.white.withValues(alpha: 0.14) : Colors.white) : Colors.transparent,
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -286,7 +286,7 @@ class _AppearancePageState extends State<AppearancePage> {
         width: 58,
         padding: const EdgeInsets.symmetric(vertical: 6),
         alignment: Alignment.center,
-        decoration: BoxDecoration(color: Glass.blue.withOpacity(0.14), borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(color: Glass.blue.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
         child: Text(label, textDirection: TextDirection.ltr, style: TextStyle(fontWeight: FontWeight.w700, color: Glass.accentText, fontSize: 12.5)),
       ),
     ]);
@@ -346,7 +346,7 @@ class _Preview extends StatelessWidget {
     final bright = a.isDefaultColors ? (d ? const Color(0xFFFF6A3D) : const Color(0xFFE2501F)) : a.primaryBright(d);
     final second = a.secondaryOn(d);
     final r = a.radius;
-    final glow = a.glow <= 0 ? null : [BoxShadow(color: fill.withOpacity((a.glow / 30) * 0.55), blurRadius: 10 + a.glow * 0.8, spreadRadius: a.glow / 10)];
+    final glow = a.glow <= 0 ? null : [BoxShadow(color: fill.withValues(alpha: (a.glow / 30) * 0.55), blurRadius: 10 + a.glow * 0.8, spreadRadius: a.glow / 10)];
     final name = context.read<AppController>().companyName ?? 'فاليو نيفو';
     final scale = a.textScale;
     final panel = a.glass ? Glass.panel(d) : BoxDecoration(color: Glass.solid(d), borderRadius: BorderRadius.circular(r(20)));
@@ -373,15 +373,15 @@ class _Preview extends StatelessWidget {
               PositionedDirectional(
                 end: -60,
                 bottom: -80,
-                child: Container(width: 200, height: 200, decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(0.08))),
+                child: Container(width: 200, height: 200, decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.08))),
               ),
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('كارت الموظف', style: TextStyle(color: Colors.white.withOpacity(0.9), fontWeight: FontWeight.w700, letterSpacing: 1)),
+                Text('كارت الموظف', style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontWeight: FontWeight.w700, letterSpacing: 1)),
                 const Spacer(),
                 Text(name,
                     style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800, fontFamily: a.headingFont)),
                 const SizedBox(height: 4),
-                Text('حاضر من 09:02 ص', style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 12.5)),
+                Text('حاضر من 09:02 ص', style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12.5)),
               ]),
             ]),
           ),
@@ -394,15 +394,15 @@ class _Preview extends StatelessWidget {
             ),
             Container(
               padding: EdgeInsets.symmetric(horizontal: 18, vertical: a.compact ? 8 : 11),
-              decoration: BoxDecoration(color: bright.withOpacity(0.15), borderRadius: BorderRadius.circular(r(12))),
+              decoration: BoxDecoration(color: bright.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(r(12))),
               child: Text('طلب إجازة', style: TextStyle(color: bright, fontWeight: FontWeight.w700)),
             ),
           ]),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            _chip('محدد', second.withOpacity(0.18), second, dot: true),
+            _chip('محدد', second.withValues(alpha: 0.18), second, dot: true),
             _chip('مبيعات', second, Colors.white),
-            _chip('تمام', Ar.green.withOpacity(0.18), Glass.goodOn(d), dot: true),
+            _chip('تمام', Ar.green.withValues(alpha: 0.18), Glass.goodOn(d), dot: true),
           ]),
           const SizedBox(height: 12),
           Container(
@@ -460,7 +460,7 @@ class _Line extends CustomPainter {
       ..lineTo(s.width, s.height)
       ..lineTo(0, s.height)
       ..close();
-    canvas.drawPath(area, Paint()..shader = LinearGradient(colors: [c1.withOpacity(0.28), c1.withOpacity(0)], begin: Alignment.topCenter, end: Alignment.bottomCenter).createShader(Offset.zero & s));
+    canvas.drawPath(area, Paint()..shader = LinearGradient(colors: [c1.withValues(alpha: 0.28), c1.withValues(alpha: 0)], begin: Alignment.topCenter, end: Alignment.bottomCenter).createShader(Offset.zero & s));
     final p2 = path(ys2);
     final dash = Paint()
       ..color = c2

@@ -30,32 +30,32 @@ class Glass {
   static Color ink(bool d) => d ? const Color(0xFFF6F5F2) : const Color(0xFF1C1B19);
   static Color muted(bool d) => d ? const Color(0xFFC9C6BF) : const Color(0xFF59554E);
   static Color card(bool d) => d ? const Color(0x66605F5B) : const Color(0x66FFFFFF);
-  static Color rim(bool d) => d ? Colors.white.withOpacity(0.10) : Colors.white.withOpacity(0.80);
+  static Color rim(bool d) => d ? Colors.white.withValues(alpha: 0.10) : Colors.white.withValues(alpha: 0.80);
   static Color line(bool d) => d ? const Color(0x17FFFFFF) : const Color(0x171E1A14);
-  static Color track(bool d) => d ? Colors.white.withOpacity(0.10) : const Color(0x1F1E1A14);
+  static Color track(bool d) => d ? Colors.white.withValues(alpha: 0.10) : const Color(0x1F1E1A14);
 
   /// a solid card for «المظهر» → «مُصمت» (a touch lighter / darker than the page, in its tint)
   static Color solid(bool d) {
     final pg = Appearance.current.page(d);
     if (pg == null) return d ? const Color(0xFF262624) : const Color(0xFFFBFAF7);
-    return d ? Color.alphaBlend(Colors.white.withOpacity(0.06), pg) : Color.alphaBlend(Colors.white.withOpacity(0.75), pg);
+    return d ? Color.alphaBlend(Colors.white.withValues(alpha: 0.06), pg) : Color.alphaBlend(Colors.white.withValues(alpha: 0.75), pg);
   }
 
   /// «المظهر» → «التوهج»: the soft halo of the main button / the active page (none at 0 %)
   static List<BoxShadow>? glow({Color? color}) {
     final g = Appearance.current.glow;
     if (g <= 0) return null;
-    return [BoxShadow(color: (color ?? blue).withOpacity((g / 30) * 0.55), blurRadius: 10 + g * 0.8, spreadRadius: g / 10)];
+    return [BoxShadow(color: (color ?? blue).withValues(alpha: (g / 30) * 0.55), blurRadius: 10 + g * 0.8, spreadRadius: g / 10)];
   }
 
   /// the soft tile inside a card (Value / Rent / Yield)
   static BoxDecoration tile(bool d, {double r = 14}) => BoxDecoration(
-        color: Appearance.current.glass ? null : (d ? Color.alphaBlend(Colors.white.withOpacity(0.06), solid(d)) : Color.alphaBlend(Colors.black.withOpacity(0.03), solid(d))),
+        color: Appearance.current.glass ? null : (d ? Color.alphaBlend(Colors.white.withValues(alpha: 0.06), solid(d)) : Color.alphaBlend(Colors.black.withValues(alpha: 0.03), solid(d))),
         gradient: !Appearance.current.glass ? null : LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: d
-              ? [Colors.white.withOpacity(0.075), Colors.white.withOpacity(0.03)]
+              ? [Colors.white.withValues(alpha: 0.075), Colors.white.withValues(alpha: 0.03)]
               : [const Color(0xB8FFFFFF), const Color(0x6BFFFFFF)],
         ),
         borderRadius: BorderRadius.circular(Appearance.current.radius(r)),
@@ -70,8 +70,8 @@ class Glass {
           colors: d ? const [Color(0xF72D2C29), Color(0xFA232220)] : const [Color(0xFAFFFFFF), Color(0xF7F4F2EE)],
         ),
         borderRadius: BorderRadius.circular(Appearance.current.radius(r)),
-        border: Border.all(color: d ? Colors.white.withOpacity(0.10) : Colors.white),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(d ? 0.5 : 0.18), blurRadius: 40, offset: const Offset(0, -6))],
+        border: Border.all(color: d ? Colors.white.withValues(alpha: 0.10) : Colors.white),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: d ? 0.5 : 0.18), blurRadius: 40, offset: const Offset(0, -6))],
       );
 
   /// the glass square itself (cards, the side bar, the «المزيد» sheet)
@@ -84,12 +84,12 @@ class Glass {
           end: Alignment.bottomRight,
           stops: const [0, 0.32, 0.58],
           colors: d
-              ? [for (final o in const [0.13, 0.035, 0.0]) Color.alphaBlend(Colors.white.withOpacity(o), card(d))]
+              ? [for (final o in const [0.13, 0.035, 0.0]) Color.alphaBlend(Colors.white.withValues(alpha: o), card(d))]
               : [const Color(0xC4FFFFFF), const Color(0x80FFFFFF), const Color(0x66FFFFFF)],
         ),
         borderRadius: BorderRadius.circular(Appearance.current.radius(r)),
-        border: Border.all(color: d ? Colors.white.withOpacity(0.11) : const Color(0xB3FFFFFF)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(d ? 0.35 : 0.08), blurRadius: 40, offset: const Offset(0, 18), spreadRadius: -22)],
+        border: Border.all(color: d ? Colors.white.withValues(alpha: 0.11) : const Color(0xB3FFFFFF)),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: d ? 0.35 : 0.08), blurRadius: 40, offset: const Offset(0, 18), spreadRadius: -22)],
       );
 }
 
@@ -126,8 +126,8 @@ class _GlassBoxState extends State<GlassBox> {
             decoration: Glass.panel(d, r: widget.radius).copyWith(
               border: Border.all(
                   color: _hover
-                      ? (d ? Colors.white.withOpacity(0.24) : Colors.white)
-                      : (d ? Colors.white.withOpacity(0.11) : const Color(0xB3FFFFFF))),
+                      ? (d ? Colors.white.withValues(alpha: 0.24) : Colors.white)
+                      : (d ? Colors.white.withValues(alpha: 0.11) : const Color(0xB3FFFFFF))),
             ),
             child: Padding(padding: widget.padding, child: widget.child),
           ),
@@ -175,7 +175,7 @@ class AppBackdrop extends StatelessWidget {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: tint != null
-                  ? [tint.withOpacity(isDark ? 0.80 : 0.50), tint.withOpacity(isDark ? 0.90 : 0.62)]
+                  ? [tint.withValues(alpha: isDark ? 0.80 : 0.50), tint.withValues(alpha: isDark ? 0.90 : 0.62)]
                   : (isDark ? const [Color(0xCC0C0C0B), Color(0xE6080807)] : const [Color(0x80F6F3EE), Color(0x9EECE8E2)]),
             ),
           ),
@@ -209,21 +209,21 @@ class GlassSegments extends StatelessWidget {
             curve: Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(horizontal: big ? 14 : 13, vertical: big ? 8.5 : 11), // the site: 36px tabs, 40px segments
             decoration: BoxDecoration(
-              color: on ? (big ? Glass.blue : (isDark ? Colors.white.withOpacity(0.12) : Colors.white)) : Colors.transparent,
+              color: on ? (big ? Glass.blue : (isDark ? Colors.white.withValues(alpha: 0.12) : Colors.white)) : Colors.transparent,
               borderRadius: BorderRadius.circular(99),
-              boxShadow: on && big ? [BoxShadow(color: Glass.blue.withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5)), ...?Glass.glow()] : null,
+              boxShadow: on && big ? [BoxShadow(color: Glass.blue.withValues(alpha: 0.35), blurRadius: 14, offset: const Offset(0, 5)), ...?Glass.glow()] : null,
             ),
             child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               Text(label,
                   style: TextStyle(
                       fontSize: big ? 13.5 : 12.5,
                       fontWeight: FontWeight.w600,
-                      color: on ? (big ? Colors.white : Glass.ink(isDark)) : Glass.ink(isDark).withOpacity(0.85))),
+                      color: on ? (big ? Colors.white : Glass.ink(isDark)) : Glass.ink(isDark).withValues(alpha: 0.85))),
               if (count != null && count > 0) ...[
                 const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(color: (on ? Colors.white : Glass.ink(isDark)).withOpacity(0.18), borderRadius: BorderRadius.circular(99)),
+                  decoration: BoxDecoration(color: (on ? Colors.white : Glass.ink(isDark)).withValues(alpha: 0.18), borderRadius: BorderRadius.circular(99)),
                   child: Text('$count', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: on ? Colors.white : Glass.ink(isDark))),
                 ),
               ],
@@ -237,7 +237,7 @@ class GlassSegments extends StatelessWidget {
       padding: EdgeInsets.all(big ? 4 : 3),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-            colors: isDark ? [Colors.white.withOpacity(0.075), Colors.white.withOpacity(0.03)] : [Colors.white.withOpacity(0.7), Colors.white.withOpacity(0.45)]),
+            colors: isDark ? [Colors.white.withValues(alpha: 0.075), Colors.white.withValues(alpha: 0.03)] : [Colors.white.withValues(alpha: 0.7), Colors.white.withValues(alpha: 0.45)]),
         borderRadius: BorderRadius.circular(99),
         border: Border.all(color: Glass.rim(isDark)),
       ),
@@ -265,7 +265,7 @@ class GlassChip extends StatelessWidget {
             duration: const Duration(milliseconds: 200),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11), // 40px
             decoration: BoxDecoration(
-              color: on ? Glass.blue : (isDark ? Colors.white.withOpacity(0.06) : Colors.white.withOpacity(0.55)),
+              color: on ? Glass.blue : (isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.55)),
               borderRadius: BorderRadius.circular(99),
               border: Border.all(color: on ? Colors.transparent : Glass.rim(isDark)),
             ),
@@ -569,7 +569,7 @@ class _GlassTile extends StatelessWidget {
                 ? BoxDecoration(
                     borderRadius: r,
                     gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Glass.blueHi, Glass.blue]),
-                    border: Border.all(color: Colors.white.withOpacity(0.35)),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
                     boxShadow: Glass.glow(color: Glass.blueHi),
                   )
                 : Glass.tile(isDark, r: 16),
@@ -577,7 +577,7 @@ class _GlassTile extends StatelessWidget {
               Container(
                 width: compact ? 30 : 34, height: compact ? 30 : 34,
                 decoration: BoxDecoration(borderRadius: BorderRadius.circular(10),
-                    color: sel ? Colors.white.withOpacity(0.22) : item.color.withOpacity(isDark ? 0.22 : 0.12)),
+                    color: sel ? Colors.white.withValues(alpha: 0.22) : item.color.withValues(alpha: isDark ? 0.22 : 0.12)),
                 child: Icon(item.icon, size: compact ? 17 : 19, color: sel ? Colors.white : item.color),
               ),
               const SizedBox(height: 6),
@@ -605,7 +605,7 @@ class GlassPageDots extends StatelessWidget {
             curve: Glass.ease,
             margin: const EdgeInsets.symmetric(horizontal: 2.5),
             width: i == index ? 18 : 7, height: 7,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), color: i == index ? Glass.blueHi : Glass.track(true).withOpacity(0.5)),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), color: i == index ? Glass.blueHi : Glass.track(true).withValues(alpha: 0.5)),
           ),
       ]);
 }

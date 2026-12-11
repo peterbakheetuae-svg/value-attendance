@@ -44,8 +44,8 @@ Future<void> showBreakAlertDialog({
             borderRadius: BorderRadius.circular(24.0),
           ),
           backgroundColor: isDark
-              ? Ar.grey.shade900.withOpacity(0.98)
-              : Colors.white.withOpacity(0.98),
+              ? Ar.grey.shade900.withValues(alpha: 0.98)
+              : Colors.white.withValues(alpha: 0.98),
           insetPadding: const EdgeInsets.all(16),
           child: SingleChildScrollView(
             child: Container(
@@ -57,8 +57,8 @@ Future<void> showBreakAlertDialog({
                 borderRadius: BorderRadius.circular(24.0),
                 border: Border.all(
                   color: isDark
-                      ? Colors.white.withOpacity(0.1)
-                      : Colors.black.withOpacity(0.05),
+                      ? Colors.white.withValues(alpha: 0.1)
+                      : Colors.black.withValues(alpha: 0.05),
                   width: 1,
                 ),
               ),
@@ -74,13 +74,13 @@ Future<void> showBreakAlertDialog({
                         height: 100,
                         decoration: BoxDecoration(
                           color: isBreakExceeded
-                              ? Ar.amber.withOpacity(0.1)
-                              : AppColors.secondary.withOpacity(0.1),
+                              ? Ar.amber.withValues(alpha: 0.1)
+                              : AppColors.secondary.withValues(alpha: 0.1),
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: isBreakExceeded
-                                ? Ar.amber.withOpacity(0.3)
-                                : AppColors.secondary.withOpacity(0.3),
+                                ? Ar.amber.withValues(alpha: 0.3)
+                                : AppColors.secondary.withValues(alpha: 0.3),
                             width: 3,
                           ),
                         ),
@@ -146,13 +146,13 @@ Future<void> showBreakAlertDialog({
                     padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
                     decoration: BoxDecoration(
                       color: isBreakExceeded
-                          ? Ar.amber.withOpacity(0.1)
-                          : AppColors.secondary.withOpacity(0.1),
+                          ? Ar.amber.withValues(alpha: 0.1)
+                          : AppColors.secondary.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: isBreakExceeded
-                            ? Ar.amber.withOpacity(0.3)
-                            : AppColors.secondary.withOpacity(0.3),
+                            ? Ar.amber.withValues(alpha: 0.3)
+                            : AppColors.secondary.withValues(alpha: 0.3),
                         width: 1,
                       ),
                     ),
@@ -183,13 +183,13 @@ Future<void> showBreakAlertDialog({
                     padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
                     decoration: BoxDecoration(
                       color: isBreakExceeded
-                          ? Ar.amber.withOpacity(0.05)
-                          : AppColors.secondary.withOpacity(0.05),
+                          ? Ar.amber.withValues(alpha: 0.05)
+                          : AppColors.secondary.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: isBreakExceeded
-                            ? Ar.amber.withOpacity(0.2)
-                            : AppColors.secondary.withOpacity(0.2),
+                            ? Ar.amber.withValues(alpha: 0.2)
+                            : AppColors.secondary.withValues(alpha: 0.2),
                         width: 1,
                       ),
                     ),

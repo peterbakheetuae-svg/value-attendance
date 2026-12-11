@@ -338,9 +338,9 @@ class _LeadsImportPageState extends State<LeadsImportPage> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
-            color: c.withOpacity(_filter == key ? 0.28 : 0.12),
+            color: c.withValues(alpha: _filter == key ? 0.28 : 0.12),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: c.withOpacity(0.5)),
+            border: Border.all(color: c.withValues(alpha: 0.5)),
           ),
           child: Column(children: [
             Text('$n', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: JphUi.text(isDark))),

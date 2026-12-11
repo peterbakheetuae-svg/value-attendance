@@ -194,7 +194,7 @@ class _MonthYearSheetState extends State<MonthYearSheet> {
                     ),
                     Container(
                       width: 2,
-                      color: widget.isDark ? AppColors.primaryLight.withOpacity(0.15) : AppColors.primary.withOpacity(0.15),
+                      color: widget.isDark ? AppColors.primaryLight.withValues(alpha: 0.15) : AppColors.primary.withValues(alpha: 0.15),
                     ),
                     Expanded(
                       child: Column(
@@ -248,7 +248,7 @@ class _MonthYearSheetState extends State<MonthYearSheet> {
                     label: Text('كل الشهور', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
                         color: widget.isDark ? AppColors.primaryLight : AppColors.primary)),
                     style: OutlinedButton.styleFrom(
-                      backgroundColor: widget.allSelected ? (widget.isDark ? AppColors.primaryLight : AppColors.primary).withOpacity(0.12) : null,
+                      backgroundColor: widget.allSelected ? (widget.isDark ? AppColors.primaryLight : AppColors.primary).withValues(alpha: 0.12) : null,
                       side: BorderSide(color: widget.isDark ? AppColors.primaryLight : AppColors.primary, width: widget.allSelected ? 2 : 1),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
@@ -411,7 +411,7 @@ class _SheetHeader extends StatelessWidget {
           height: 54,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFF0EDE8),
+            color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFF0EDE8),
           ),
           child: Icon(
             icon,
@@ -467,7 +467,7 @@ class _RangeRow extends StatelessWidget {
               height: 52,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
-                color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFF0EDE8),
+                color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFF0EDE8),
               ),
               child: Icon(
                 icon,

@@ -201,8 +201,8 @@ VALUNIVO Support:
           end: Alignment.bottomRight,
           colors: isDark
               ? [
-            Ar.info.shade900.withOpacity(0.8),
-            Ar.accent.shade900.withOpacity(0.8),
+            Ar.info.shade900.withValues(alpha: 0.8),
+            Ar.accent.shade900.withValues(alpha: 0.8),
           ]
               : [
             Ar.info.shade50,
@@ -212,15 +212,15 @@ VALUNIVO Support:
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: isDark
-              ? Ar.info.shade800.withOpacity(0.3)
+              ? Ar.info.shade800.withValues(alpha: 0.3)
               : Ar.info.shade200,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
             color: isDark
-                ? Ar.info.shade900.withOpacity(0.3)
-                : Ar.info.shade100.withOpacity(0.5),
+                ? Ar.info.shade900.withValues(alpha: 0.3)
+                : Ar.info.shade100.withValues(alpha: 0.5),
             blurRadius: 20,
             spreadRadius: 2,
           ),
@@ -263,7 +263,7 @@ VALUNIVO Support:
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
-              color: Ar.green.withOpacity(0.2),
+              color: Ar.green.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: Ar.green),
             ),
@@ -366,8 +366,8 @@ VALUNIVO Support:
     return Material(
       borderRadius: BorderRadius.circular(16),
       color: isDark
-          ? Ar.grey.shade900.withOpacity(0.5)
-          : Colors.white.withOpacity(0.9),
+          ? Ar.grey.shade900.withValues(alpha: 0.5)
+          : Colors.white.withValues(alpha: 0.9),
       elevation: 2,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -381,9 +381,9 @@ VALUNIVO Support:
                 width: 50,
                 height: 50,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
+                  color: color.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: color.withOpacity(0.3)),
+                  border: Border.all(color: color.withValues(alpha: 0.3)),
                 ),
                 child: Icon(
                   icon,
@@ -493,8 +493,8 @@ VALUNIVO Support:
             return Material(
               borderRadius: BorderRadius.circular(16),
               color: isDark
-                  ? Ar.grey.shade900.withOpacity(0.5)
-                  : Colors.white.withOpacity(0.9),
+                  ? Ar.grey.shade900.withValues(alpha: 0.5)
+                  : Colors.white.withValues(alpha: 0.9),
               elevation: 2,
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
@@ -599,7 +599,7 @@ VALUNIVO Support:
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: isDark
-                  ? Ar.info.shade900.withOpacity(0.2)
+                  ? Ar.info.shade900.withValues(alpha: 0.2)
                   : Ar.info.shade50,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
@@ -674,9 +674,9 @@ VALUNIVO Support:
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           decoration: BoxDecoration(
-            color: color.withOpacity(0.1),
+            color: color.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: color.withOpacity(0.3)),
+            border: Border.all(color: color.withValues(alpha: 0.3)),
           ),
           child: Text(
             value,

@@ -144,7 +144,7 @@ Color _statusColor(String s) => switch (s) {
 
 Widget _pill(String t, Color c) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: c.withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
       child: Text(t, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: c)),
     );
 
@@ -354,7 +354,7 @@ class _Terms {
         if (deposit > 0)
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Ar.green.withOpacity(0.10), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: Ar.green.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
             child: Row(children: [
               const Icon(Icons.lock_rounded, color: Ar.green, size: 20),
               const SizedBox(width: 8),
@@ -1357,7 +1357,7 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
             Text('عمولة المشروع وتقسيمتها', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
             Container(
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Ar.amber.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: Ar.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
               child: Text('التعديل بيتطبق على البيع الجديد بس — الوحدات اللي اتحجزت أو اتباعت قبل كده بتفضل بنسب عمولتها زي ما هي.',
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: JphUi.text(isDark))),
             ),
@@ -2171,7 +2171,7 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(children: [
-                CircleAvatar(radius: 15, backgroundColor: (i['status'] == 'paid' ? Ar.green : i['status'] == 'overdue' ? Ar.red : Ar.accent).withOpacity(0.15),
+                CircleAvatar(radius: 15, backgroundColor: (i['status'] == 'paid' ? Ar.green : i['status'] == 'overdue' ? Ar.red : Ar.accent).withValues(alpha: 0.15),
                     child: Text('${i['seq']}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: JphUi.text(isDark)))),
                 const SizedBox(width: 10),
                 Expanded(

@@ -21,16 +21,16 @@ Widget _shell(BuildContext context, {required IconData icon, required Color colo
           padding: const EdgeInsets.all(24.0),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24.0),
-            border: Border.all(color: isDark ? Colors.white.withOpacity(0.1) : Colors.black.withOpacity(0.05)),
+            border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.05)),
           ),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Center(
               child: Container(
                 width: 84, height: 84,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
+                  color: color.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
-                  border: Border.all(color: color.withOpacity(0.3), width: 3),
+                  border: Border.all(color: color.withValues(alpha: 0.3), width: 3),
                 ),
                 child: Icon(icon, size: 42, color: color),
               ),
@@ -62,7 +62,7 @@ Widget _button(BuildContext context, {required String label, required IconData i
               icon: Icon(icon, color: color),
               label: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 16)),
               style: OutlinedButton.styleFrom(
-                side: BorderSide(color: color.withOpacity(0.5)),
+                side: BorderSide(color: color.withValues(alpha: 0.5)),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               ),
             )
@@ -132,7 +132,7 @@ Future<Map<String, String>?> showOutingForm(BuildContext context, {required Stri
                     prefixIcon: const Icon(Icons.login_rounded),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     filled: true,
-                    fillColor: isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.6),
+                    fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.6),
                   ),
                   child: Text(start == null ? 'اختار الساعة' : start!.format(ctx),
                       style: TextStyle(fontWeight: FontWeight.w600, color: isDark ? Colors.white : Colors.black)),
@@ -153,7 +153,7 @@ Future<Map<String, String>?> showOutingForm(BuildContext context, {required Stri
                   prefixIcon: const Icon(Icons.schedule_rounded),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   filled: true,
-                  fillColor: isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.6),
+                  fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.6),
                 ),
                 child: Text(back == null ? 'اختار الساعة' : back!.format(ctx),
                     style: TextStyle(fontWeight: FontWeight.w600, color: back == null ? Ar.grey : (isDark ? Colors.white : Colors.black))),
@@ -167,7 +167,7 @@ Future<Map<String, String>?> showOutingForm(BuildContext context, {required Stri
                 labelText: txs(extension ? 'سبب التمديد *' : 'السبب / ملاحظات *'),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 filled: true,
-                fillColor: isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.6),
+                fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.6),
               ),
             ),
             if (error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error!, style: const TextStyle(color: Ar.red))),

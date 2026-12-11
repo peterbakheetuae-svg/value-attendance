@@ -46,12 +46,12 @@ class GlassBottomNav extends StatelessWidget {
       onTap: () => onTap(6),
       isDark: isDark,
       activeColor: Glass.blue,
-      inactiveColor: Glass.ink(isDark).withOpacity(0.85),
+      inactiveColor: Glass.ink(isDark).withValues(alpha: 0.85),
     );
 
     // the «Ardena» dock: smoked glass, the chosen tab filled with our blue
     final activeColor = Glass.blue;
-    final inactiveColor = Glass.ink(isDark).withOpacity(0.85);
+    final inactiveColor = Glass.ink(isDark).withValues(alpha: 0.85);
 
     return SafeArea(
       top: false,
@@ -240,7 +240,7 @@ class _Item extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
           color: active ? activeColor : Colors.transparent,
-          boxShadow: active ? [BoxShadow(color: activeColor.withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5)), ...?Glass.glow(color: activeColor)] : null,
+          boxShadow: active ? [BoxShadow(color: activeColor.withValues(alpha: 0.35), blurRadius: 14, offset: const Offset(0, 5)), ...?Glass.glow(color: activeColor)] : null,
           borderRadius: BorderRadius.circular(22),
         ),
         child: Row(

@@ -573,7 +573,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                               icon: Icons.notifications,
                               iconColor: Ar.info,
                               bgColor: isDark
-                                  ? Ar.info.withOpacity(0.3)
+                                  ? Ar.info.withValues(alpha: 0.3)
                                   : Ar.info.shade50,
                               isDark: isDark,
                             ),
@@ -588,7 +588,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                               icon: Icons.mark_email_unread,
                               iconColor: Ar.red,
                               bgColor: isDark
-                                  ? Ar.red.withOpacity(0.3)
+                                  ? Ar.red.withValues(alpha: 0.3)
                                   : Ar.red.shade50,
                               isDark: isDark,
                             ),
@@ -603,7 +603,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                               icon: Icons.mark_email_read,
                               iconColor: Ar.green,
                               bgColor: isDark
-                                  ? Ar.green.withOpacity(0.3)
+                                  ? Ar.green.withValues(alpha: 0.3)
                                   : Ar.green.shade50,
                               isDark: isDark,
                             ),
@@ -618,7 +618,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                               icon: Icons.new_releases,
                               iconColor: Ar.amber,
                               bgColor: isDark
-                                  ? Ar.amber.withOpacity(0.3)
+                                  ? Ar.amber.withValues(alpha: 0.3)
                                   : Ar.amber.shade50,
                               isDark: isDark,
                             ),
@@ -658,7 +658,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 6,
             offset: const Offset(0, 3),
           ),
@@ -700,9 +700,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Widget _buildNotificationsList(bool isDark, bool isRTL) {
     final textColor = isDark ? Colors.white : Colors.black;
     final subduedTextColor = isDark ? Colors.white70 : Ar.grey.shade600;
-    final cardColor = isDark ? Colors.white.withOpacity(0.15) : Colors.white;
+    final cardColor = isDark ? Colors.white.withValues(alpha: 0.15) : Colors.white;
     final dividerColor =
-    isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade300;
+    isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade300;
 
     if (loading) {
       return Center(
@@ -846,7 +846,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: Ar.red.withOpacity(0.5),
+                  color: Ar.red.withValues(alpha: 0.5),
                   blurRadius: 8,
                   spreadRadius: 1,
                 ),
@@ -873,7 +873,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: Ar.red.withOpacity(0.5),
+                  color: Ar.red.withValues(alpha: 0.5),
                   blurRadius: 8,
                   spreadRadius: 1,
                 ),
@@ -901,7 +901,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: Ar.red.withOpacity(0.5),
+                  color: Ar.red.withValues(alpha: 0.5),
                   blurRadius: 8,
                   spreadRadius: 1,
                 ),
@@ -928,7 +928,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: Ar.red.withOpacity(0.5),
+                  color: Ar.red.withValues(alpha: 0.5),
                   blurRadius: 8,
                   spreadRadius: 1,
                 ),
@@ -965,13 +965,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
                       color: notification.read
-                          ? Ar.grey.withOpacity(0.1)
-                          : Ar.info.withOpacity(0.1),
+                          ? Ar.grey.withValues(alpha: 0.1)
+                          : Ar.info.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
                         color: notification.read
-                            ? Ar.grey.withOpacity(0.3)
-                            : Ar.info.withOpacity(0.3),
+                            ? Ar.grey.withValues(alpha: 0.3)
+                            : Ar.info.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Row(
@@ -1013,10 +1013,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: notification.iconColor.withOpacity(0.1),
+                      color: notification.iconColor.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: notification.iconColor.withOpacity(0.3),
+                        color: notification.iconColor.withValues(alpha: 0.3),
                         width: 1,
                       ),
                     ),
@@ -1075,12 +1075,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     ElevatedButton(
                       onPressed: () => _markAsRead(notification.id),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Ar.green.withOpacity(0.1),
+                        backgroundColor: Ar.green.withValues(alpha: 0.1),
                         foregroundColor: Ar.green,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: Ar.green.withOpacity(0.3)),
+                          side: BorderSide(color: Ar.green.withValues(alpha: 0.3)),
                         ),
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 6),

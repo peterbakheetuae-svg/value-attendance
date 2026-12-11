@@ -60,7 +60,7 @@ class GlassMiniCard extends StatelessWidget {
                     width: 28,
                     height: 28,
                     decoration: BoxDecoration(
-                      color: defaultIconColor.withOpacity(0.1),
+                      color: defaultIconColor.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(

@@ -57,7 +57,7 @@ class _PerformanceAvatarState extends State<PerformanceAvatar> {
                 percent: v,
                 stroke: widget.stroke,
                 color: PerformanceScore.colorFor(score ?? 100),
-                track: Ar.grey.withOpacity(0.25),
+                track: Ar.grey.withValues(alpha: 0.25),
               ),
             ),
           ),

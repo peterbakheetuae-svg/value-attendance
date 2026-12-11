@@ -119,7 +119,7 @@ class _BreakPageState extends State<BreakPage> {
             height: 50,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: isDark ? Ar.amber.withOpacity(0.2) : Ar.amber[100],
+              color: isDark ? Ar.amber.withValues(alpha: 0.2) : Ar.amber[100],
             ),
             child: const Center(
               child: Icon(
@@ -197,9 +197,9 @@ class _BreakPageState extends State<BreakPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

@@ -197,7 +197,7 @@ Widget _btn(bool isDark, String label, IconData icon, VoidCallback? onTap, {Colo
                 label: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: color ?? JphUi.primary(isDark),
-                  side: BorderSide(color: (color ?? JphUi.primary(isDark)).withOpacity(0.5)),
+                  side: BorderSide(color: (color ?? JphUi.primary(isDark)).withValues(alpha: 0.5)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
               )
@@ -264,7 +264,7 @@ Future<bool> sellListingForm(BuildContext context, bool isDark, Map<String, dyna
         if (lead != null)
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Glass.blue.withOpacity(0.10), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: Glass.blue.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
             child: Row(children: [
               Icon(Icons.person_pin_rounded, color: Glass.blue),
               const SizedBox(width: 8),
@@ -452,7 +452,7 @@ Future<bool> sellListingToLead(BuildContext context, bool isDark, Map<String, dy
                                   width: 64,
                                   height: 52,
                                   child: photos.isEmpty
-                                      ? Container(color: Glass.blue.withOpacity(0.08), child: Icon(Icons.home_work_rounded, color: Glass.blue))
+                                      ? Container(color: Glass.blue.withValues(alpha: 0.08), child: Icon(Icons.home_work_rounded, color: Glass.blue))
                                       : _ListingPhoto(listing: '${l['id']}', id: photos.first),
                                 ),
                               ),
@@ -687,7 +687,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
 
   Widget _pill(String t, Color c) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(color: c.withOpacity(0.16), borderRadius: BorderRadius.circular(99)),
+        decoration: BoxDecoration(color: c.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(99)),
         child: Text(t, style: TextStyle(fontSize: 11.5, color: c, fontWeight: FontWeight.w700)),
       );
 
@@ -706,8 +706,8 @@ class _BrokeragePageState extends State<BrokeragePage> {
             child: Stack(fit: StackFit.expand, children: [
               photos.isEmpty
                   ? Container(
-                      color: Glass.blue.withOpacity(0.08),
-                      child: Icon(_resale ? Icons.home_work_rounded : Icons.key_rounded, size: 46, color: Glass.blue.withOpacity(0.55)))
+                      color: Glass.blue.withValues(alpha: 0.08),
+                      child: Icon(_resale ? Icons.home_work_rounded : Icons.key_rounded, size: 46, color: Glass.blue.withValues(alpha: 0.55)))
                   : _ListingPhoto(listing: '${l['id']}', id: photos.first),
               PositionedDirectional(top: 10, start: 10, child: _pill(label, color)),
               if (photos.length > 1)
@@ -921,8 +921,8 @@ class _BrokeragePageState extends State<BrokeragePage> {
                   child: Stack(fit: StackFit.expand, children: [
                     photos.isEmpty
                         ? Container(
-                            color: Glass.blue.withOpacity(0.08),
-                            child: Icon(_resale ? Icons.home_work_rounded : Icons.key_rounded, size: 60, color: Glass.blue.withOpacity(0.55)))
+                            color: Glass.blue.withValues(alpha: 0.08),
+                            child: Icon(_resale ? Icons.home_work_rounded : Icons.key_rounded, size: 60, color: Glass.blue.withValues(alpha: 0.55)))
                         : PageView(
                             onPageChanged: (i) => set(() => page = i),
                             children: [for (final p in photos) _ListingPhoto(listing: '${l['id']}', id: p, fit: BoxFit.cover)],
@@ -1151,7 +1151,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: (office < -0.005 ? Colors.red : Colors.green).withOpacity(0.12),
+            color: (office < -0.005 ? Colors.red : Colors.green).withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(16),
           ),
           child: Row(children: [
@@ -1651,7 +1651,7 @@ class _OwnerProperties extends StatelessWidget {
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(color: st.$2.withOpacity(0.14), borderRadius: BorderRadius.circular(10)),
+                      decoration: BoxDecoration(color: st.$2.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
                       child: Text(st.$1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: st.$2)),
                     ),
                   ]),

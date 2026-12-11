@@ -162,7 +162,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF242321) : Colors.white,
                 borderRadius: BorderRadius.circular(22),
-                boxShadow: [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.3 : 0.05), blurRadius: 18, offset: const Offset(0, 6))],
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05), blurRadius: 18, offset: const Offset(0, 6))],
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
@@ -316,7 +316,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         decoration: BoxDecoration(
-          color: picked ? Ar.accent.withOpacity(0.08) : null,
+          color: picked ? Ar.accent.withValues(alpha: 0.08) : null,
           border: Border(bottom: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFF1EFEC))),
         ),
         child: Row(children: [
@@ -372,7 +372,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
         decoration: BoxDecoration(
-          color: picked ? Ar.accent.withOpacity(0.08) : null,
+          color: picked ? Ar.accent.withValues(alpha: 0.08) : null,
           border: Border(bottom: BorderSide(color: isDark ? Colors.white10 : const Color(0xFFF1EFEC))),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

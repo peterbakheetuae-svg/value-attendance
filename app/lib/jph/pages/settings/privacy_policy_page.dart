@@ -223,8 +223,8 @@ class PrivacyPolicyPage extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: isDark
               ? [
-            Ar.accent.shade900.withOpacity(0.8),
-            Ar.accent.shade900.withOpacity(0.8),
+            Ar.accent.shade900.withValues(alpha: 0.8),
+            Ar.accent.shade900.withValues(alpha: 0.8),
           ]
               : [
             Ar.accent.shade50,
@@ -234,15 +234,15 @@ class PrivacyPolicyPage extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: isDark
-              ? Ar.accent.shade800.withOpacity(0.3)
+              ? Ar.accent.shade800.withValues(alpha: 0.3)
               : Ar.accent.shade200,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
             color: isDark
-                ? Ar.accent.shade900.withOpacity(0.3)
-                : Ar.accent.shade100.withOpacity(0.5),
+                ? Ar.accent.shade900.withValues(alpha: 0.3)
+                : Ar.accent.shade100.withValues(alpha: 0.5),
             blurRadius: 20,
             spreadRadius: 2,
           ),
@@ -317,8 +317,8 @@ class PrivacyPolicyPage extends StatelessWidget {
     return Material(
       borderRadius: BorderRadius.circular(16),
       color: isDark
-          ? Ar.grey.shade900.withOpacity(0.5)
-          : Colors.white.withOpacity(0.9),
+          ? Ar.grey.shade900.withValues(alpha: 0.5)
+          : Colors.white.withValues(alpha: 0.9),
       elevation: 2,
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -332,9 +332,9 @@ class PrivacyPolicyPage extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
+                    color: color.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: color.withOpacity(0.3)),
+                    border: Border.all(color: color.withValues(alpha: 0.3)),
                   ),
                   child: Icon(
                     icon,
@@ -421,8 +421,8 @@ class PrivacyPolicyPage extends StatelessWidget {
             return Material(
               borderRadius: BorderRadius.circular(16),
               color: isDark
-                  ? Ar.grey.shade900.withOpacity(0.5)
-                  : Colors.white.withOpacity(0.9),
+                  ? Ar.grey.shade900.withValues(alpha: 0.5)
+                  : Colors.white.withValues(alpha: 0.9),
               elevation: 2,
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -432,9 +432,9 @@ class PrivacyPolicyPage extends StatelessWidget {
                       width: 50,
                       height: 50,
                       decoration: BoxDecoration(
-                        color: color.withOpacity(0.1),
+                        color: color.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: color.withOpacity(0.3)),
+                        border: Border.all(color: color.withValues(alpha: 0.3)),
                       ),
                       child: Icon(
                         feature['icon'] as IconData,
@@ -508,7 +508,7 @@ class PrivacyPolicyPage extends StatelessWidget {
           Material(
             borderRadius: BorderRadius.circular(12),
             color: isDark
-                ? Ar.green.shade800.withOpacity(0.5)
+                ? Ar.green.shade800.withValues(alpha: 0.5)
                 : Colors.white,
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -556,12 +556,12 @@ class PrivacyPolicyPage extends StatelessWidget {
                         child: ElevatedButton.icon(
                           onPressed: () => _copyEmailToClipboard(context),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Ar.green.withOpacity(0.2),
+                            backgroundColor: Ar.green.withValues(alpha: 0.2),
                             foregroundColor: Ar.green,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8),
-                              side: BorderSide(color: Ar.green.withOpacity(0.3)),
+                              side: BorderSide(color: Ar.green.withValues(alpha: 0.3)),
                             ),
                             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
                           ),
@@ -648,9 +648,9 @@ class PrivacyPolicyPage extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: Ar.amber.withOpacity(0.1),
+                  color: Ar.amber.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Ar.amber.withOpacity(0.3)),
+                  border: Border.all(color: Ar.amber.withValues(alpha: 0.3)),
                 ),
                 child: Row(
                   children: [

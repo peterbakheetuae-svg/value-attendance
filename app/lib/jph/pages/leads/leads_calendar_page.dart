@@ -136,7 +136,7 @@ class _LeadsCalendarPageState extends State<LeadsCalendarPage> {
                           height: 48,
                           margin: const EdgeInsets.all(2),
                           decoration: BoxDecoration(
-                            color: sel ? JphUi.primary(isDark).withOpacity(0.25) : Colors.transparent,
+                            color: sel ? JphUi.primary(isDark).withValues(alpha: 0.25) : Colors.transparent,
                             borderRadius: BorderRadius.circular(10),
                             border: isToday ? Border.all(color: Ar.accent, width: 1.5) : null,
                           ),

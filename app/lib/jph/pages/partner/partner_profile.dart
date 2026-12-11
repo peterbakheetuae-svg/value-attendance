@@ -77,8 +77,8 @@ class _PartnerTopBarState extends State<PartnerTopBar> {
             height: 44,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: isDark ? Colors.white.withOpacity(0.15) : AppColors.primary.withOpacity(0.1),
-              border: Border.all(color: isDark ? Colors.white.withOpacity(0.2) : AppColors.primary.withOpacity(0.2), width: 1),
+              color: isDark ? Colors.white.withValues(alpha: 0.15) : AppColors.primary.withValues(alpha: 0.1),
+              border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.2) : AppColors.primary.withValues(alpha: 0.2), width: 1),
             ),
             child: Icon(Icons.notifications, size: 24, color: Ar.info),
           ),
@@ -99,9 +99,9 @@ class _PartnerTopBarState extends State<PartnerTopBar> {
             height: 44,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: isDark ? Colors.white.withOpacity(0.15) : Colors.white.withOpacity(0.25),
-              border: Border.all(color: isDark ? Colors.white.withOpacity(0.2) : AppColors.primary.withOpacity(0.2), width: 1.5),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 6, spreadRadius: 1, offset: const Offset(0, 2))],
+              color: isDark ? Colors.white.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.25),
+              border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.2) : AppColors.primary.withValues(alpha: 0.2), width: 1.5),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 6, spreadRadius: 1, offset: const Offset(0, 2))],
             ),
             child: ClipOval(child: _logo != null ? Image.memory(_logo!, fit: BoxFit.cover) : const DefaultPhoto()),
           ),

@@ -169,7 +169,7 @@ class _BranchesPageState extends State<BranchesPage> {
           children: [
             Icon(Icons.business_outlined,
                 size: 48,
-                color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+                color: AppColors.onSurfaceVariantLight.withValues(alpha: 0.5)),
             const SizedBox(height: 12),
             Text(
               AppLocalizations.of(context, 'no_branches'),
@@ -367,7 +367,7 @@ class _BranchCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
+                    color: AppColors.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
@@ -405,8 +405,8 @@ class _BranchCard extends StatelessWidget {
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: status == 'active'
-                        ? AppColors.secondary.withOpacity(0.15)
-                        : AppColors.error.withOpacity(0.15),
+                        ? AppColors.secondary.withValues(alpha: 0.15)
+                        : AppColors.error.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(

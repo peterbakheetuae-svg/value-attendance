@@ -422,7 +422,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                             ),
                             Container(
                               width: 2,
-                              color: isDark ? AppColors.primaryLight.withOpacity(0.15) : AppColors.primary.withOpacity(0.15),
+                              color: isDark ? AppColors.primaryLight.withValues(alpha: 0.15) : AppColors.primary.withValues(alpha: 0.15),
                             ),
                             Expanded(
                               child: Column(
@@ -907,9 +907,9 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
             ? AppColors.onSurfaceVariantDark
             : AppColors.onSurfaceVariantLight;
         final cardColor =
-        isDark ? Colors.white.withOpacity(0.15) : Colors.white;
+        isDark ? Colors.white.withValues(alpha: 0.15) : Colors.white;
         final dividerColor =
-        isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade300;
+        isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade300;
 
         final Widget content = Column(
                   children: [
@@ -990,7 +990,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                       decoration: BoxDecoration(
                                         color: isDark
-                                            ? Ar.info.shade900.withOpacity(0.3)
+                                            ? Ar.info.shade900.withValues(alpha: 0.3)
                                             : Ar.info.shade50,
                                         borderRadius: BorderRadius.circular(12),
                                       ),
@@ -1124,8 +1124,8 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                   icon: Icons.account_balance_wallet_rounded,
                   iconColor: AppColors.primary,
                   bgColor: isDark
-                      ? AppColors.primary.withOpacity(0.2)
-                      : AppColors.primary.withOpacity(0.1),
+                      ? AppColors.primary.withValues(alpha: 0.2)
+                      : AppColors.primary.withValues(alpha: 0.1),
                   isDark: isDark,
                   isAmount: true,
                 ),
@@ -1140,7 +1140,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                   icon: Icons.list_alt_rounded,
                   iconColor: const Color(0xFF7FB4E8),
                   bgColor: isDark
-                      ? const Color(0xFF7FB4E8).withOpacity(0.2)
+                      ? const Color(0xFF7FB4E8).withValues(alpha: 0.2)
                       : const Color(0xFFE3F2FD),
                   isDark: isDark,
                 ),
@@ -1160,7 +1160,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                   icon: Icons.pending_rounded,
                   iconColor: const Color(0xFFF7A928),
                   bgColor: isDark
-                      ? const Color(0xFFF7A928).withOpacity(0.2)
+                      ? const Color(0xFFF7A928).withValues(alpha: 0.2)
                       : const Color(0xFFFFF3E0),
                   isDark: isDark,
                 ),
@@ -1175,7 +1175,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                   icon: Icons.check_circle_rounded,
                   iconColor: const Color(0xFF4FCF73),
                   bgColor: isDark
-                      ? const Color(0xFF4FCF73).withOpacity(0.2)
+                      ? const Color(0xFF4FCF73).withValues(alpha: 0.2)
                       : const Color(0xFFE8F5E9),
                   isDark: isDark,
                 ),
@@ -1190,7 +1190,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                   icon: Icons.cancel_rounded,
                   iconColor: const Color(0xFFFF7D6E),
                   bgColor: isDark
-                      ? const Color(0xFFFF7D6E).withOpacity(0.2)
+                      ? const Color(0xFFFF7D6E).withValues(alpha: 0.2)
                       : const Color(0xFFFFEBEE),
                   isDark: isDark,
                 ),
@@ -1205,7 +1205,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                   icon: Icons.block_rounded,
                   iconColor: const Color(0xFF8F8B84),
                   bgColor: isDark
-                      ? const Color(0xFF8F8B84).withOpacity(0.2)
+                      ? const Color(0xFF8F8B84).withValues(alpha: 0.2)
                       : Ar.grey.shade100,
                   isDark: isDark,
                 ),
@@ -1369,7 +1369,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 6,
             offset: const Offset(0, 3),
           ),
@@ -1582,9 +1582,9 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                   padding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.1),
+                    color: statusColor.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: statusColor.withOpacity(0.3)),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     children: [
@@ -1719,12 +1719,12 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                           index,
                           'approved'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Ar.green.withOpacity(0.1),
+                        backgroundColor: Ar.green.withValues(alpha: 0.1),
                         foregroundColor: Ar.green,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: Ar.green.withOpacity(0.3)),
+                          side: BorderSide(color: Ar.green.withValues(alpha: 0.3)),
                         ),
                       ),
                       child: const Row(
@@ -1747,12 +1747,12 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                           index,
                           'rejected'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Ar.red.withOpacity(0.1),
+                        backgroundColor: Ar.red.withValues(alpha: 0.1),
                         foregroundColor: Ar.red,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: Ar.red.withOpacity(0.3)),
+                          side: BorderSide(color: Ar.red.withValues(alpha: 0.3)),
                         ),
                       ),
                       child: const Row(
@@ -1928,10 +1928,10 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
-                            color: isDark ? Ar.green.withOpacity(0.1) : Ar.green.shade50,
+                            color: isDark ? Ar.green.withValues(alpha: 0.1) : Ar.green.shade50,
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: isDark ? Ar.green.withOpacity(0.3) : Ar.green.shade200,
+                              color: isDark ? Ar.green.withValues(alpha: 0.3) : Ar.green.shade200,
                             ),
                           ),
                           child: Text(
@@ -1972,7 +1972,7 @@ class _FinancialSummaryPageState extends State<FinancialSummaryPage> {
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: isDark
-                                ? Colors.white.withOpacity(0.2)
+                                ? Colors.white.withValues(alpha: 0.2)
                                 : Ar.grey.shade300,
                           ),
                         ),
@@ -2065,7 +2065,7 @@ class _SheetHeader extends StatelessWidget {
           height: 54,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFF0EDE8),
+            color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFF0EDE8),
           ),
           child: Icon(
             icon,
@@ -2216,7 +2216,7 @@ void _showImageDialog(BuildContext context, String imageUrl, bool isDark) {
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.1),
+                          color: Colors.black.withValues(alpha: 0.1),
                           blurRadius: 15,
                           spreadRadius: 1,
                         ),
@@ -2285,13 +2285,13 @@ void _showImageDialog(BuildContext context, String imageUrl, bool isDark) {
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: isDark
-                        ? Colors.black.withOpacity(0.3)
-                        : Colors.white.withOpacity(0.5),
+                        ? Colors.black.withValues(alpha: 0.3)
+                        : Colors.white.withValues(alpha: 0.5),
                     border: Border(
                       top: BorderSide(
                         color: isDark
-                            ? Colors.white.withOpacity(0.1)
-                            : Ar.grey.withOpacity(0.2),
+                            ? Colors.white.withValues(alpha: 0.1)
+                            : Ar.grey.withValues(alpha: 0.2),
                       ),
                     ),
                     borderRadius: const BorderRadius.only(

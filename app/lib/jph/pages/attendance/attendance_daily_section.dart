@@ -77,7 +77,7 @@ class DailyCardContent extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
-              color: isDark ? Ar.green.shade900.withOpacity(0.3) : Ar.green.shade100,
+              color: isDark ? Ar.green.shade900.withValues(alpha: 0.3) : Ar.green.shade100,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -124,7 +124,7 @@ class DailyCardContent extends StatelessWidget {
             value: (dayData["work"] ?? "--").toString(),
             icon: Icons.access_time_rounded,
             iconColor: isDark ? AppColors.primaryLight : AppColors.primary,
-            bgColor: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFEDEAE5),
+            bgColor: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFEDEAE5),
             isDark: isDark,
           ),
           const SizedBox(height: 12),
@@ -165,10 +165,10 @@ class DailyCardContent extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             decoration: BoxDecoration(
-              color: isDark ? statusColor.withOpacity(0.2) : statusColor.withOpacity(0.1),
+              color: isDark ? statusColor.withValues(alpha: 0.2) : statusColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: statusColor.withOpacity(0.3),
+                color: statusColor.withValues(alpha: 0.3),
                 width: 2,
               ),
             ),
@@ -234,7 +234,7 @@ class DailyInfoRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         color: bgColor,
         border: Border.all(
-          color: iconColor.withOpacity(0.3),
+          color: iconColor.withValues(alpha: 0.3),
           width: 1,
         ),
       ),

@@ -48,8 +48,8 @@ class GlassAlertDialog extends StatelessWidget {
                       ? const [Color(0xF22D2C29), Color(0xF5232220)]
                       : const [Color(0xF7FFFFFF), Color(0xF2F4F2EE)],
                 ),
-                border: Border.all(color: Colors.white.withOpacity(isDark ? 0.22 : 0.6)),
-                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.18), blurRadius: 30, offset: const Offset(0, 12))],
+                border: Border.all(color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.6)),
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 30, offset: const Offset(0, 12))],
               ),
               padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
               child: DefaultTextStyle.merge(
@@ -68,7 +68,7 @@ class GlassAlertDialog extends StatelessWidget {
                     if (content != null)
                       Flexible(
                         child: SingleChildScrollView(
-                          child: DefaultTextStyle.merge(style: TextStyle(fontSize: 15, height: 1.45, color: fg.withOpacity(0.92)), child: content!),
+                          child: DefaultTextStyle.merge(style: TextStyle(fontSize: 15, height: 1.45, color: fg.withValues(alpha: 0.92)), child: content!),
                         ),
                       ),
                     if (actions != null && actions!.isNotEmpty) ...[
@@ -121,7 +121,7 @@ class GlassDialogPanel extends StatelessWidget {
                     ? const [Color(0xF22D2C29), Color(0xF5232220)]
                     : const [Color(0xF7FFFFFF), Color(0xF2F4F2EE)],
               ),
-              border: Border.all(color: Colors.white.withOpacity(isDark ? 0.22 : 0.6)),
+              border: Border.all(color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.6)),
             ),
             child: child,
           ),

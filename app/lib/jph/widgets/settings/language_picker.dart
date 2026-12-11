@@ -86,7 +86,7 @@ class _LanguageOption extends StatelessWidget {
 
     return Card(
       color: isSelected
-          ? Theme.of(context).colorScheme.primary.withOpacity(0.1)
+          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1)
           : Theme.of(context).colorScheme.surfaceVariant,
       elevation: 0,
       shape: RoundedRectangleBorder(

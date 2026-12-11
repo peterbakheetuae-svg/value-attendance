@@ -115,7 +115,7 @@ class _BannerState extends State<_Banner> with SingleTickerProviderStateMixin {
                       filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                       child: Container(
                         decoration: Glass.panel(d, r: 20).copyWith(
-                          color: Glass.card(d).withOpacity(d ? 0.86 : 0.9),
+                          color: Glass.card(d).withValues(alpha: d ? 0.86 : 0.9),
                         ),
                         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
@@ -124,7 +124,7 @@ class _BannerState extends State<_Banner> with SingleTickerProviderStateMixin {
                             height: 42,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              gradient: LinearGradient(colors: [widget.color.withOpacity(0.85), widget.color]),
+                              gradient: LinearGradient(colors: [widget.color.withValues(alpha: 0.85), widget.color]),
                             ),
                             child: Icon(widget.icon, color: Colors.white, size: 22),
                           ),

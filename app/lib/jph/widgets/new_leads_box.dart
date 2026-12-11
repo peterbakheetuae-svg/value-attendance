@@ -69,7 +69,7 @@ class _NewLeadsBoxState extends State<NewLeadsBox> {
         Row(children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: Ar.green.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: Ar.green.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(12)),
             child: Icon(Icons.person_add_alt_1_rounded, color: Ar.green, size: 22),
           ),
           const SizedBox(width: 10),

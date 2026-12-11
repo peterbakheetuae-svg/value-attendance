@@ -204,10 +204,10 @@ class _CodeDialogState extends State<_CodeDialog> with SingleTickerProviderState
                                     height: 64,
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
-                                      color: isDark ? Colors.white.withOpacity(0.10) : Colors.white.withOpacity(0.55),
+                                      color: isDark ? Colors.white.withValues(alpha: 0.10) : Colors.white.withValues(alpha: 0.55),
                                       borderRadius: BorderRadius.circular(14),
                                       border: Border.all(color: expired ? _red : accent, width: 1.5),
-                                      boxShadow: [if (!expired) BoxShadow(color: accent.withOpacity(0.25), spreadRadius: 3)],
+                                      boxShadow: [if (!expired) BoxShadow(color: accent.withValues(alpha: 0.25), spreadRadius: 3)],
                                     ),
                                     child: Text(_code![i],
                                         style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: expired ? muted : textMain)),

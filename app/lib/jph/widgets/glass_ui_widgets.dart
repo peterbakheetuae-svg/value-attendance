@@ -208,8 +208,8 @@ class GlassDivider extends StatelessWidget {
     final isDark = appController.isDark;
 
     final color = isDark
-        ? AppColors.outlineDark.withOpacity(0.2)
-        : Colors.black.withOpacity(0.08);
+        ? AppColors.outlineDark.withValues(alpha: 0.2)
+        : Colors.black.withValues(alpha: 0.08);
 
     return Container(
       margin: margin,

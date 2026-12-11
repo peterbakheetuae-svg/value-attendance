@@ -228,7 +228,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.5),
+      barrierColor: Colors.black.withValues(alpha: 0.5),
       builder: (context) {
         return Dialog(
           backgroundColor: Colors.transparent,
@@ -331,7 +331,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: isCurrent ? AppColors.primary.withOpacity(0.1) : Colors.transparent,
+            color: isCurrent ? AppColors.primary.withValues(alpha: 0.1) : Colors.transparent,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: isCurrent ? AppColors.primary : Colors.transparent, width: 1.5),
           ),
@@ -512,7 +512,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                   onSubmitted: (_) => _passFocusNode.requestFocus(),
                   decoration: InputDecoration(
                     labelText: txs('كود الموظف أو الموبايل أو الإيميل'),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: subduedTextColor.withOpacity(0.3))),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: subduedTextColor.withValues(alpha: 0.3))),
                     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: AppColors.primary, width: 2)),
                     labelStyle: TextStyle(color: subduedTextColor),
                     contentPadding: const EdgeInsets.all(16),
@@ -541,7 +541,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                   },
                   decoration: InputDecoration(
                     labelText: txs(AppLocalizations.of(context, 'password')),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: subduedTextColor.withOpacity(0.3))),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: subduedTextColor.withValues(alpha: 0.3))),
                     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: AppColors.primary, width: 2)),
                     labelStyle: TextStyle(color: subduedTextColor),
                     contentPadding: const EdgeInsets.all(16),
@@ -598,7 +598,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
         children: [
           Text(AppLocalizations.of(context, 'app_name'), style: TextStyle(color: subduedTextColor, fontWeight: FontWeight.w500, fontSize: 14)),
           const SizedBox(height: 8),
-          Text('© ${DateTime.now().year}', style: TextStyle(color: subduedTextColor.withOpacity(0.6), fontSize: 12)),
+          Text('© ${DateTime.now().year}', style: TextStyle(color: subduedTextColor.withValues(alpha: 0.6), fontSize: 12)),
         ],
       ),
     );

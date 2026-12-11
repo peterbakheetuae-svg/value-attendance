@@ -131,7 +131,7 @@ class _TopicsPageState extends State<_TopicsPage> {
                             height: 22,
                             margin: const EdgeInsetsDirectional.only(end: 10, top: 1),
                             alignment: Alignment.center,
-                            decoration: BoxDecoration(color: Glass.blue.withOpacity(0.15), shape: BoxShape.circle),
+                            decoration: BoxDecoration(color: Glass.blue.withValues(alpha: 0.15), shape: BoxShape.circle),
                             child: Text('${n + 1}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Glass.blue)),
                           ),
                         Expanded(

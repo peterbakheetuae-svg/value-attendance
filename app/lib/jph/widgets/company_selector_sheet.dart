@@ -38,15 +38,15 @@ class CompanySelectorSheet extends StatelessWidget {
     final currentId = appController.currentCompanyId;
 
     final bgColor = isDark
-        ? AppColors.surfaceDark.withOpacity(0.95)
-        : AppColors.surfaceLight.withOpacity(0.95);
+        ? AppColors.surfaceDark.withValues(alpha: 0.95)
+        : AppColors.surfaceLight.withValues(alpha: 0.95);
     final textColor = isDark ? AppColors.onSurfaceDark : AppColors.onSurfaceLight;
     final subtitleColor = isDark
         ? AppColors.onSurfaceVariantDark
         : AppColors.onSurfaceVariantLight;
     final borderColor = isDark
-        ? AppColors.outlineDark.withOpacity(0.3)
-        : AppColors.outlineLight.withOpacity(0.2);
+        ? AppColors.outlineDark.withValues(alpha: 0.3)
+        : AppColors.outlineLight.withValues(alpha: 0.2);
 
     return Container(
       decoration: BoxDecoration(
@@ -69,7 +69,7 @@ class CompanySelectorSheet extends StatelessWidget {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: subtitleColor.withOpacity(0.3),
+                    color: subtitleColor.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -105,7 +105,7 @@ class CompanySelectorSheet extends StatelessWidget {
                       Icon(
                         Icons.business,
                         size: 48,
-                        color: subtitleColor.withOpacity(0.5),
+                        color: subtitleColor.withValues(alpha: 0.5),
                       ),
                       const SizedBox(height: 12),
                       Text(
@@ -221,12 +221,12 @@ class _CompanyTile extends StatelessWidget {
         ? AppColors.onSurfaceVariantDark
         : AppColors.onSurfaceVariantLight;
     final selectedBg = (isDark ? AppColors.primaryLight : AppColors.primary)
-        .withOpacity(0.12);
+        .withValues(alpha: 0.12);
     final borderColor = isSelected
         ? (isDark ? AppColors.primaryLight : AppColors.primary)
         : (isDark
-            ? AppColors.outlineDark.withOpacity(0.15)
-            : AppColors.outlineLight.withOpacity(0.1));
+            ? AppColors.outlineDark.withValues(alpha: 0.15)
+            : AppColors.outlineLight.withValues(alpha: 0.1));
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -250,7 +250,7 @@ class _CompanyTile extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     color: (isDark ? AppColors.primaryLight : AppColors.primary)
-                        .withOpacity(0.1),
+                        .withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
@@ -285,7 +285,7 @@ class _CompanyTile extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: AppColors.secondary.withOpacity(0.15),
+                                color: AppColors.secondary.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
@@ -326,7 +326,7 @@ class _CompanyTile extends StatelessWidget {
                   Icon(
                     Icons.chevron_right,
                     size: 22,
-                    color: subtitleColor.withOpacity(0.5),
+                    color: subtitleColor.withValues(alpha: 0.5),
                   ),
               ],
             ),

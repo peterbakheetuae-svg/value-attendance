@@ -910,8 +910,8 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
         final subduedTextColor = isDark
             ? AppColors.onSurfaceVariantDark
             : AppColors.onSurfaceVariantLight;
-        final cardColor = isDark ? Colors.white.withOpacity(0.15) : Colors.white;
-        final dividerColor = isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade300;
+        final cardColor = isDark ? Colors.white.withValues(alpha: 0.15) : Colors.white;
+        final dividerColor = isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade300;
 
         return AppBackground(
           child: Directionality(
@@ -1012,7 +1012,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                     decoration: BoxDecoration(
-                                      color: isDark ? Ar.info.shade900.withOpacity(0.3) : Ar.info.shade50,
+                                      color: isDark ? Ar.info.shade900.withValues(alpha: 0.3) : Ar.info.shade50,
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Row(
@@ -1110,7 +1110,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                   count: _stats['total']?.toString() ?? '0',
                   icon: Icons.event_available_rounded,
                   iconColor: AppColors.primary,
-                  bgColor: isDark ? AppColors.primary.withOpacity(0.2) : AppColors.primary.withOpacity(0.1),
+                  bgColor: isDark ? AppColors.primary.withValues(alpha: 0.2) : AppColors.primary.withValues(alpha: 0.1),
                   isDark: isDark,
                 ),
                 const SizedBox(width: 8),
@@ -1121,7 +1121,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                   count: _stats['thisYear']?.toString() ?? '0',
                   icon: Icons.calendar_today_rounded,
                   iconColor: const Color(0xFF7FB4E8),
-                  bgColor: isDark ? const Color(0xFF7FB4E8).withOpacity(0.2) : const Color(0xFFE3F2FD),
+                  bgColor: isDark ? const Color(0xFF7FB4E8).withValues(alpha: 0.2) : const Color(0xFFE3F2FD),
                   isDark: isDark,
                 ),
                 const SizedBox(width: 8),
@@ -1132,7 +1132,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                   count: _stats['nextYear']?.toString() ?? '0',
                   icon: Icons.calendar_month_rounded,
                   iconColor: const Color(0xFFF7A928),
-                  bgColor: isDark ? const Color(0xFFF7A928).withOpacity(0.2) : const Color(0xFFFFF3E0),
+                  bgColor: isDark ? const Color(0xFFF7A928).withValues(alpha: 0.2) : const Color(0xFFFFF3E0),
                   isDark: isDark,
                 ),
               ],
@@ -1154,8 +1154,8 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                       icon: _getHolidayTypeIcon(entry.key),
                       iconColor: _getHolidayTypeColor(entry.key),
                       bgColor: isDark
-                          ? _getHolidayTypeColor(entry.key).withOpacity(0.2)
-                          : _getHolidayTypeColor(entry.key).withOpacity(0.1),
+                          ? _getHolidayTypeColor(entry.key).withValues(alpha: 0.2)
+                          : _getHolidayTypeColor(entry.key).withValues(alpha: 0.1),
                       isDark: isDark,
                     ),
                   );
@@ -1362,7 +1362,7 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 6,
             offset: const Offset(0, 3),
           ),
@@ -1465,9 +1465,9 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: _getHolidayTypeColor(holidayType).withOpacity(0.1),
+                    color: _getHolidayTypeColor(holidayType).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: _getHolidayTypeColor(holidayType).withOpacity(0.3)),
+                    border: Border.all(color: _getHolidayTypeColor(holidayType).withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     children: [
@@ -1555,12 +1555,12 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                     child: ElevatedButton(
                       onPressed: () => _showAddEditForm(holiday: holiday),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Ar.info.withOpacity(0.1),
+                        backgroundColor: Ar.info.withValues(alpha: 0.1),
                         foregroundColor: Ar.info,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: Ar.info.withOpacity(0.3)),
+                          side: BorderSide(color: Ar.info.withValues(alpha: 0.3)),
                         ),
                       ),
                       child: Row(
@@ -1578,12 +1578,12 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                     child: ElevatedButton(
                       onPressed: () => _deleteHoliday(holiday['id']),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Ar.red.withOpacity(0.1),
+                        backgroundColor: Ar.red.withValues(alpha: 0.1),
                         foregroundColor: Ar.red,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: Ar.red.withOpacity(0.3)),
+                          side: BorderSide(color: Ar.red.withValues(alpha: 0.3)),
                         ),
                       ),
                       child: Row(
@@ -1738,7 +1738,7 @@ class _SheetHeader extends StatelessWidget {
           height: 54,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFF0EDE8),
+            color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFF0EDE8),
           ),
           child: Icon(
             icon,

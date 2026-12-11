@@ -266,7 +266,7 @@ class _ProjectsListState extends State<ProjectsList> {
                   backgroundColor: Glass.blue,
                   foregroundColor: Colors.white,
                   elevation: 0,
-                  shadowColor: Glass.blue.withOpacity(0.4),
+                  shadowColor: Glass.blue.withValues(alpha: 0.4),
                   shape: const StadiumBorder(),
                 ),
               ),
@@ -474,7 +474,7 @@ class _ProjectsListState extends State<ProjectsList> {
             end: small ? -8 : -14,
             bottom: small ? -10 : -18,
             child: Icon(marketing && _seesKind() ? Icons.storefront_rounded : Icons.apartment_rounded,
-                size: small ? 70 : 150, color: Colors.white.withOpacity(0.10)),
+                size: small ? 70 : 150, color: Colors.white.withValues(alpha: 0.10)),
           ),
           Positioned.fill(
             child: DecoratedBox(
@@ -482,7 +482,7 @@ class _ProjectsListState extends State<ProjectsList> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Colors.white.withOpacity(0.10), Colors.transparent, Colors.black.withOpacity(0.25)],
+                  colors: [Colors.white.withValues(alpha: 0.10), Colors.transparent, Colors.black.withValues(alpha: 0.25)],
                 ),
               ),
             ),
@@ -649,7 +649,7 @@ class _KindBar extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: value == o.$1 ? p : Colors.transparent,
                   borderRadius: BorderRadius.circular(24),
-                  boxShadow: value == o.$1 ? [BoxShadow(color: p.withOpacity(0.3), blurRadius: 10, offset: const Offset(0, 4))] : null,
+                  boxShadow: value == o.$1 ? [BoxShadow(color: p.withValues(alpha: 0.3), blurRadius: 10, offset: const Offset(0, 4))] : null,
                 ),
                 child: Text(
                   counts == null ? o.$2 : '${o.$2} (${counts![o.$1] ?? 0})',
@@ -1198,7 +1198,7 @@ Widget _tile(bool isDark, String label, Object? value, IconData icon, Color colo
 
 Widget _mini(bool isDark, String label, Object? v, Color color) => Container(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-      decoration: BoxDecoration(color: color.withOpacity(isDark ? 0.18 : 0.09), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: color.withValues(alpha: isDark ? 0.18 : 0.09), borderRadius: BorderRadius.circular(12)),
       child: Column(children: [
         Text(label, style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
         FittedBox(fit: BoxFit.scaleDown, child: CountUpText(_money(v), style: TextStyle(fontWeight: FontWeight.w900, color: color))),

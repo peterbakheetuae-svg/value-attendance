@@ -979,7 +979,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
               Container(
                 padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
                 decoration: BoxDecoration(
-                  color: Ar.amber.withOpacity(0.9),
+                  color: Ar.amber.withValues(alpha: 0.9),
                 ),
                 child: Row(
                   children: [
@@ -1132,8 +1132,8 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
           notificationIconColor = Ar.amber;
         } else {
           notificationIconColor = isDark
-              ? Colors.white.withOpacity(0.8)
-              : AppColors.primary.withOpacity(0.8);
+              ? Colors.white.withValues(alpha: 0.8)
+              : AppColors.primary.withValues(alpha: 0.8);
         }
 
         return Row(
@@ -1160,12 +1160,12 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: isDark
-                          ? Colors.white.withOpacity(0.15)
-                          : AppColors.primary.withOpacity(0.1),
+                          ? Colors.white.withValues(alpha: 0.15)
+                          : AppColors.primary.withValues(alpha: 0.1),
                       border: Border.all(
                         color: isDark
-                            ? Colors.white.withOpacity(0.2)
-                            : AppColors.primary.withOpacity(0.2),
+                            ? Colors.white.withValues(alpha: 0.2)
+                            : AppColors.primary.withValues(alpha: 0.2),
                         width: 1,
                       ),
                     ),
@@ -1189,13 +1189,13 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                   color: isDark
-                                      ? Colors.black.withOpacity(0.3)
+                                      ? Colors.black.withValues(alpha: 0.3)
                                       : Colors.white,
                                   width: 1.5,
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Ar.red.withOpacity(0.5),
+                                    color: Ar.red.withValues(alpha: 0.5),
                                     blurRadius: 4,
                                     spreadRadius: 1,
                                   ),
@@ -1264,17 +1264,17 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: isDark
-                      ? Colors.white.withOpacity(0.15)
-                      : Colors.white.withOpacity(0.25),
+                      ? Colors.white.withValues(alpha: 0.15)
+                      : Colors.white.withValues(alpha: 0.25),
                   border: Border.all(
                     color: isDark
-                        ? Colors.white.withOpacity(0.2)
-                        : AppColors.primary.withOpacity(0.2),
+                        ? Colors.white.withValues(alpha: 0.2)
+                        : AppColors.primary.withValues(alpha: 0.2),
                     width: 1.5,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.15),
+                      color: Colors.black.withValues(alpha: 0.15),
                       blurRadius: 6,
                       spreadRadius: 1,
                       offset: const Offset(0, 2),

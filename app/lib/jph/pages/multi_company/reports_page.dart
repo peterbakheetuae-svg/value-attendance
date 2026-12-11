@@ -458,7 +458,7 @@ class _ReportsPageState extends State<ReportsPage>
                             });
                           },
                           selectedColor:
-                              AppColors.primary.withOpacity(0.15),
+                              AppColors.primary.withValues(alpha: 0.15),
                           checkmarkColor: AppColors.primary,
                         ),
                       );
@@ -805,7 +805,7 @@ class _ReportsPageState extends State<ReportsPage>
         children: [
           Icon(icon,
               size: 48,
-              color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+              color: AppColors.onSurfaceVariantLight.withValues(alpha: 0.5)),
           const SizedBox(height: 12),
           Text(
             message,
@@ -878,7 +878,7 @@ class _ReportRecordCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
+                    color: AppColors.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
@@ -914,7 +914,7 @@ class _ReportRecordCard extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.15),
+                    color: statusColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -1008,7 +1008,7 @@ class _SummaryCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.secondary.withOpacity(0.1),
+                    color: AppColors.secondary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
@@ -1116,7 +1116,7 @@ class _ConsolidatedCompanyCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
+                    color: AppColors.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(

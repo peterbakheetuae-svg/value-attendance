@@ -338,7 +338,7 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
                 children: [
                   Icon(Icons.lock_outline,
                       size: 48,
-                      color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+                      color: AppColors.onSurfaceVariantLight.withValues(alpha: 0.5)),
                   const SizedBox(height: 12),
                   Text(
                     AppLocalizations.of(context, 'permission_required_action'),
@@ -477,7 +477,7 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
               padding: const EdgeInsets.only(bottom: 12),
               child: GlassCard(
                 backgroundColor:
-                    AppColors.warning.withOpacity(0.1),
+                    AppColors.warning.withValues(alpha: 0.1),
                 child: Row(
                   children: [
                     Icon(Icons.warning_amber_rounded,
@@ -635,7 +635,7 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
         children: [
           Icon(icon,
               size: 48,
-              color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+              color: AppColors.onSurfaceVariantLight.withValues(alpha: 0.5)),
           const SizedBox(height: 12),
           Text(message,
               style: TextStyle(color: AppColors.onSurfaceVariantLight)),
@@ -680,7 +680,7 @@ class _PlanCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
+                    color: AppColors.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(Icons.layers_outlined,
@@ -702,8 +702,8 @@ class _PlanCard extends StatelessWidget {
                       horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: status == 'active'
-                        ? AppColors.secondary.withOpacity(0.15)
-                        : AppColors.error.withOpacity(0.15),
+                        ? AppColors.secondary.withValues(alpha: 0.15)
+                        : AppColors.error.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -797,7 +797,7 @@ class _SubscriptionCard extends StatelessWidget {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.secondary.withOpacity(0.1),
+                    color: AppColors.secondary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(Icons.card_membership_outlined,
@@ -830,7 +830,7 @@ class _SubscriptionCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.15),
+                    color: statusColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -927,7 +927,7 @@ class _BillingEventCard extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: AppColors.accent.withOpacity(0.1),
+                    color: AppColors.accent.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(Icons.receipt_outlined,

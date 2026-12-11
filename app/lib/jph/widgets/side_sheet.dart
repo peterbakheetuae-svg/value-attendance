@@ -24,7 +24,7 @@ class SideSheets {
       context: context,
       barrierDismissible: true,
       barrierLabel: 'close',
-      barrierColor: Colors.black.withOpacity(first ? 0.5 : 0.25),
+      barrierColor: Colors.black.withValues(alpha: first ? 0.5 : 0.25),
       transitionDuration: const Duration(milliseconds: 320),
       pageBuilder: (ctx, _, __) {
         final d = Theme.of(ctx).brightness == Brightness.dark;

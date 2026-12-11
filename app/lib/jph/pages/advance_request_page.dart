@@ -344,7 +344,7 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
                                         Container(
                                           padding: const EdgeInsets.all(12),
                                           decoration: BoxDecoration(
-                                            color: isDark ? Ar.green.shade900.withOpacity(0.3) : Ar.green.shade50,
+                                            color: isDark ? Ar.green.shade900.withValues(alpha: 0.3) : Ar.green.shade50,
                                             borderRadius: BorderRadius.circular(12),
                                             border: Border.all(
                                               color: isDark ? Ar.green.shade700 : Ar.green.shade200,
@@ -515,7 +515,7 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
                                                   height: 44,
                                                   decoration: BoxDecoration(
                                                     borderRadius: BorderRadius.circular(12),
-                                                    color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFEDEAE5),
+                                                    color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFEDEAE5),
                                                   ),
                                                   child: Icon(
                                                     Icons.add_photo_alternate_rounded,
@@ -689,7 +689,7 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
                                           borderRadius: BorderRadius.circular(20),
                                           boxShadow: [
                                             BoxShadow(
-                                              color: primaryColor.withOpacity(0.4),
+                                              color: primaryColor.withValues(alpha: 0.4),
                                               blurRadius: 20,
                                               spreadRadius: 2,
                                             ),
@@ -771,7 +771,7 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
               height: 44,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                color: isDark ? iconColor.withOpacity(0.2) : iconColor.withOpacity(0.1),
+                color: isDark ? iconColor.withValues(alpha: 0.2) : iconColor.withValues(alpha: 0.1),
               ),
               child: Icon(
                 icon,
@@ -829,7 +829,7 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
               height: 44,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFEDEAE5),
+                color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFEDEAE5),
               ),
               child: Icon(
                 Icons.calendar_month_rounded,
@@ -942,13 +942,13 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? (isDark ? iconColor.withOpacity(0.3) : iconColor.withOpacity(0.15))
-                                : (isDark ? Colors.white.withOpacity(0.1) : Ar.grey.shade50),
+                                ? (isDark ? iconColor.withValues(alpha: 0.3) : iconColor.withValues(alpha: 0.15))
+                                : (isDark ? Colors.white.withValues(alpha: 0.1) : Ar.grey.shade50),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
                               color: isSelected
-                                  ? iconColor.withOpacity(0.5)
-                                  : (isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade300),
+                                  ? iconColor.withValues(alpha: 0.5)
+                                  : (isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade300),
                               width: isSelected ? 1.5 : 1,
                             ),
                           ),
@@ -959,7 +959,7 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
                                 height: 44,
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(12),
-                                  color: isDark ? iconColor.withOpacity(0.2) : iconColor.withOpacity(0.1),
+                                  color: isDark ? iconColor.withValues(alpha: 0.2) : iconColor.withValues(alpha: 0.1),
                                 ),
                                 child: Icon(
                                   icon,
@@ -1081,7 +1081,7 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
                                   bottom: index < _months.length - 1
                                       ? BorderSide(
                                     color: isDark
-                                        ? Colors.white.withOpacity(0.1)
+                                        ? Colors.white.withValues(alpha: 0.1)
                                         : Ar.grey.shade200,
                                   )
                                       : BorderSide.none,
@@ -1096,10 +1096,10 @@ class _AdvanceRequestPageState extends State<AdvanceRequestPage> {
                                       borderRadius: BorderRadius.circular(12),
                                       color: isSelected
                                           ? (isDark
-                                          ? AppColors.primaryLight.withOpacity(0.3)
-                                          : AppColors.primary.withOpacity(0.15))
+                                          ? AppColors.primaryLight.withValues(alpha: 0.3)
+                                          : AppColors.primary.withValues(alpha: 0.15))
                                           : (isDark
-                                          ? Colors.white.withOpacity(0.1)
+                                          ? Colors.white.withValues(alpha: 0.1)
                                           : Ar.grey.shade50),
                                     ),
                                     child: Icon(

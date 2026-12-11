@@ -163,7 +163,7 @@ class _DealsPageState extends State<DealsPage> {
         padding: const EdgeInsets.all(10),
         constraints: const BoxConstraints(minHeight: 260),
         decoration: BoxDecoration(
-          color: (_hoverCol == c.$1 ? color.withOpacity(0.16) : (isDark ? Colors.white.withOpacity(0.04) : const Color(0xFFF6F5F3))),
+          color: (_hoverCol == c.$1 ? color.withValues(alpha: 0.16) : (isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF6F5F3))),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: _hoverCol == c.$1 ? color : (isDark ? Colors.white12 : const Color(0xFFE6E3DE)), width: _hoverCol == c.$1 ? 2 : 1),
         ),
@@ -215,7 +215,7 @@ class _DealsPageState extends State<DealsPage> {
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF2A2927) : Colors.white,
           borderRadius: BorderRadius.circular(14),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.3 : 0.06), blurRadius: 10, offset: const Offset(0, 3))],
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.06), blurRadius: 10, offset: const Offset(0, 3))],
         ),
         child: InkWell(
           onTap: () async {

@@ -102,7 +102,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
       duration: const Duration(milliseconds: 140),
       height: AppSearchField.height,
       decoration: _focused
-          ? tile.copyWith(border: Border.all(color: JphUi.primary(d).withOpacity(0.55), width: 1.2))
+          ? tile.copyWith(border: Border.all(color: JphUi.primary(d).withValues(alpha: 0.55), width: 1.2))
           : tile,
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: _c,

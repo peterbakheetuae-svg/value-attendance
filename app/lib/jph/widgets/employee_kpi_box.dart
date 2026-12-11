@@ -62,7 +62,7 @@ class _EmployeeKpiBoxState extends State<EmployeeKpiBox> {
         if (score != null)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.15), borderRadius: BorderRadius.circular(999)),
+            decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(999)),
             child: Text('${_n(score)}%', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
           ),
       ]),
@@ -76,7 +76,7 @@ class _EmployeeKpiBoxState extends State<EmployeeKpiBox> {
                 ? Text('لسه مفيش مؤشرات أداء متحددة للوظيفة دي', style: TextStyle(color: sub))
                 : Column(children: [
                     for (final (i, k) in items.indexed) ...[
-                      if (i > 0) Divider(color: sub.withOpacity(0.2), height: 18),
+                      if (i > 0) Divider(color: sub.withValues(alpha: 0.2), height: 18),
                       Row(children: [
                         Expanded(child: Text('${k['nameAr'] ?? ''}', style: TextStyle(fontWeight: FontWeight.w700, color: text))),
                         Text('${_n(k['weight'])}%', style: TextStyle(fontSize: 12, color: sub)),
@@ -95,7 +95,7 @@ class _EmployeeKpiBoxState extends State<EmployeeKpiBox> {
                           child: GrowTo(value: ((k['achievementPercent'] as num) / 100).clamp(0.0, 1.0).toDouble(), builder: (v) => LinearProgressIndicator(
                             value: v,
                             minHeight: 6,
-                            backgroundColor: sub.withOpacity(0.15),
+                            backgroundColor: sub.withValues(alpha: 0.15),
                             color: (k['achievementPercent'] as num) >= 100 ? Ar.green : AppColors.primary,
                           )),
                         ),

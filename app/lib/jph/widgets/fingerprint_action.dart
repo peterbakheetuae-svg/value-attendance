@@ -33,11 +33,11 @@ class FingerprintAction extends StatelessWidget {
                 width: 120,
                 height: 120,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(isDark ? 0.45 : 0.55),
+                  color: color.withValues(alpha: isDark ? 0.45 : 0.55),
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: color.withOpacity(isDark ? 0.35 : 0.25),
+                      color: color.withValues(alpha: isDark ? 0.35 : 0.25),
                       blurRadius: 30,
                       offset: const Offset(0, 14),
                     ),

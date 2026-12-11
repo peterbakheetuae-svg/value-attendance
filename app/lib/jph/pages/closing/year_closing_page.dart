@@ -105,9 +105,9 @@ Widget _note(bool isDark, String t, {Color? color}) => Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: (color ?? Ar.info).withOpacity(isDark ? 0.18 : 0.1),
+        color: (color ?? Ar.info).withValues(alpha: isDark ? 0.18 : 0.1),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: (color ?? Ar.info).withOpacity(0.4)),
+        border: Border.all(color: (color ?? Ar.info).withValues(alpha: 0.4)),
       ),
       child: Text(t, style: TextStyle(color: JphUi.text(isDark), fontSize: 13)),
     );

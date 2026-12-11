@@ -56,7 +56,7 @@ class _P {
   LinearGradient get grad => LinearGradient(
       begin: const Alignment(-0.8, -1), end: const Alignment(0.9, 1), colors: [accentFrom, accent, accentTo], stops: const [0, 0.5, 1]);
   Color get card => Glass.card(dark);
-  Color get card2 => dark ? Colors.white.withOpacity(0.06) : const Color(0x8CFFFFFF);
+  Color get card2 => dark ? Colors.white.withValues(alpha: 0.06) : const Color(0x8CFFFFFF);
   Color get line => Glass.line(dark);
   Color get ink => Glass.ink(dark);
   Color get muted => Glass.muted(dark);
@@ -240,7 +240,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
             : BoxDecoration(
                 gradient: gradient,
                 borderRadius: BorderRadius.circular(20),
-                boxShadow: shadow ?? [BoxShadow(color: Glass.blue.withOpacity(0.35), blurRadius: 30, offset: const Offset(0, 14), spreadRadius: -18)],
+                boxShadow: shadow ?? [BoxShadow(color: Glass.blue.withValues(alpha: 0.35), blurRadius: 30, offset: const Offset(0, 14), spreadRadius: -18)],
               ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
@@ -336,7 +336,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
               color: on ? null : p.card,
               borderRadius: BorderRadius.circular(14),
               border: on ? null : Border.all(color: p.line),
-              boxShadow: on ? [BoxShadow(color: p.accent.withOpacity(0.45), blurRadius: 24, offset: const Offset(0, 10), spreadRadius: -8)] : null,
+              boxShadow: on ? [BoxShadow(color: p.accent.withValues(alpha: 0.45), blurRadius: 24, offset: const Offset(0, 10), spreadRadius: -8)] : null,
             ),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: FittedBox(
@@ -387,15 +387,15 @@ class _OwnerOverviewState extends State<OwnerOverview> {
                 borderRadius: BorderRadius.circular(20),
                 border: hi ? null : Border.all(color: p.line),
                 boxShadow: hi
-                    ? [BoxShadow(color: p.accent.withOpacity(0.5), blurRadius: 34, offset: const Offset(0, 16), spreadRadius: -14)]
-                    : [BoxShadow(color: Colors.black.withOpacity(widget.isDark ? 0.25 : 0.05), blurRadius: 24, offset: const Offset(0, 12), spreadRadius: -16)],
+                    ? [BoxShadow(color: p.accent.withValues(alpha: 0.5), blurRadius: 34, offset: const Offset(0, 16), spreadRadius: -14)]
+                    : [BoxShadow(color: Colors.black.withValues(alpha: widget.isDark ? 0.25 : 0.05), blurRadius: 24, offset: const Offset(0, 12), spreadRadius: -16)],
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Icon(_icon('${k['icon']}'), size: 19, color: hi ? Colors.white : p.accent),
                   const SizedBox(width: 8),
                   Expanded(child: Text('${k['label']}', maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: hi ? Colors.white.withOpacity(0.92) : p.muted))),
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: hi ? Colors.white.withValues(alpha: 0.92) : p.muted))),
                 ]),
                 const SizedBox(height: 14),
                 FittedBox(
@@ -409,7 +409,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                   decoration: BoxDecoration(
-                    color: hi ? Colors.black.withOpacity(0.18) : (tone ?? p.good).withOpacity(0.14),
+                    color: hi ? Colors.black.withValues(alpha: 0.18) : (tone ?? p.good).withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(9),
                   ),
                   child: Text('${k['foot'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -418,7 +418,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
                 if (hi && k['progress'] != null) ...[
                   const SizedBox(height: 12),
                   _Bar(key: ValueKey('kb$_gen$_view'), value: _n(k['progress']).toDouble().clamp(0, 1), height: 7,
-                      fill: const LinearGradient(colors: [Colors.white, Colors.white]), track: Colors.black.withOpacity(0.22), delay: 500),
+                      fill: const LinearGradient(colors: [Colors.white, Colors.white]), track: Colors.black.withValues(alpha: 0.22), delay: 500),
                 ],
               ]),
             ),
@@ -462,7 +462,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
                 decoration: BoxDecoration(
                   color: _range == v ? (widget.isDark ? const Color(0xFFF3F2EF) : Colors.white) : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
-                  boxShadow: _range == v ? [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 8, offset: const Offset(0, 2))] : null,
+                  boxShadow: _range == v ? [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 8, offset: const Offset(0, 2))] : null,
                 ),
                 child: Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
                     color: _range == v ? const Color(0xFF1D1E21) : p.muted)),
@@ -605,8 +605,8 @@ class _OwnerOverviewState extends State<OwnerOverview> {
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line.withOpacity(0.9), width: 1.4),
-              color: p.card2.withOpacity(0.4)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line.withValues(alpha: 0.9), width: 1.4),
+              color: p.card2.withValues(alpha: 0.4)),
           child: Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.ink)),
         ),
       );
@@ -633,9 +633,9 @@ class _OwnerOverviewState extends State<OwnerOverview> {
               Container(
                 width: 44, height: 44,
                 decoration: BoxDecoration(
-                  color: colors[k % colors.length].withOpacity(0.14),
+                  color: colors[k % colors.length].withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors[k % colors.length].withOpacity(0.35)),
+                  border: Border.all(color: colors[k % colors.length].withValues(alpha: 0.35)),
                 ),
                 child: Icon(_view == 'finance' ? Icons.apartment_rounded : Icons.person_rounded, size: 21, color: colors[k % colors.length]),
               ),
@@ -796,7 +796,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
 
   Widget _chipStatus(String s, Color c) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        decoration: BoxDecoration(color: c.withOpacity(0.16), borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: c.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(20)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Container(width: 7, height: 7, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
           const SizedBox(width: 7),
@@ -819,7 +819,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
           child: Container(
             width: 220, height: 220,
             transform: Matrix4.translationValues(0, -80, 0),
-            decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [p.accent.withOpacity(0.28), Colors.transparent])),
+            decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [p.accent.withValues(alpha: 0.28), Colors.transparent])),
           ),
         ),
       ),
@@ -832,7 +832,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
             onTap: () => _go('${c['route']}'),
             child: Container(
               width: 40, height: 40,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: p.accent.withOpacity(0.10), border: Border.all(color: p.accent.withOpacity(0.25))),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: p.accent.withValues(alpha: 0.10), border: Border.all(color: p.accent.withValues(alpha: 0.25))),
               child: Icon(Icons.north_west_rounded, size: 18, color: p.accent),
             ),
           ),
@@ -847,7 +847,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
               style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: p.ink, letterSpacing: -1)),
         ),
         const SizedBox(height: 14),
-        SizedBox(height: 70, child: _Spark(key: ValueKey('sp$_gen$_view'), values: spark, line: p.ink.withOpacity(0.9), fill: p.ink.withOpacity(0.12))),
+        SizedBox(height: 70, child: _Spark(key: ValueKey('sp$_gen$_view'), values: spark, line: p.ink.withValues(alpha: 0.9), fill: p.ink.withValues(alpha: 0.12))),
         Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: p.line)),
         Row(children: [
           for (final r in rows)
@@ -865,7 +865,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
           child: Container(
             height: 54,
             decoration: BoxDecoration(gradient: p.grad, borderRadius: BorderRadius.circular(14),
-                boxShadow: [BoxShadow(color: p.accent.withOpacity(0.4), blurRadius: 20, offset: const Offset(0, 8), spreadRadius: -8)]),
+                boxShadow: [BoxShadow(color: p.accent.withValues(alpha: 0.4), blurRadius: 20, offset: const Offset(0, 8), spreadRadius: -8)]),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const Icon(Icons.account_balance_rounded, size: 20, color: Colors.white),
               const SizedBox(width: 10),
@@ -879,7 +879,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
             onTap: () => _go('${warn['route']}'),
             child: Container(
               height: 48,
-              decoration: BoxDecoration(color: p.bad.withOpacity(0.13), borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: p.bad.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(12)),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Icon(Icons.warning_amber_rounded, size: 20, color: p.bad),
                 const SizedBox(width: 8),
@@ -989,7 +989,7 @@ class _OwnerOverviewState extends State<OwnerOverview> {
               if (r['amount'] != null)
                 Text(short(_n(r['amount'])), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: p.ink))
               else
-                CircleAvatar(radius: 18, backgroundColor: p.tone('${r['tone']}').withOpacity(0.25),
+                CircleAvatar(radius: 18, backgroundColor: p.tone('${r['tone']}').withValues(alpha: 0.25),
                     child: Text('${r['title']}'.trim().isEmpty ? '' : '${r['title']}'.trim().split(' ').last.characters.first,
                         style: TextStyle(fontWeight: FontWeight.w800, color: p.ink))),
             ]),
@@ -1015,8 +1015,8 @@ class _OwnerOverviewState extends State<OwnerOverview> {
             child: Row(children: [
               Container(
                 width: 44, height: 44,
-                decoration: BoxDecoration(color: tints[k % tints.length].withOpacity(0.16), borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: tints[k % tints.length].withOpacity(0.35))),
+                decoration: BoxDecoration(color: tints[k % tints.length].withValues(alpha: 0.16), borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: tints[k % tints.length].withValues(alpha: 0.35))),
                 child: Icon(_icon('${rows[k]['icon']}'), size: 21, color: tints[k % tints.length]),
               ),
               const SizedBox(width: 14),
@@ -1362,7 +1362,7 @@ class _DialPainter extends CustomPainter {
       final a = start + sweep * i / (ticks - 1);
       final dir = Offset(math.cos(a), math.sin(a));
       final active = i < lit;
-      final col = active ? Color.lerp(p.accentFrom, p.accentTo, i / math.max(1, on))! : p.data.withOpacity(0.28);
+      final col = active ? Color.lerp(p.accentFrom, p.accentTo, i / math.max(1, on))! : p.data.withValues(alpha: 0.28);
       canvas.drawLine(c + dir * r0, c + dir * r1, Paint()..color = col..strokeWidth = 6.5..strokeCap = StrokeCap.round);
     }
   }
@@ -1435,10 +1435,10 @@ class _BeadsPainter extends CustomPainter {
       final stroke = n > 20 ? 4.0 : 7.0;
       {
         final paint = Paint()..strokeWidth = stroke..strokeCap = StrokeCap.round;
-        paint.shader = ui.Gradient.linear(Offset(x, y), Offset(x, h), [color, color.withOpacity(lit ? 0.55 : 0.6)]);
+        paint.shader = ui.Gradient.linear(Offset(x, y), Offset(x, h), [color, color.withValues(alpha: lit ? 0.55 : 0.6)]);
         canvas.drawLine(Offset(x, h), Offset(x, y), paint);
         final r = n > 20 ? 5.0 : 9.0;
-        if (lit) canvas.drawCircle(Offset(x, y), r + 6, Paint()..color = color.withOpacity(0.25)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+        if (lit) canvas.drawCircle(Offset(x, y), r + 6, Paint()..color = color.withValues(alpha: 0.25)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
         canvas.drawCircle(Offset(x, y), r, Paint()..color = lit ? color : p.card);
         canvas.drawCircle(Offset(x, y), r, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = lit ? 0 : 3.5);
       }
@@ -1448,14 +1448,14 @@ class _BeadsPainter extends CustomPainter {
     if (target > 0) {
       final k = ((t - 0.3) / 0.7).clamp(0.0, 1.0);
       final y = h - h * (target / maxV) * Curves.easeOutExpo.transform(k);
-      final paint = Paint()..color = p.accent.withOpacity(k)..strokeWidth = 2;
+      final paint = Paint()..color = p.accent.withValues(alpha: k)..strokeWidth = 2;
       for (double x = left; x < s.width; x += 10) {
         canvas.drawLine(Offset(x, y), Offset(math.min(x + 5, s.width), y), paint);
       }
-      tp.text = TextSpan(text: targetLabel, style: TextStyle(color: Colors.white.withOpacity(k), fontSize: 12, fontWeight: FontWeight.w800));
+      tp.text = TextSpan(text: targetLabel, style: TextStyle(color: Colors.white.withValues(alpha: k), fontSize: 12, fontWeight: FontWeight.w800));
       tp.layout();
       final box = RRect.fromRectAndRadius(Rect.fromLTWH(0, y - 13, tp.width + 16, 26), const Radius.circular(8));
-      canvas.drawRRect(box, Paint()..color = p.accent.withOpacity(k));
+      canvas.drawRRect(box, Paint()..color = p.accent.withValues(alpha: k));
       tp.paint(canvas, Offset(8, y - tp.height / 2));
     }
   }

@@ -205,7 +205,7 @@ class _LeadWhatsAppState extends State<LeadWhatsApp> {
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: x['direction'] == 'in' ? (isDark ? Colors.white10 : const Color(0xFFF1F0EE)) : const Color(0xFF1FA855).withOpacity(0.16),
+              color: x['direction'] == 'in' ? (isDark ? Colors.white10 : const Color(0xFFF1F0EE)) : const Color(0xFF1FA855).withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(14),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

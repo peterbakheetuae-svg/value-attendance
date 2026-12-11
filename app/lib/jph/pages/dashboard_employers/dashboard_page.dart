@@ -1074,10 +1074,10 @@ class _DashboardPageState extends State<DashboardPage>
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: typeColor.withOpacity(0.1),
+                      color: typeColor.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: typeColor.withOpacity(0.3),
+                        color: typeColor.withValues(alpha: 0.3),
                         width: 1,
                       ),
                     ),
@@ -1668,12 +1668,12 @@ class _DashboardPageState extends State<DashboardPage>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: isDark
-                      ? Colors.white.withOpacity(0.15)
-                      : AppColors.primary.withOpacity(0.1),
+                      ? Colors.white.withValues(alpha: 0.15)
+                      : AppColors.primary.withValues(alpha: 0.1),
                   border: Border.all(
                     color: isDark
-                        ? Colors.white.withOpacity(0.2)
-                        : AppColors.primary.withOpacity(0.2),
+                        ? Colors.white.withValues(alpha: 0.2)
+                        : AppColors.primary.withValues(alpha: 0.2),
                     width: 1,
                   ),
                 ),
@@ -1732,17 +1732,17 @@ class _DashboardPageState extends State<DashboardPage>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: isDark
-                      ? Colors.white.withOpacity(0.15)
-                      : Colors.white.withOpacity(0.25),
+                      ? Colors.white.withValues(alpha: 0.15)
+                      : Colors.white.withValues(alpha: 0.25),
                   border: Border.all(
                     color: isDark
-                        ? Colors.white.withOpacity(0.2)
-                        : AppColors.primary.withOpacity(0.2),
+                        ? Colors.white.withValues(alpha: 0.2)
+                        : AppColors.primary.withValues(alpha: 0.2),
                     width: 1.5,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.15),
+                      color: Colors.black.withValues(alpha: 0.15),
                       blurRadius: 6,
                       spreadRadius: 1,
                       offset: const Offset(0, 2),

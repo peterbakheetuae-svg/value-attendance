@@ -265,7 +265,7 @@ class _ProjectsTabState extends State<_ProjectsTab> {
 
   Widget _pill(String t, Color c) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(color: c.withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
         child: Text(t, style: TextStyle(color: c, fontWeight: FontWeight.w800, fontSize: 12)),
       );
 

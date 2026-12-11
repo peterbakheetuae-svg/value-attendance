@@ -81,7 +81,7 @@ class _PresenceBoxState extends State<PresenceBox> {
         width: w,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         decoration: BoxDecoration(
-          color: d ? Colors.white.withOpacity(0.06) : const Color(0x8CFFFFFF),
+          color: d ? Colors.white.withValues(alpha: 0.06) : const Color(0x8CFFFFFF),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: Glass.line(d)),
         ),

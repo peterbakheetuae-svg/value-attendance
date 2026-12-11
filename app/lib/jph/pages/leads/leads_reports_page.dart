@@ -253,7 +253,7 @@ class _LeadsReportsPageState extends State<LeadsReportsPage> {
               Text('${x['n']}', style: const TextStyle(fontWeight: FontWeight.w900, color: Ar.red)),
             ]),
             const SizedBox(height: 6),
-            LinearProgressIndicator(value: total == 0 ? 0 : ((x['n'] as num?) ?? 0) / total, color: Ar.red, backgroundColor: Ar.red.withOpacity(0.12), minHeight: 8,
+            LinearProgressIndicator(value: total == 0 ? 0 : ((x['n'] as num?) ?? 0) / total, color: Ar.red, backgroundColor: Ar.red.withValues(alpha: 0.12), minHeight: 8,
                 borderRadius: BorderRadius.circular(8)),
           ]),
         ),
@@ -273,7 +273,7 @@ class _LeadsReportsPageState extends State<LeadsReportsPage> {
             SizedBox(width: 150, child: Text(s.value, style: TextStyle(color: JphUi.text(isDark)))),
             Expanded(
               child: LinearProgressIndicator(value: total == 0 ? 0 : ((f[s.key] as num?) ?? 0) / total, color: stageColor(s.key),
-                  backgroundColor: stageColor(s.key).withOpacity(0.12), minHeight: 14, borderRadius: BorderRadius.circular(8)),
+                  backgroundColor: stageColor(s.key).withValues(alpha: 0.12), minHeight: 14, borderRadius: BorderRadius.circular(8)),
             ),
             SizedBox(width: 50, child: Text('  ${f[s.key] ?? 0}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark)))),
           ]),

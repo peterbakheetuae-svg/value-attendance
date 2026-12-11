@@ -393,11 +393,11 @@ class MonthlyMini extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
-        color: isDark ? Colors.white.withOpacity(0.1) : Ar.grey[200],
+        color: isDark ? Colors.white.withValues(alpha: 0.1) : Ar.grey[200],
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.2 : 0.1),
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.1),
             blurRadius: 5,
             offset: const Offset(0, 3),
           ),

@@ -504,7 +504,7 @@ class _LeadPageState extends State<LeadPage> {
           Container(
             key: const ValueKey('lead-next'),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Ar.red.withOpacity(0.10), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: Ar.red.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
             child: Text(l['pending'] == true ? tr('الليد اتوزع ولسه محدش عمل عليه أكشن') : 'معاد المتابعة عدّى: ${followUpWhen(next)}',
                 style: const TextStyle(color: Ar.red, fontWeight: FontWeight.w800)),
           ),
@@ -513,7 +513,7 @@ class _LeadPageState extends State<LeadPage> {
           Container(
             key: const ValueKey('lead-next'),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Ar.accent.withOpacity(0.10), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: Ar.accent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14)),
             child: Row(children: [
               Icon(Icons.event_rounded, color: Ar.accent.shade700, size: 20),
               const SizedBox(width: 8),
@@ -539,14 +539,14 @@ class _LeadPageState extends State<LeadPage> {
                   icon: Icon(icon, size: 20),
                   label: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                   style: ElevatedButton.styleFrom(backgroundColor: color ?? Ar.accent.shade700, foregroundColor: Colors.white, elevation: 3,
-                      shadowColor: (color ?? Ar.accent).withOpacity(0.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                      shadowColor: (color ?? Ar.accent).withValues(alpha: 0.4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                 )
               : OutlinedButton.icon(
                   onPressed: onTap,
                   icon: Icon(icon, size: 20, color: color ?? JphUi.text(isDark)),
                   label: Text(label, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: color ?? JphUi.text(isDark))),
                   style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: (color ?? (isDark ? Colors.white24 : const Color(0xFFDAD8D4))).withOpacity(color == null ? 1 : 0.6)),
+                      side: BorderSide(color: (color ?? (isDark ? Colors.white24 : const Color(0xFFDAD8D4))).withValues(alpha: color == null ? 1 : 0.6)),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                 ),
         ),
@@ -571,7 +571,7 @@ class _LeadPageState extends State<LeadPage> {
 
   /// ساخن / دافي / بارد: a third of the width each; the chosen one is filled with its colour, tapping it again clears it
   Widget _tempBtn(bool isDark, String label, Color color, bool on, VoidCallback onTap) => Material(
-        color: on ? color.withOpacity(0.22) : Colors.transparent,
+        color: on ? color.withValues(alpha: 0.22) : Colors.transparent,
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12), side: BorderSide(color: on ? color : (isDark ? Colors.white24 : const Color(0xFFDAD8D4)), width: on ? 1.6 : 1)),
         child: InkWell(
@@ -669,7 +669,7 @@ class _LeadPageState extends State<LeadPage> {
               Container(
                 margin: const EdgeInsets.only(top: 8),
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: JphUi.primary(isDark).withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(color: JphUi.primary(isDark).withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text('${rp['byName']} — ${agoAr(rp['at'])}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: JphUi.sub(isDark))),
                   const SizedBox(height: 3),

@@ -354,7 +354,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
                                               if (_fromDate != null && _toDate != null) ...[
                                                 const SizedBox(height: 12),
                                                 Divider(
-                                                  color: isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade400,
+                                                  color: isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade400,
                                                   height: 1,
                                                 ),
                                                 const SizedBox(height: 12),
@@ -542,7 +542,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
                                                   height: 44,
                                                   decoration: BoxDecoration(
                                                     borderRadius: BorderRadius.circular(12),
-                                                    color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFEDEAE5),
+                                                    color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFEDEAE5),
                                                   ),
                                                   child: Icon(
                                                     Icons.add_photo_alternate_rounded,
@@ -716,7 +716,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
                                           borderRadius: BorderRadius.circular(20),
                                           boxShadow: [
                                             BoxShadow(
-                                              color: primaryColor.withOpacity(0.4),
+                                              color: primaryColor.withValues(alpha: 0.4),
                                               blurRadius: 20,
                                               spreadRadius: 2,
                                             ),
@@ -890,7 +890,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
               height: 44,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                color: isDark ? iconColor.withOpacity(0.2) : iconColor.withOpacity(0.1),
+                color: isDark ? iconColor.withValues(alpha: 0.2) : iconColor.withValues(alpha: 0.1),
               ),
               child: Icon(
                 icon,
@@ -979,7 +979,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
               height: 44,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFEDEAE5),
+                color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFEDEAE5),
               ),
               child: Icon(
                 Icons.calendar_month_rounded,
@@ -1042,7 +1042,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
           height: 36,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
-            color: isDark ? Colors.white.withOpacity(0.1) : Ar.grey.shade100,
+            color: isDark ? Colors.white.withValues(alpha: 0.1) : Ar.grey.shade100,
           ),
           child: Icon(
             icon,
@@ -1056,7 +1056,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
-            color: textColor.withOpacity(0.7),
+            color: textColor.withValues(alpha: 0.7),
           ),
         ),
         const Spacer(),
@@ -1140,13 +1140,13 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? (isDark ? iconColor.withOpacity(0.3) : iconColor.withOpacity(0.15))
-                                : (isDark ? Colors.white.withOpacity(0.1) : Ar.grey.shade50),
+                                ? (isDark ? iconColor.withValues(alpha: 0.3) : iconColor.withValues(alpha: 0.15))
+                                : (isDark ? Colors.white.withValues(alpha: 0.1) : Ar.grey.shade50),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
                               color: isSelected
-                                  ? iconColor.withOpacity(0.5)
-                                  : (isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade300),
+                                  ? iconColor.withValues(alpha: 0.5)
+                                  : (isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade300),
                               width: isSelected ? 1.5 : 1,
                             ),
                           ),
@@ -1157,7 +1157,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
                                 height: 44,
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(12),
-                                  color: isDark ? iconColor.withOpacity(0.2) : iconColor.withOpacity(0.1),
+                                  color: isDark ? iconColor.withValues(alpha: 0.2) : iconColor.withValues(alpha: 0.1),
                                 ),
                                 child: Icon(
                                   icon,
@@ -1377,7 +1377,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
                               child: ElevatedButton(
                                 onPressed: () => Navigator.pop(sheetContext),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: isDark ? Colors.white.withOpacity(0.1) : Ar.grey.shade200,
+                                  backgroundColor: isDark ? Colors.white.withValues(alpha: 0.1) : Ar.grey.shade200,
                                   foregroundColor: isDark ? Colors.white : Colors.black87,
                                   minimumSize: const Size(double.infinity, 50),
                                   shape: RoundedRectangleBorder(
@@ -1455,7 +1455,7 @@ class _LeaveRequestPageState extends State<LeaveRequestPage> {
               height: 44,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                color: isDark ? AppColors.primaryLight.withOpacity(0.2) : const Color(0xFFEDEAE5),
+                color: isDark ? AppColors.primaryLight.withValues(alpha: 0.2) : const Color(0xFFEDEAE5),
               ),
               child: Icon(
                 Icons.calendar_today_rounded,

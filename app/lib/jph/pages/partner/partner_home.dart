@@ -193,7 +193,7 @@ class _PartnerDashboardState extends State<_PartnerDashboard> {
                       Container(
                         width: 42,
                         height: 42,
-                        decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(12)),
                         child: Icon(icon, color: color),
                       ),
                       const SizedBox(width: 10),
@@ -226,9 +226,9 @@ class _PartnerDashboardState extends State<_PartnerDashboard> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: _hexColor(s['color'], Ar.grey).withOpacity(0.15),
+                    color: _hexColor(s['color'], Ar.grey).withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: _hexColor(s['color'], Ar.grey).withOpacity(0.5)),
+                    border: Border.all(color: _hexColor(s['color'], Ar.grey).withValues(alpha: 0.5)),
                   ),
                   child: Text('${s['name']}  ${s['count']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
                 ),

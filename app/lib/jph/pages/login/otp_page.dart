@@ -224,8 +224,8 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(26),
                     boxShadow: [
-                      if (_stage == _Stage.success) BoxShadow(color: _green.withOpacity(0.35), blurRadius: 40, spreadRadius: 2),
-                      if (_stage == _Stage.error) BoxShadow(color: _red.withOpacity(0.25), blurRadius: 30),
+                      if (_stage == _Stage.success) BoxShadow(color: _green.withValues(alpha: 0.35), blurRadius: 40, spreadRadius: 2),
+                      if (_stage == _Stage.error) BoxShadow(color: _red.withValues(alpha: 0.25), blurRadius: 30),
                     ],
                   ),
                   child: GlassCard(
@@ -295,8 +295,8 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
   BoxDecoration _pillDeco({required Color border, required bool isDark, List<BoxShadow> shadow = const [], bool filled = false}) =>
       BoxDecoration(
         color: filled
-            ? (isDark ? Colors.white.withOpacity(0.10) : Colors.white.withOpacity(0.55))
-            : (isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.30)),
+            ? (isDark ? Colors.white.withValues(alpha: 0.10) : Colors.white.withValues(alpha: 0.55))
+            : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.30)),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: border, width: 1.5),
         boxShadow: shadow,
@@ -321,8 +321,8 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
                   duration: const Duration(milliseconds: 400),
                   curve: const Cubic(0.25, 0.1, 0.25, 1),
                   decoration: _pillDeco(border: border, isDark: isDark, filled: filled, shadow: [
-                    if (focused && !err) BoxShadow(color: accent.withOpacity(0.25), spreadRadius: 3),
-                    if (err) BoxShadow(color: _red.withOpacity(0.2), spreadRadius: 3),
+                    if (focused && !err) BoxShadow(color: accent.withValues(alpha: 0.25), spreadRadius: 3),
+                    if (err) BoxShadow(color: _red.withValues(alpha: 0.2), spreadRadius: 3),
                   ]),
                   alignment: Alignment.center,
                   child: TextField(
@@ -390,7 +390,7 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
                           width: 56, height: 64,
                           alignment: Alignment.center,
                           decoration: _pillDeco(border: accent, isDark: isDark, filled: true,
-                              shadow: [BoxShadow(color: accent.withOpacity(0.25), blurRadius: 12)]),
+                              shadow: [BoxShadow(color: accent.withValues(alpha: 0.25), blurRadius: 12)]),
                           // keep digits upright while the ring turns
                           child: Transform.rotate(
                             angle: -turn * 2 * math.pi,
@@ -453,8 +453,8 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: isDark ? const Color(0xFF09090B) : const Color(0xFFFAFAFA),
-                    border: Border.all(color: accent.withOpacity(0.25), width: 1.5),
-                    boxShadow: [BoxShadow(color: accent.withOpacity(0.15), blurRadius: 12)],
+                    border: Border.all(color: accent.withValues(alpha: 0.25), width: 1.5),
+                    boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.15), blurRadius: 12)],
                   ),
                   child: Text('${shown.round()}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: accent)),
                 ),
@@ -530,7 +530,7 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
                               : c.shape == 1
                                   ? BorderRadius.only(topLeft: Radius.circular(c.size), bottomRight: Radius.circular(c.size))
                                   : BorderRadius.circular(c.size),
-                          boxShadow: [BoxShadow(color: c.color.withOpacity(0.8), blurRadius: 12)],
+                          boxShadow: [BoxShadow(color: c.color.withValues(alpha: 0.8), blurRadius: 12)],
                         ),
                       ),
                     ),
@@ -554,8 +554,8 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
                       gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
                           colors: [Color(0xFF63D985), _green, Color(0xFF059669)], stops: [0, 0.55, 1]),
                       boxShadow: [
-                        BoxShadow(color: _green.withOpacity(0.18), spreadRadius: 8),
-                        BoxShadow(color: _green.withOpacity(0.35), blurRadius: 50),
+                        BoxShadow(color: _green.withValues(alpha: 0.18), spreadRadius: 8),
+                        BoxShadow(color: _green.withValues(alpha: 0.35), blurRadius: 50),
                       ],
                     ),
                     child: CustomPaint(painter: _CheckPainter(draw)),
@@ -574,8 +574,8 @@ class _OtpPageState extends State<OtpPage> with TickerProviderStateMixin {
                     scale: 0.8 + 0.2 * Curves.easeOutBack.transform(badge),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(color: _green.withOpacity(0.15), borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: _green.withOpacity(0.35))),
+                      decoration: BoxDecoration(color: _green.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: _green.withValues(alpha: 0.35))),
                       child: const Text('تم التحقق', style: TextStyle(color: _green, fontWeight: FontWeight.w700)),
                     ),
                   ),

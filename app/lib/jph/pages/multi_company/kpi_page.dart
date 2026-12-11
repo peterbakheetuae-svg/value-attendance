@@ -66,7 +66,7 @@ Widget _sheet(BuildContext ctx, String title, List<Widget> children) {
     child: Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.9),
       decoration: BoxDecoration(
-        color: isDark ? Ar.grey.shade900.withOpacity(0.98) : Colors.white.withOpacity(0.98),
+        color: isDark ? Ar.grey.shade900.withValues(alpha: 0.98) : Colors.white.withValues(alpha: 0.98),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -236,7 +236,7 @@ class _PositionsTabState extends State<_PositionsTab> {
                             const SizedBox(width: 10),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
+                              decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
                               child: Text('${_num(i['weight'])}%', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary)),
                             ),
                           ]),
@@ -415,7 +415,7 @@ class _PerformanceTabState extends State<_PerformanceTab> {
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _EmployeeKpiPage(employee: e, month: _monthKey(_month)))).then((_) => _load()),
                 child: GlassCard(
                   child: Row(children: [
-                    CircleAvatar(backgroundColor: color.withOpacity(0.15), child: Icon(Icons.person, color: color)),
+                    CircleAvatar(backgroundColor: color.withValues(alpha: 0.15), child: Icon(Icons.person, color: color)),
                     const SizedBox(width: 12),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${e['full_name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -527,7 +527,7 @@ class _EmployeeKpiViewState extends State<_EmployeeKpiView> {
                 Container(
                   height: h, margin: const EdgeInsets.symmetric(horizontal: 6),
                   decoration: BoxDecoration(
-                    color: v == null ? Ar.grey.withOpacity(0.3) : AppColors.primary.withOpacity(0.8),
+                    color: v == null ? Ar.grey.withValues(alpha: 0.3) : AppColors.primary.withValues(alpha: 0.8),
                     borderRadius: BorderRadius.circular(6)),
                 ),
                 const SizedBox(height: 4),
@@ -566,7 +566,7 @@ class _EmployeeKpiViewState extends State<_EmployeeKpiView> {
                   child: GrowTo(value: ach == null ? 0 : ((ach as num) / 100).clamp(0, 1).toDouble(), builder: (v) => LinearProgressIndicator(
                     minHeight: 8,
                     value: v,
-                    backgroundColor: Ar.grey.withOpacity(0.2),
+                    backgroundColor: Ar.grey.withValues(alpha: 0.2),
                     color: ach != null && ach >= 100 ? Ar.green : AppColors.primary,
                   )),
                 ),

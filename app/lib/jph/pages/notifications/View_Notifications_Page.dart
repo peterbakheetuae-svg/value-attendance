@@ -196,7 +196,7 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
                               icon: Icons.send_rounded,
                               iconColor: Ar.info,
                               bgColor: isDark
-                                  ? Ar.info.withOpacity(0.3)
+                                  ? Ar.info.withValues(alpha: 0.3)
                                   : Ar.info.shade50,
                               isDark: isDark,
                             ),
@@ -212,7 +212,7 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
                               icon: Icons.check_circle_rounded,
                               iconColor: Ar.green,
                               bgColor: isDark
-                                  ? Ar.green.withOpacity(0.3)
+                                  ? Ar.green.withValues(alpha: 0.3)
                                   : Ar.green.shade50,
                               isDark: isDark,
                             ),
@@ -228,7 +228,7 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
                               icon: Icons.error_rounded,
                               iconColor: Ar.red,
                               bgColor: isDark
-                                  ? Ar.red.withOpacity(0.3)
+                                  ? Ar.red.withValues(alpha: 0.3)
                                   : Ar.red.shade50,
                               isDark: isDark,
                             ),
@@ -267,7 +267,7 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 6,
             offset: const Offset(0, 3),
           ),
@@ -309,7 +309,7 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
   Widget _buildNotificationsList(bool isDark, bool isRTL) {
     final textColor = isDark ? Colors.white : Colors.black;
     final subduedTextColor = isDark ? Colors.white70 : Ar.grey.shade600;
-    final cardColor = isDark ? Colors.white.withOpacity(0.15) : Colors.white;
+    final cardColor = isDark ? Colors.white.withValues(alpha: 0.15) : Colors.white;
 
     if (_isLoading) {
       return Center(
@@ -490,10 +490,10 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: _getStatusColor(status).withOpacity(0.1),
+                  color: _getStatusColor(status).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: _getStatusColor(status).withOpacity(0.3),
+                    color: _getStatusColor(status).withValues(alpha: 0.3),
                   ),
                 ),
                 child: Row(
@@ -543,7 +543,7 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
           const SizedBox(height: 12),
 
           Divider(
-            color: isDark ? Colors.white.withOpacity(0.2) : Ar.grey.shade300,
+            color: isDark ? Colors.white.withValues(alpha: 0.2) : Ar.grey.shade300,
             height: 1,
           ),
 
@@ -567,12 +567,12 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: isDark
-                  ? Ar.info.shade900.withOpacity(0.2)
+                  ? Ar.info.shade900.withValues(alpha: 0.2)
                   : Ar.info.shade50,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isDark
-                    ? Ar.info.shade700.withOpacity(0.3)
+                    ? Ar.info.shade700.withValues(alpha: 0.3)
                     : Ar.info.shade200,
               ),
             ),

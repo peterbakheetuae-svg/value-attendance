@@ -108,14 +108,14 @@ class _SettingsPageState extends State<SettingsPage> {
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: isDark
-                    ? Colors.white.withOpacity(0.1)
-                    : Colors.black.withOpacity(0.1),
+                    ? Colors.white.withValues(alpha: 0.1)
+                    : Colors.black.withValues(alpha: 0.1),
               ),
               boxShadow: [
                 BoxShadow(
                   color: isDark
-                      ? Colors.black.withOpacity(0.3)
-                      : Ar.grey.withOpacity(0.2),
+                      ? Colors.black.withValues(alpha: 0.3)
+                      : Ar.grey.withValues(alpha: 0.2),
                   blurRadius: 20,
                   spreadRadius: 2,
                 ),
@@ -367,7 +367,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             width: 40,
                             height: 40,
                             decoration: BoxDecoration(
-                              color: Ar.grey.withOpacity(0.2),
+                              color: Ar.grey.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Icon(
@@ -530,7 +530,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color: Ar.grey.withOpacity(0.2),
+                            color: Ar.grey.withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
@@ -580,7 +580,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         color: Colors.transparent,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: Ar.grey.withOpacity(0.2),
+                          color: Ar.grey.withValues(alpha: 0.2),
                         ),
                       ),
                       child: Column(
@@ -663,7 +663,7 @@ class _SettingsPageState extends State<SettingsPage> {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Ar.grey.withOpacity(0.2)),
+            border: Border.all(color: Ar.grey.withValues(alpha: 0.2)),
           ),
           child: Row(children: [
             Icon(icon, size: 22, color: appController.isDark ? Colors.white : Theme.of(context).primaryColor),
@@ -754,13 +754,13 @@ class _SettingsPageState extends State<SettingsPage> {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: isCurrent
-                ? Theme.of(context).primaryColor.withOpacity(0.1)
+                ? Theme.of(context).primaryColor.withValues(alpha: 0.1)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isCurrent
                   ? Theme.of(context).primaryColor
-                  : Ar.grey.withOpacity(0.2),
+                  : Ar.grey.withValues(alpha: 0.2),
               width: isCurrent ? 1.5 : 1,
             ),
           ),

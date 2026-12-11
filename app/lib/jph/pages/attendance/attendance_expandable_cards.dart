@@ -157,7 +157,7 @@ class AttendanceExpandableCard extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: isDark ? Colors.black.withOpacity(0.3) : Colors.white,
+                color: isDark ? Colors.black.withValues(alpha: 0.3) : Colors.white,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(icon, size: 20, color: isDark ? Colors.white70 : Colors.black54),
@@ -264,7 +264,7 @@ class AttendanceExpandableCard extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isDark ? Colors.white.withOpacity(0.1) : Ar.grey[100],
+          color: isDark ? Colors.white.withValues(alpha: 0.1) : Ar.grey[100],
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -325,7 +325,7 @@ class AttendanceExpandableCard extends StatelessWidget {
                     width: 50,
                     height: 50,
                     decoration: BoxDecoration(
-                      color: statusColor.withOpacity(0.2),
+                      color: statusColor.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(statusIcon, color: statusColor),
@@ -366,7 +366,7 @@ class AttendanceExpandableCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: isDark ? Colors.black.withOpacity(0.3) : Ar.grey[50],
+                  color: isDark ? Colors.black.withValues(alpha: 0.3) : Ar.grey[50],
                   borderRadius: const BorderRadius.only(
                     bottomLeft: Radius.circular(20),
                     bottomRight: Radius.circular(20),
