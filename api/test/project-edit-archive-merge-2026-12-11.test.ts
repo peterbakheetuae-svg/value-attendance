@@ -57,7 +57,15 @@ test('archive («حذف»): out of every list, kept, restorable; never a project
   const back = await h.call(c.t.owner, 'POST', `/exclusive/projects/${p.id}/archive`, { undo: true });
   assert.equal(back.body.project.status, 'active');
   assert.ok((await listed(c.t.owner)).includes(p.id));
-  // with a reservation: not archived
+  // with a reservation — even only a cancelled one: not deleted
+  const p2 = await project('مشروع حجزه اتلغى');
+  const c1 = await h.call(c.t.e1, 'POST', '/exclusive/units', await asLead(h, c.ids.e1, { projectId: p2.id, unitNo: 'Y-1', clientName: 'عميل لغى',
+    unitPrice: 1_000_000 }));
+  assert.equal(c1.status, 201, JSON.stringify(c1.body));
+  await h.db.query(`UPDATE ex_units SET status = 'cancelled' WHERE id = $1`, [c1.body.unit.id]);
+  const no2 = await h.call(c.t.owner, 'POST', `/exclusive/projects/${p2.id}/archive`, {});
+  assert.equal(no2.status, 409, JSON.stringify(no2.body));
+  // with a live reservation: not archived
   const u = await h.call(c.t.e1, 'POST', '/exclusive/units', await asLead(h, c.ids.e1, { projectId: p.id, unitNo: 'Z-2', clientName: 'عميل محجوز',
     unitPrice: 1_000_000 }));
   assert.equal(u.status, 201, JSON.stringify(u.body));
@@ -91,8 +99,13 @@ test('merge a Value Aqar project into the same project typed by hand: units join
   assert.equal((await h.db.query(`SELECT project_id FROM lead_campaigns WHERE id = $1`, [camp])).rows[0].project_id, mine.id);
   assert.equal((await h.db.query(`SELECT project_id FROM partner_projects WHERE id = $1`, [pp])).rows[0].project_id, mine.id, 'Value Aqar now feeds the existing project');
   const gone = (await h.db.query(`SELECT name, status FROM commission_projects WHERE id = $1`, [va.id])).rows[0];
-  assert.deepEqual([gone.status, gone.name], ['archived', 'جميرا (اتدمج في Jumira)']);
+  assert.deepEqual([gone.status, gone.name], ['merged', 'جميرا (اتدمج في Jumira)']);
   assert.ok(!(await listed(c.t.owner)).includes(va.id));
+  // 118 (owner): a merged project is not in «المؤرشفة» (only what was deleted), never brought back nor merged again
+  assert.ok(!(await listed(c.t.owner, '&archived=1')).includes(va.id), 'not in «المؤرشفة»');
+  assert.equal((await h.call(c.t.owner, 'POST', `/exclusive/projects/${va.id}/archive`, { undo: true })).status, 404, 'not restored');
+  assert.equal((await h.call(c.t.owner, 'POST', `/exclusive/projects/${va.id}/merge`, { intoId: mine.id })).status, 409, 'not merged twice');
+  assert.equal((await h.db.query(`SELECT name FROM commission_projects WHERE id = $1`, [va.id])).rows[0].name, 'جميرا (اتدمج في Jumira)', 'one suffix');
   const log = await h.db.query(`SELECT after FROM audit_log WHERE action = 'exclusive.project.merge' AND entity_id = $1`, [va.id]);
   assert.equal(log.rows[0].after.into, mine.id);
 
@@ -102,5 +115,8 @@ test('merge a Value Aqar project into the same project typed by hand: units join
     unitPrice: 1_000_000 }))).status, 201);
   assert.equal((await h.call(c.t.owner, 'POST', `/exclusive/projects/${busy.id}/merge`, { intoId: mine.id })).status, 409);
   const other = await project('مشروع تالت');
-  assert.equal((await h.call(c.t.owner, 'POST', `/exclusive/projects/${other.id}/merge`, { intoId: va.id })).status, 400, 'not into an archived one');
+  assert.equal((await h.call(c.t.owner, 'POST', `/exclusive/projects/${other.id}/merge`, { intoId: va.id })).status, 400, 'not into a merged one');
+  // a deleted (archived) project is not merged — it is brought back first
+  assert.equal((await h.call(c.t.owner, 'POST', `/exclusive/projects/${other.id}/archive`, {})).status, 200);
+  assert.equal((await h.call(c.t.owner, 'POST', `/exclusive/projects/${other.id}/merge`, { intoId: mine.id })).status, 409);
 });
