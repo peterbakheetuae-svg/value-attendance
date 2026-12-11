@@ -1278,7 +1278,7 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('تعديل المشروع'))),
                 PopupMenuItem(value: 'merge', child: ListTile(leading: Icon(Icons.merge_type_rounded), title: Text('دمج في مشروع تاني'))),
-                PopupMenuItem(value: 'archive', child: ListTile(leading: Icon(Icons.archive_rounded), title: Text('أرشفة المشروع'))),
+                PopupMenuItem(value: 'archive', child: ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('حذف المشروع'))),
               ],
             )
           : null,
@@ -1485,7 +1485,7 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
         child: AlertDialog(
           title: Text('دمج «${p['name']}» في «${target['name']}»؟'),
           content: const Text('وحداته وليدزه وحملاته وربطه بفاليو عقار هيتنقلوا للمشروع التاني، ورقم الوحدة اللي موجود في الاتنين بياخد بيانات فاليو عقار '
-              'ويفضل مربوط بيها. بعدها المشروع ده هيتأرشف. مايتدمجش مشروع عليه حجوزات أو فلوس.'),
+              'ويفضل مربوط بيها. بعدها المشروع ده هيختفي خالص (مش هيبقى في المؤرشفة). مايتدمجش مشروع عليه حجوزات أو فلوس.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
             FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('دمج')),
@@ -1510,18 +1510,18 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
       builder: (c) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: Text('أرشفة «${p['name']}»؟'),
-          content: const Text('المشروع هيختفي من كل القوائم والاختيارات ويفضل محفوظ في السجلات، وتقدر ترجّعه من «المشاريع ← المؤرشفة». '
-              'مايتأرشفش مشروع عليه حجوزات أو فلوس.'),
+          title: Text('حذف «${p['name']}»؟'),
+          content: const Text('المشروع هيختفي من كل القوائم والاختيارات ويتنقل لـ«المشاريع ← المؤرشفة»، وتقدر ترجّعه من هناك. '
+              'المشروع اللي عليه حجوزات (حتى لو اتلغت) أو فلوس مايتحذفش.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: Ar.red), child: const Text('أرشفة')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: Ar.red), child: const Text('حذف')),
           ],
         ),
       ),
     );
     if (ok != true) return;
-    final r = await _post('/exclusive/projects/${p['id']}/archive', {}, 'اتأرشف المشروع ✅');
+    final r = await _post('/exclusive/projects/${p['id']}/archive', {}, 'اتحذف المشروع (في المؤرشفة) ✅');
     if (!mounted) return;
     JphUi.toast(context, r);
     if (r['success'] == true) Navigator.pop(context, true);

@@ -236,7 +236,7 @@ export const commissionsModule: Module = (r, { db, clock }) => {
     const manage = has(a, 'commission.project_manage');
     const seeAll = manage || canAll(a) || canTeam(a);
     const vals: unknown[] = [];
-    const where: string[] = [`p.kind = 'marketing'`, `p.status <> 'archived'`]; // المشاريع الحصري have their own page; 117: no archived one
+    const where: string[] = [`p.kind = 'marketing'`, `p.status NOT IN ('archived', 'merged')`]; // المشاريع الحصري have their own page; 117/118: no archived / merged one
     if (!seeAll) where.push(`p.status = 'active'`);
     const st = req.query.get('status');
     if (st && (STATUS as readonly string[]).includes(st)) { vals.push(st); where.push(`p.status = $${vals.length}`); }
