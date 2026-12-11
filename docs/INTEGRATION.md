@@ -38,11 +38,15 @@ The permissions branch contains all of production. Windows-only branches from `m
   `/tracking/employee/:id`, each gated by `attendance.view_location`; offline punches use the same columns and gates.
 
 ## Migration safety
-`api/scripts/migrate-if-production.mjs` is the only automatic path to `migrate` + `seed`:
-Vercel `VERCEL_ENV=production` + branch `main` (unchanged rule of `api/vercel.json`); Netlify production + `main`;
-anything else only with `VA_ALLOW_MIGRATE=production`. Before: the root `vercel.json` (Vercel project
-`value-attendance-api`) and `api/netlify.toml` ran `migrate` on **every** build, previews included. The production API project
-(`value-attendance`, root `api/`) already logged "no migrate, no seed" for branch previews.
+**Since 2026-12-11 (engineering remediation): one path only.** The production schema is changed only by
+`.github/workflows/db-migrate.yml` — started by hand from `main`, in the GitHub environment `production-db` (required
+reviewers), with its own owner credential `MIGRATION_DATABASE_URL`, one run at a time. No build or start command
+(`vercel.json`, `api/vercel.json`, `api/netlify.toml`, `npm start` / `start:prod`) touches the database any more, so the
+runtime `DATABASE_URL` can be a role without CREATE. `api/test/migrate-guard.test.ts` enforces this.
+Release order for a commit that adds a migration: merge → run *Database migrations* (approve) → the API already deployed
+keeps working meanwhile (every migration is additive and the code checks `migrationApplied` for new features).
+History: until 2026-12-11 `api/scripts/migrate-if-production.mjs` also migrated on Vercel / Netlify production builds of
+`main`; before 2026-11-24 the root `vercel.json` and `api/netlify.toml` migrated on every build, previews included.
 
 ## Migration 066 (kept in `db/proposed/`, not moved, not renumbered)
 Reviewed: 26 keys; SQL / registry / rollback lists identical; every table + column exists; the runner applies a file in one

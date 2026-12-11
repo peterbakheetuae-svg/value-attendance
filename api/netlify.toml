@@ -1,10 +1,9 @@
 # Netlify (free Starter plan, no payment card). Base directory on Netlify: api
 [build]
   publish = "public"
-  # Production builds of main only (scripts/migrate-if-production.mjs): applies pending DB migrations, then creates the
-  # OWNER account only on an empty database (its one-time temporary password is printed once in this build's log).
-  # Deploy previews / branch deploys never touch the database.
-  command = "node scripts/migrate-if-production.mjs"
+  # No build step touches the database: schema migrations run only from .github/workflows/db-migrate.yml (manual,
+  # approved, owner credential). This site is the retired legacy API (docs/PRODUCTION_READINESS.md section 5).
+  command = "echo no build step"
 
 [functions]
   directory = "netlify/functions"

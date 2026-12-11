@@ -9,8 +9,6 @@ import { isProductionRuntime, metaSignatureOk } from '../src/lib/meta-signature.
 import { hasBackupToken } from '../src/lib/backup-token.ts';
 // @ts-ignore — plain .mjs shared with the build script
 import { combinedStatus, deploymentStatus, REAL_API_DOMAINS, RETIRED_DOMAIN } from '../scripts/deployment-guard.mjs';
-// @ts-ignore — plain .mjs build script
-import { decide } from '../scripts/migrate-if-production.mjs';
 
 test('G1: the decision rests on the server\'s device records; no header can grant a punch', () => {
   const approved: SessionDevice = { deviceLock: true, deviceId: 'dev-approved-1', approved: true };
@@ -190,9 +188,5 @@ test('C1: fixed identities, secrets play no part, missing identity in production
   assert.equal(combinedStatus('serve', orphan), 'retired', 'run-time says retired');
   assert.equal(combinedStatus('serve', base), 'unverified', 'run-time identity missing');
   assert.equal(combinedStatus('garbage', real), 'unverified', 'an unexpected baked value');
-  // the build: only the real project's production build of main migrates
-  assert.equal(decide({ ...base, VERCEL_PROJECT_PRODUCTION_URL: 'valunivo.vercel.app' }).allow, true);
-  assert.equal(decide(orphan).allow, false);
-  assert.equal(decide({ ...orphan, BACKUP_TOKEN: T }).allow, false);
-  assert.equal(decide(base).allow, false, 'unidentified production build');
+  // no build migrates at all any more (remediation 2026-12-11): migrate-guard.test.ts proves the one approved path
 });

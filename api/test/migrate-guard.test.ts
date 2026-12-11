@@ -1,93 +1,61 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-// @ts-ignore — plain .mjs build script
-import { decide } from '../scripts/migrate-if-production.mjs';
 
-/** Branch previews / feature branches / non-production builds can never run migrations against the real database. */
+/**
+ * ONE path writes the production schema (remediation 2026-12-11): .github/workflows/db-migrate.yml — started by hand,
+ * from main, in the GitHub environment «production-db» (required reviewers), with its own owner credential.
+ *
+ * Before, every Vercel / Netlify production build of main also ran the migrations with the RUNTIME DATABASE_URL — which
+ * only works if the credential the live API runs with may change the schema. Builds and start commands now never touch
+ * the database, so the runtime role can stay without CREATE (least privilege), and a deploy can never change the schema
+ * as a side effect. Concurrent runs are serialised twice: the workflow's concurrency group and the migration runner's
+ * transaction-scoped advisory lock (src/migrate-core.ts).
+ */
 const API = fileURLToPath(new URL('..', import.meta.url));
 const ROOT = join(API, '..');
+const RUNS_MIGRATIONS = /\bnpm run (-s )?migrate\b|src\/migrate\.ts|\bseed:dev\b|seed-dev|migrate-if-production/;
 
-test('decision: only an explicit production build of main migrates', () => {
-  const cases: [Record<string, string>, boolean][] = [
-    // 2026-11-24 (C1): a Vercel production build migrates only when Vercel names the real API's project
-    [{ VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_PROJECT_PRODUCTION_URL: 'valunivo.vercel.app' }, true],
-    [{ VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_PROJECT_PRODUCTION_URL: 'value-attendance.vercel.app' }, true],
-    [{ VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main' }, false],                     // project unidentified
-    [{ VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_PROJECT_PRODUCTION_URL: 'value-attendance-api-eight.vercel.app' }, false],
-    [{ VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_PROJECT_PRODUCTION_URL: 'value-attendance-api-eight.vercel.app',
-       BACKUP_TOKEN: 'x'.repeat(40) }, false],                                                                 // a token never helps
-    [{ VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_PROJECT_PRODUCTION_URL: 'evil.example.com' }, false],
-    [{ VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/permissions' }, false],
-    [{ VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'main' }, false],
-    [{ VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'feature/x' }, false],
-    [{ VERCEL: '1', VERCEL_ENV: 'production' }, false],                          // CLI deploy without a git ref
-    [{ VERCEL: '1', VERCEL_ENV: 'development', VERCEL_GIT_COMMIT_REF: 'main' }, false],
-    [{ VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'x', VA_ALLOW_MIGRATE: 'production' }, false], // no override on Vercel
-    [{ NETLIFY: 'true', CONTEXT: 'production', BRANCH: 'main' }, true],
-    [{ NETLIFY: 'true', CONTEXT: 'deploy-preview', BRANCH: 'feature/x' }, false],
-    [{ NETLIFY: 'true', CONTEXT: 'branch-deploy', BRANCH: 'main' }, false],
-    [{ NETLIFY: 'true', CONTEXT: 'production', BRANCH: 'feature/x' }, false],
-    [{}, false],                                                                  // a laptop / CI
-    [{ CI: 'true', GITHUB_REF: 'refs/heads/main' }, false],
-    [{ VA_ALLOW_MIGRATE: 'yes' }, false],
-    [{ VA_ALLOW_MIGRATE: 'production' }, true],                                   // deliberate, explicit
-  ];
-  for (const [env, want] of cases) assert.equal(decide(env).allow, want, JSON.stringify(env));
-});
-
-function runGuard(env: Record<string, string>) {
-  // a fake `npm` first on PATH records every call instead of touching any database
-  const dir = mkdtempSync(join(tmpdir(), 'mig-'));
-  const log = join(dir, 'calls.log');
-  writeFileSync(join(dir, 'npm'), `#!/bin/sh\necho "$@" >> "${log}"\n`); chmodSync(join(dir, 'npm'), 0o755);
-  const clean: Record<string, string> = { PATH: `${dir}:${process.env.PATH}`, HOME: process.env.HOME ?? '' };
-  const r = spawnSync(process.execPath, [join(API, 'scripts/migrate-if-production.mjs')], { env: { ...clean, ...env }, encoding: 'utf8' });
-  return { status: r.status, out: r.stdout + r.stderr, calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] };
-}
-
-test('the real script: a preview build never calls migrate or seed; production of main does', () => {
-  const previews: Record<string, string>[] = [{ VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'integration/final' },
-                     { NETLIFY: 'true', CONTEXT: 'deploy-preview', BRANCH: 'feature/permissions' }, {}];
-  for (const env of previews) {
-    const r = runGuard(env);
-    assert.equal(r.status, 0, r.out);
-    assert.deepEqual(r.calls, [], `no npm call for ${JSON.stringify(env)}`);
-    assert.match(r.out, /no migrate, no seed/);
-  }
-  const prod = runGuard({ VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_PROJECT_PRODUCTION_URL: 'valunivo.vercel.app' });
-  assert.equal(prod.status, 0, prod.out);
-  assert.deepEqual(prod.calls, ['run migrate'], 'a production build never seeds an account (B1)');
-  // C1: the retired project (with or without a BACKUP_TOKEN) and an unidentified production build never migrate
-  const retiredOrUnknown: Record<string, string>[] = [
-    { VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_PROJECT_PRODUCTION_URL: 'value-attendance-api-eight.vercel.app' },
-    { VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_PROJECT_PRODUCTION_URL: 'value-attendance-api-eight.vercel.app', BACKUP_TOKEN: 'x'.repeat(40) },
-    { VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_URL: 'value-attendance-api-k3j2h1g0f-peter.vercel.app' },
-    { VERCEL: '1', VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main' },
-  ];
-  for (const env of retiredOrUnknown) {
-    const r = runGuard(env);
-    assert.equal(r.status, 0, r.out);
-    assert.deepEqual(r.calls, [], `no migrate for ${JSON.stringify(env)}`);
-    assert.match(r.out, /no migrate, no seed — (retired|Vercel production build of an unidentified)/);
-  }
-});
-
-test('every build / start command goes through the guard (no direct migrate or seed anywhere)', () => {
+test('no build or start command migrates or seeds the database', () => {
   const cmds: [string, string][] = [
     ['vercel.json', JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8')).buildCommand],
+    ['vercel.json install', JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8')).installCommand],
     ['api/vercel.json', JSON.parse(readFileSync(join(API, 'vercel.json'), 'utf8')).buildCommand],
+    ['api/vercel.json install', JSON.parse(readFileSync(join(API, 'vercel.json'), 'utf8')).installCommand],
     ['api/netlify.toml', /^\s*command\s*=\s*"([^"]*)"/m.exec(readFileSync(join(API, 'netlify.toml'), 'utf8'))![1]],
   ];
   const scripts = JSON.parse(readFileSync(join(API, 'package.json'), 'utf8')).scripts as Record<string, string>;
+  // `migrate` and `seed:dev` are the deliberate manual commands themselves; every other script must not reach them
   for (const [k, v] of Object.entries(scripts)) if (!['migrate', 'seed:dev'].includes(k)) cmds.push([`package.json ${k}`, v]);
-  for (const [where, cmd] of cmds) {
-    assert.ok(!/\bmigrate\b(?!-if-production)|src\/migrate\.ts|seed:dev|seed-dev/.test(cmd.replace(/migrate-if-production\.mjs/g, '')),
-      `${where} must not run migrate / seed directly: ${cmd}`);
+  for (const [where, cmd] of cmds) assert.ok(cmd !== undefined && !RUNS_MIGRATIONS.test(cmd), `${where} must not migrate / seed: ${cmd}`);
+  assert.match(scripts.migrate, /src\/migrate\.ts/, 'the manual command still exists');
+});
+
+test('db-migrate.yml is the one automated path, and it is gated', () => {
+  const wf = readFileSync(join(ROOT, '.github/workflows/db-migrate.yml'), 'utf8');
+  assert.match(wf, /^on:\s*\n\s+workflow_dispatch:/m, 'started by hand only (no push / schedule trigger)');
+  assert.doesNotMatch(wf, /^\s+(push|pull_request|schedule|workflow_run):/m);
+  assert.match(wf, /if: github\.ref == 'refs\/heads\/main'/, 'from main only');
+  assert.match(wf, /environment: production-db/, 'behind the approval environment');
+  assert.match(wf, /concurrency: \{ group: db-migrate, cancel-in-progress: false \}/, 'one run at a time, never cut off mid-way');
+  assert.match(wf, /MIGRATION_DATABASE_URL: \$\{\{ secrets\.MIGRATION_DATABASE_URL \}\}/, 'its own credential');
+  assert.match(wf, /\[ -n "\$MIGRATION_DATABASE_URL" \] \|\| \{[^}]*exit 1; \}/, 'refuses to fall back to another credential');
+  assert.match(wf, /EXPECT_DATABASE: \$\{\{ inputs\.expect_database \}\}/, 'names the database it must find');
+  assert.match(wf, /permissions: \{ contents: read \}/);
+});
+
+test('no other workflow runs the migrations', () => {
+  const dir = join(ROOT, '.github/workflows');
+  for (const f of readdirSync(dir).filter((x) => /\.ya?ml$/.test(x) && x !== 'db-migrate.yml')) {
+    const wf = readFileSync(join(dir, f), 'utf8');
+    assert.ok(!/MIGRATION_DATABASE_URL|\bnpm run (-s )?migrate\b|src\/migrate\.ts/.test(wf), `${f} must not migrate`);
   }
-  for (const [where, cmd] of cmds.slice(0, 3)) assert.match(cmd, /migrate-if-production\.mjs/, `${where} uses the guard`);
+});
+
+test('the migration runner serialises concurrent runs and skips what another run applied', () => {
+  const core = readFileSync(join(API, 'src/migrate-core.ts'), 'utf8');
+  assert.match(core, /pg_advisory_xact_lock\(hashtextextended\('valunivo:schema_migrations', 0\)\)/);
+  assert.match(core, /SELECT 1 FROM schema_migrations WHERE name = \$1/, 're-checked under the lock');
 });
