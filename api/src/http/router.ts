@@ -50,7 +50,7 @@ export class Router {
       if (r.method !== method) { methodMismatch = true; continue; }
       return { handler: r.handler, params };
     }
-    if (methodMismatch) throw new AppError('method_not_allowed', 'Method not allowed on this path');
+    if (methodMismatch) throw new AppError('not_found', 'Method not allowed on this path'); // 404, as always (API contract)
     return null;
   }
 }

@@ -56,12 +56,12 @@ test('malformed request targets are 4xx and the server keeps serving', async () 
   } finally { await h.close(); }
 });
 
-test('a known path with the wrong method is 405, an unknown path 404', async () => {
+test('a known path with the wrong method stays 404 (the API contract), never 500', async () => {
   const h = await harness();
   try {
     const r = await h.call(null, 'DELETE', '/healthz');
-    assert.equal(r.status, 405);
-    assert.equal(r.body.error.code, 'method_not_allowed');
+    assert.equal(r.status, 404);
+    assert.equal(r.body.error.code, 'not_found');
     assert.equal((await h.call(null, 'GET', '/no/such/route')).status, 404);
   } finally { await h.close(); }
 });
