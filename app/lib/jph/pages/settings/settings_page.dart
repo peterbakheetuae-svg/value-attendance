@@ -740,6 +740,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ('العمولات', Icons.workspace_premium_rounded, () => const CommissionsPage(requestsOnly: true)),
       if (office || ApiService.can('cash.hr_operate')) ('المطورين', Icons.business_rounded, () => const DevelopersPage()),
       if (sales) ('العملاء', Icons.people_alt_rounded, () => const ClientsPage()),
+      if (sales) ('الملاك', Icons.badge_rounded, () => const OwnersPage()),
     ];
   }
 
