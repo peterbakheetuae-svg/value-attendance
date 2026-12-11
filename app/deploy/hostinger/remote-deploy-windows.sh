@@ -15,8 +15,11 @@ STAGE="$HOME/va-win-staging"
 test -d "$ROOT" || { echo "site folder missing: $ROOT"; exit 1; }
 test -d "$APP" || { echo "web app folder missing: $APP (deploy the web first)"; exit 1; }
 
-# fingerprint of everything this deploy must NOT touch: the whole public_html except valunivo/windows/
-outside() { (cd "$ROOT" && find . -path ./valunivo/windows -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
+# fingerprint of everything this deploy must NOT touch: the whole public_html except valunivo/windows/ — and except
+# WordPress's own page caches (wp-content/cache, wp-content/litespeed), which WordPress rewrites by itself at any moment:
+# a cache file written or deleted during the deploy is not a change by the deploy (owner, 2026-12-11; it failed 3 deploys)
+outside() { (cd "$ROOT" && find . \( -path ./valunivo/windows -o -path ./wp-content/cache -o -path ./wp-content/litespeed \) -prune -o -type f -print0 \
+  | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1); }
 BEFORE=$(outside)
 
 # --- check the staged update completely before anything goes live
