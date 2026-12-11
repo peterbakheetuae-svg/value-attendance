@@ -17,6 +17,14 @@ Re-measure:
 | --- | --- | --- | --- |
 | refused-tx | `src/modules/data-reset.ts` (the wipe itself) | finance+core+crm | One wipe of every table cannot be one transaction across four databases. In split mode it is refused (`split_reset_unavailable`) instead of half done; the dry run still works. **Owner decision (2026-11-30): it stays refused after the split**; the agreed pre-launch clean-up runs on the single database before the switch. |
 
+### Re-measured 2026-12-11, after merging main (107–121)
+
+`main`'s new code brought **16** new places (projects merge / archive / kind / edit, Value Aqar listings and WhatsApp
+leads, campaign links, campaign spend shares, unit delete, the reservation's channel points, the reset's dry run). All
+fixed: `pinTo` the owner before a lock on a copied table, `sideRead` for finance checks from a realestate transaction,
+the project merge's crm rows moved by the command `exclusive.project_merged_crm`, the reset's protected-file count summed
+over the four. Result: **0 to fix**, the same 1 accepted exception (`data-reset.ts`, the wipe itself).
+
 Owner decisions of 2026-11-30 (phase 3): `ex_units` and `brokerage_deals` stay in **finance** (confirmed); the data reset stays
 refused in split mode (above).
 

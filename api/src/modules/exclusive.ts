@@ -577,13 +577,14 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const o = await one(q, `SELECT * FROM commission_projects WHERE id = $1 FOR UPDATE`, [req.params.id]);
       if (!o) throw notFound();
       if (o.kind === kind) return o;
-      const used = await one(q, `
+      // split: finance's money, read there from the project's (realestate) transaction
+      const used = (await sideRead(q, `
         SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1 AND u.status <> 'cancelled')
             OR EXISTS (SELECT 1 FROM cash_receipts r LEFT JOIN ex_units u ON u.id = r.ex_unit_id WHERE r.project_id = $1 OR u.project_id = $1)
             OR EXISTS (SELECT 1 FROM cash_expenses x LEFT JOIN ex_units u ON u.id = x.ex_unit_id WHERE x.ex_project_id = $1 OR u.project_id = $1)
             OR EXISTS (SELECT 1 FROM ex_commission_transfers t WHERE t.project_id = $1)
             OR EXISTS (SELECT 1 FROM commission_requests c WHERE c.project_id = $1)
-            OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [o.id]);
+            OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [o.id])).rows[0];
       if (used?.used) {
         throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — نوعه مايتغيرش', { reason: 'project_in_use' });
       }
