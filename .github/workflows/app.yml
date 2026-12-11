@@ -11,8 +11,9 @@ on:
       web_from_run: { description: 'run id whose deploy-out (web.zip, the web that is live now) goes with it', required: false, default: '' }
       # release-prep/integration-* only: put an earlier Android update back (folder name printed by the update's backup step)
       android_rollback_from: { description: 'Android rollback: backup folder on the server, e.g. android-20261123T090000Z', required: false, default: '' }
-permissions:
-  contents: write   # keeps a copy of each build as a release (backup); the live app and its updates are on Hostinger
+# least privilege: read-only by default; each job that writes asks for exactly that (build / android-update create the
+# GitHub release kept as a backup — the live app and its updates are on Hostinger)
+permissions: { contents: read }
 # release-prep/* candidates get their own queue: they never cancel (or wait behind) a main build
 concurrency: { group: "${{ startsWith(github.ref, 'refs/heads/release-prep/') && format('app-candidate-{0}', github.ref) || 'app-build' }}", cancel-in-progress: true }
 env:
@@ -32,6 +33,7 @@ jobs:
   build:
     if: ${{ !inputs.apk_from_run && !inputs.android_rollback_from }}
     runs-on: ubuntu-latest
+    permissions: { contents: write }   # gh release create (backup copy of each build)
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

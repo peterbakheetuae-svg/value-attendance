@@ -3,10 +3,11 @@ name: One-off — make the small flag font (NotoFlags.ttf)
 # login / language screens, so the browser no longer downloads the whole 693 KB emoji font for them.
 on:
   push: { branches: [pending-build], paths: ['.github/workflows/flag-font.yml'] }
-permissions: { contents: write }
+permissions: { contents: read }
 jobs:
   font:
     runs-on: ubuntu-latest
+    permissions: { contents: write }   # its one job pushes / publishes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: pending-build }
