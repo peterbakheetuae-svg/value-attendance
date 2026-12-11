@@ -555,6 +555,22 @@ export interface ReverseReport {
   applied: boolean;
   tables: { domain: Domain; table: string; inserted: number; updated: number; deleted: number; deletedApplied: boolean }[];
   sequencesRaised: string[];
+  /** events written in the four and not yet delivered. commands (notifications, Value Aqar's unit deal …): their effect
+   *  is not in any database yet, so a reverse now would lose it — refused until they are delivered (drainAll).
+   *  replicas: only a copy is behind; the owner's row (which is what goes back) already has the change — reported only */
+  pendingOutbox: { domain: Domain; commands: number; replicas: number }[];
+}
+
+/** undelivered outbox events per database (the four must be at rest before a reverse) */
+export async function pendingOutbox(targets: Targets): Promise<{ domain: Domain; commands: number; replicas: number }[]> {
+  const out: { domain: Domain; commands: number; replicas: number }[] = [];
+  for (const d of DOMAINS) {
+    if (!(await targets[d].query(`SELECT to_regclass('public.outbox') IS NOT NULL AS ok`)).rows[0].ok) continue;
+    const r = (await targets[d].query(`SELECT count(*) FILTER (WHERE kind <> 'replica')::int AS c, count(*) FILTER (WHERE kind = 'replica')::int AS r
+        FROM outbox WHERE delivered_at IS NULL`)).rows[0];
+    if (r.c || r.r) out.push({ domain: d, commands: r.c, replicas: r.r });
+  }
+  return out;
 }
 
 /** tables whose rows written in the four databases go back into the single one */
@@ -584,6 +600,10 @@ export async function reverse(old: Db, targets: Targets, opts: { dryRun?: boolea
   await requireIdentities(targets);
   if (opts.applyDeletes && !(await old.query(`SELECT to_regclass('public.archived_rows') IS NOT NULL AS ok`)).rows[0].ok)
     throw new Error('split reverse: deleting needs the archive (122) in the old database — nothing would keep a copy');
+  const pending = await pendingOutbox(targets);
+  const blocking = pending.filter((p) => p.commands);
+  if (blocking.length && !opts.dryRun)
+    throw new Error(`split reverse: undelivered events in ${blocking.map((p) => `${p.domain} (${p.commands})`).join(', ')} — deliver them first (drainAll), their effect is not in any database yet`);
   const oldTables = new Set(await tables(old));
   const work: { d: Domain; table: string; appendOnly: boolean }[] = [];
   for (const d of DOMAINS) for (const w of reverseTables(d, await tables(targets[d]))) if (oldTables.has(w.table)) work.push({ d, ...w });
@@ -591,7 +611,7 @@ export async function reverse(old: Db, targets: Targets, opts: { dryRun?: boolea
   const fp = await fkPlan(old, [...new Set(work.map((w) => w.table))]);
   const order = fp.order;
   work.sort((a, b) => order.indexOf(a.table) - order.indexOf(b.table) || DOMAINS.indexOf(a.d) - DOMAINS.indexOf(b.d));
-  const rep: ReverseReport = { applied: !opts.dryRun, tables: [], sequencesRaised: [] };
+  const rep: ReverseReport = { applied: !opts.dryRun, tables: [], sequencesRaised: [], pendingOutbox: pending };
   const plans: { w: typeof work[number]; info: TableInfo; ins: string[]; upd: string[]; del: string[] }[] = [];
   for (const w of work) {
     const info = await tableInfo(old, w.table, fp.late.get(w.table));
@@ -647,10 +667,10 @@ export async function reverse(old: Db, targets: Targets, opts: { dryRun?: boolea
 }
 
 /** after a reverse: every row the four own equals the single database's row (no row of theirs missing there) */
-export async function verifyReverse(old: Db, targets: Targets): Promise<{ ok: boolean; differing: { domain: Domain; table: string; missingOrDifferent: number }[] }> {
+export async function verifyReverse(old: Db, targets: Targets): Promise<{ ok: boolean; differing: { domain: Domain; table: string; missingOrDifferent: number }[]; pendingOutbox: { domain: Domain; commands: number; replicas: number }[] }> {
   const rep = await reverse(old, targets, { dryRun: true });
   const differing = rep.tables.filter((t) => t.inserted || t.updated).map((t) => ({ domain: t.domain, table: t.table, missingOrDifferent: t.inserted + t.updated }));
-  return { ok: !differing.length, differing };
+  return { ok: !differing.length && !rep.pendingOutbox.some((p) => p.commands), differing, pendingOutbox: rep.pendingOutbox };
 }
 
 export { perDbTarget };

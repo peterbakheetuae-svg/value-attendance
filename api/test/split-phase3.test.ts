@@ -8,7 +8,7 @@ import { createDb, type Db } from '../src/db.ts';
 import { createDbs, type Dbs } from '../src/db-split.ts';
 import { createRouterDb } from '../src/db-router.ts';
 import { DOMAINS, type Domain } from '../src/db-domains.ts';
-import { drainAll } from '../src/split/outbox.ts';
+import { drainAll, pinTo } from '../src/split/outbox.ts';
 import { notify } from '../src/modules/notify.ts';
 import { placement } from '../src/split/layout.ts';
 import {
@@ -230,6 +230,44 @@ test('reverse: what was written after the switch goes back into the single datab
     await assert.rejects(reverse(h.db, targets, { applyDeletes: true }), /needs the archive \(122\)/);
     assert.equal(await count(h.db, 'leads'), before + 1);
   }
+});
+
+test('rollback drill: money, an edit and an undelivered event after the switch — reverse waits for the event, then loses and doubles nothing', async () => {
+  // the relay is down for this router: events stay in the outbox (what a crash between commit and delivery leaves)
+  const quiet = createRouterDb(dbs, true, { leastPrivilege: false, afterCommit: async () => {} });
+  const sum = async (q: Db) => (await q.query(`SELECT count(*)::int AS n, coalesce(sum(amount_egp), 0)::text AS s FROM cash_receipts`)).rows[0];
+  const priceOf = async (q: Db) => (await q.query(`SELECT unit_price::text AS p FROM ex_units WHERE unit_no = 'U1'`)).rows[0].p;
+  await quiet.tx(async (q) => {
+    await pinTo(q, 'finance');
+    for (const amt of ['1234.56', '99.99', '0.01'])
+      await q.query(`INSERT INTO cash_receipts (kind, amount_egp, cashbox, actual_recipient_id, payer_name, purpose, recorded_by)
+                     VALUES ('installment', $1, 'office', $2, 'عميل دفع', 'قسط بعد التحويل', $2)`, [amt, ids.owner]);
+    await q.query(`UPDATE ex_units SET unit_price = 300001.25 WHERE unit_no = 'U1'`);
+    await notify(q, { to: ids.hr, type: 'cash_receipt', title: 'إيصال بعد التحويل', dedupeKey: 'drill-n1' });
+  });
+  const fin = await sum(targets.finance);
+  // 1. not at rest: the notification exists only as an event in finance's outbox — reverse refuses to apply
+  const dry = await reverse(h.db, targets, { dryRun: true });
+  assert.deepEqual(dry.pendingOutbox.map((p) => [p.domain, p.commands]), [['finance', 1]]);
+  await assert.rejects(reverse(h.db, targets), /undelivered events in finance \(1\)/);
+  assert.equal((await verifyReverse(h.db, targets)).ok, false);
+  // 2. deliver, then reverse
+  await drainAll(dbs, (q, n) => notify(q, n));
+  assert.deepEqual((await reverse(h.db, targets, { dryRun: true })).pendingOutbox.filter((p) => p.commands), []);
+  await reverse(h.db, targets);
+  assert.ok((await verifyReverse(h.db, targets)).ok);
+  // money to the piastre, the edit, the notification — once each
+  assert.deepEqual(await sum(h.db), fin);
+  assert.equal(await priceOf(h.db), await priceOf(targets.finance));
+  assert.equal(await priceOf(h.db), '300001.25');
+  assert.equal((await h.db.query(`SELECT count(*)::int AS n FROM notifications WHERE dedupe_key = 'drill-n1'`)).rows[0].n, 1);
+  // 3. a second reverse (a retried run) finds nothing to do and doubles nothing
+  const again = await reverse(h.db, targets);
+  assert.equal(again.tables.reduce((s, t) => s + t.inserted + t.updated, 0), 0);
+  assert.deepEqual(await sum(h.db), fin);
+  // 4. the receipt numbers go on after the highest one handed out in finance
+  const hi = BigInt((await targets.finance.query(`SELECT max(ref_no)::text AS v FROM cash_receipts`)).rows[0].v);
+  assert.ok(BigInt((await h.db.query(`SELECT nextval('cash_ref_seq')::text AS v`)).rows[0].v) > hi);
 });
 
 test('the split migration runner: migrations and layout again, idempotent; a swapped connection is refused', async () => {
