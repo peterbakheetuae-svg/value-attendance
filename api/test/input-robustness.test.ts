@@ -124,3 +124,26 @@ test('fuzz: no GET route answers 500 to hostile path parameters or query values 
     assert.deepEqual(failures, [], `${failures.length} server errors:\n${failures.slice(0, 40).join('\n')}`);
   } finally { await h.close(); }
 });
+
+test('fuzz: no write route answers 500 to a body of the wrong shape (as the owner)', async () => {
+  const h = await harness();
+  try {
+    const { t } = await cast(h);
+    // routes that end the session or wipe / restore data are covered by their own suites (they would end the run early)
+    const routes = buildRouter({ db: h.db, clock: () => h.now.value }).list()
+      .filter((r) => !r.startsWith('GET ') && !/data-reset|logout|password|sessions|year-closing|backup/.test(r));
+    assert.ok(routes.length > 250, `write routes found: ${routes.length}`);
+    const bodies: unknown[] = [[], null, 'x', 0, { constructor: 'x', toString: 1, __proto__: { a: 1 } },
+      { id: '%', amount: '1e309', date: 'x', items: 'x', rows: {}, employeeId: 'not-a-uuid' }];
+    const failures: string[] = [];
+    for (const r of routes) {
+      const [method, pattern] = r.split(' ');
+      const path = pattern.replace(/:[a-zA-Z_]+/g, '00000000-0000-0000-0000-000000000000');
+      for (const b of bodies) {
+        const res = await h.call(t.owner, method, path, b);
+        if (res.status >= 500) failures.push(`${res.status} ${method} ${path} ${JSON.stringify(b)} → ${JSON.stringify(res.body)}`);
+      }
+    }
+    assert.deepEqual(failures, [], `${failures.length} server errors:\n${failures.slice(0, 40).join('\n')}`);
+  } finally { await h.close(); }
+});
