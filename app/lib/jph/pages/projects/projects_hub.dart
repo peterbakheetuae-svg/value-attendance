@@ -74,6 +74,22 @@ class _ProjectsListState extends State<ProjectsList> {
     });
   }
 
+  Future<void> _archived() async {
+    final isDark = widget.isDark;
+    final xs = _l((await _get('/exclusive/projects', {'kind': 'all', 'archived': '1'}))['projects']);
+    if (!mounted) return;
+    if (xs.isEmpty) {
+      JphUi.toast(context, {'success': true, 'message': 'مفيش مشاريع مؤرشفة'});
+      return;
+    }
+    final v = await JphUi.sheet<String>(context, isDark, 'المؤرشفة — اختار مشروع ترجّعه',
+        [for (final x in xs) ('${x['id']}', '${x['name']}', Icons.unarchive_rounded)], icon: Icons.archive_rounded);
+    if (v == null || !mounted) return;
+    final r = await _post('/exclusive/projects/$v/archive', {'undo': true}, 'رجع المشروع ✅');
+    if (mounted) JphUi.toast(context, r);
+    _load();
+  }
+
   Future<void> _add() async {
     final isDark = widget.isDark;
     String kind = _kind.isEmpty ? 'exclusive' : _kind;
@@ -235,8 +251,9 @@ class _ProjectsListState extends State<ProjectsList> {
       ]);
       final addBtn = _manage
           ? SizedBox(
-              height: 44,
               width: wide ? 190 : double.infinity,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [SizedBox(
+              height: 44,
               child: ElevatedButton.icon(
                 onPressed: _add,
                 icon: const Icon(Icons.add_rounded, size: 20),
@@ -249,7 +266,10 @@ class _ProjectsListState extends State<ProjectsList> {
                   shape: const StadiumBorder(),
                 ),
               ),
-            )
+            ),
+            // 2026-12-11 (owner): the archived projects (= «محذوفة») — brought back from here
+            TextButton.icon(onPressed: _archived, icon: const Icon(Icons.archive_outlined, size: 18), label: const Text('المؤرشفة')),
+          ]))
           : null;
       // الكل / حصري / تسويق — the kind is the GM's and the accountant's only
       final tabBar = _seesKind()

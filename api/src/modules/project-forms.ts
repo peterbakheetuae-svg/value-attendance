@@ -255,6 +255,7 @@ export const projectFormsModule: Module = (r, { db, clock }) => {
              (SELECT count(*)::int FROM project_form_templates t WHERE t.project_id = p.id AND t.status = 'archived') AS archived_templates,
              (SELECT count(*)::int FROM project_form_templates t WHERE t.project_id = p.id AND t.is_default) AS defaults
       FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id
+      WHERE p.status <> 'archived'   -- 117: an archived project is in no list
       ORDER BY (p.status = 'active') DESC, p.name`);
     const nKinds = (await kindsHere(db)).length;
     return ok({
@@ -270,7 +271,7 @@ export const projectFormsModule: Module = (r, { db, clock }) => {
     if (!tplEdit(a)) throw forbidden();
     await requireInstalled(db);
     const ids = (await db.query(`SELECT p.id FROM commission_projects p
-      WHERE (SELECT count(*) FROM project_form_templates t WHERE t.project_id = p.id AND t.is_default) < $1 ORDER BY p.created_at`,
+      WHERE p.status <> 'archived' AND (SELECT count(*) FROM project_form_templates t WHERE t.project_id = p.id AND t.is_default) < $1 ORDER BY p.created_at`,
       [(await kindsHere(db)).length])).rows.map((x) => x.id);
     let created = 0;
     for (const id of ids) created += await db.tx((q) => ensureDefaults(q, id, a.id));

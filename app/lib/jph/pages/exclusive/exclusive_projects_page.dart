@@ -1269,8 +1269,18 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
     final p = _m(_d?['project']);
     return _Shell(
       title: p.isEmpty ? 'المشروع' : '${p['name']}',
+      // 2026-12-11 (owner): تعديل / دمج في مشروع تاني / أرشفة (= «حذف»: out of every list, kept, restorable)
       action: p.isNotEmpty && _seesKind()
-          ? IconButton(tooltip: txs('تعديل المشروع'), icon: const Icon(Icons.edit_rounded), onPressed: () => _editProject(isDark, p))
+          ? PopupMenuButton<String>(
+              tooltip: txs('المشروع'),
+              icon: const Icon(Icons.more_vert_rounded),
+              onSelected: (v) => v == 'edit' ? _editProject(isDark, p) : v == 'merge' ? _mergeProject(isDark, p) : _archiveProject(isDark, p),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('تعديل المشروع'))),
+                PopupMenuItem(value: 'merge', child: ListTile(leading: Icon(Icons.merge_type_rounded), title: Text('دمج في مشروع تاني'))),
+                PopupMenuItem(value: 'archive', child: ListTile(leading: Icon(Icons.archive_rounded), title: Text('أرشفة المشروع'))),
+              ],
+            )
           : null,
       child: _d == null
           ? const Center(child: CircularProgressIndicator())
@@ -1284,6 +1294,11 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
   Future<void> _editProject(bool isDark, Map<String, dynamic> p) async {
     final exclusive = p['kind'] != 'marketing';
     final name = TextEditingController(text: '${p['name']}');
+    // 2026-12-11 (owner): the developer here too (either kind) — one picked, or a new one by its name
+    final devs = _l((await _get('/exclusive/developers'))['developers']);
+    if (!mounted) return;
+    String? devId = p['developerId'] as String?;
+    final newDev = TextEditingController();
     (String, String)? img;
     var kind = exclusive ? 'exclusive' : 'marketing';
     // 2026-12-08 (owner): the project's commissions and their split — for new sales only (a sold unit keeps its own)
@@ -1317,7 +1332,24 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
                     ? 'هيبقى مشروع تسويق: المكتب بيسوّق لمطور، وعمولته كلها عند التعاقد. ده ينفع بس لو لسه مفيش على المشروع حجوزات ولا فلوس.'
                     : 'هيبقى مشروع حصري: المكتب بيستلم الفلوس أمانة للمالك. ده ينفع بس لو لسه مفيش على المشروع حجوزات ولا فلوس.',
                 style: TextStyle(color: JphUi.sub(isDark), fontSize: 13)),
-          if (exclusive) JphUi.input(isDark: isDark, label: 'اسم المشروع', controller: name, icon: Icons.apartment_rounded),
+          JphUi.input(isDark: isDark, label: 'اسم المشروع', controller: name, icon: Icons.apartment_rounded),
+          JphUi.picker(
+            isDark: isDark,
+            icon: Icons.business_rounded,
+            iconColor: Ar.green,
+            label: exclusive ? 'المطور (مالك المشروع)' : 'المطور',
+            value: devId == '__new__'
+                ? 'مطور جديد'
+                : '${devs.firstWhere((d) => '${d['id']}' == devId, orElse: () => {'name': p['developerName'] ?? 'اختار المطور'})['name']}',
+            onTap: () async {
+              final v = await JphUi.sheet<String>(context, isDark, 'المطور', [
+                ('__new__', '+ مطور جديد', Icons.add_business_rounded),
+                for (final d in devs) ('${d['id']}', '${d['name']}', Icons.business_rounded),
+              ], selected: devId, icon: Icons.business_rounded);
+              if (v != null) set(() => devId = v);
+            },
+          ),
+          if (devId == '__new__') JphUi.input(isDark: isDark, label: 'اسم المطور الجديد', controller: newDev, icon: Icons.business_rounded),
           if (img == null)
             ClipRRect(
               borderRadius: BorderRadius.circular(14),
@@ -1414,8 +1446,14 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
           if (r['success'] != true) return false;
         }
       }
-      if (exclusive && name.text.trim().length >= 2 && name.text.trim() != '${p['name']}') {
-        final r = await _post('/exclusive/projects/${p['id']}', {'name': name.text.trim()}, 'اتعدّل المشروع ✅', method: 'patch');
+      // the name and the developer (either kind)
+      final nm = name.text.trim();
+      final devChanged = devId == '__new__' ? newDev.text.trim().length >= 2 : devId != null && devId != p['developerId'];
+      if ((nm.length >= 2 && nm != '${p['name']}') || devChanged) {
+        final r = await _post('/exclusive/projects/${p['id']}/info', {
+          if (nm.length >= 2 && nm != '${p['name']}') 'name': nm,
+          if (devChanged) ...(devId == '__new__' ? {'developerName': newDev.text.trim()} : {'developerId': devId}),
+        }, 'اتعدّل المشروع ✅', method: 'patch');
         if (mounted) JphUi.toast(context, r);
         done = r['success'] == true;
       }
@@ -1429,6 +1467,64 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
       return done;
     });
     if (ok) _load();
+  }
+
+  /// «دمج» (2026-12-11): this project — e.g. one adopted from Value Aqar — into one that already exists; this one is archived
+  Future<void> _mergeProject(bool isDark, Map<String, dynamic> p) async {
+    final all = _l((await _get('/exclusive/projects', {'kind': 'all'}))['projects']).where((x) => x['id'] != p['id']).toList();
+    if (!mounted) return;
+    final into = await JphUi.sheet<String>(context, isDark, 'يتدمج في أنهي مشروع؟',
+        [for (final x in all) ('${x['id']}', '${x['name']}', x['kind'] == 'marketing' ? Icons.storefront_rounded : Icons.apartment_rounded)],
+        icon: Icons.merge_type_rounded);
+    if (into == null || !mounted) return;
+    final target = all.firstWhere((x) => '${x['id']}' == into);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('دمج «${p['name']}» في «${target['name']}»؟'),
+          content: const Text('وحداته وليدزه وحملاته وربطه بفاليو عقار هيتنقلوا للمشروع التاني، ورقم الوحدة اللي موجود في الاتنين بياخد بيانات فاليو عقار '
+              'ويفضل مربوط بيها. بعدها المشروع ده هيتأرشف. مايتدمجش مشروع عليه حجوزات أو فلوس.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('دمج')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final r = await _post('/exclusive/projects/${p['id']}/merge', {'intoId': into}, 'اتدمج المشروع ✅');
+    if (!mounted) return;
+    final n = _m(r['counts']);
+    JphUi.toast(context, r['success'] == true
+        ? {'success': true, 'message': 'اتدمج ✅ — ${_n(n['unitsMoved']) + _n(n['unitsJoined'])} وحدة · ${_n(n['leads'])} ليد · ${_n(n['campaigns'])} حملة'}
+        : r);
+    if (r['success'] == true) Navigator.pop(context, true);
+  }
+
+  /// «أرشفة» (the owner's «حذف», 2026-12-11): out of every list, kept in the records, restorable from «المؤرشفة»
+  Future<void> _archiveProject(bool isDark, Map<String, dynamic> p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('أرشفة «${p['name']}»؟'),
+          content: const Text('المشروع هيختفي من كل القوائم والاختيارات ويفضل محفوظ في السجلات، وتقدر ترجّعه من «المشاريع ← المؤرشفة». '
+              'مايتأرشفش مشروع عليه حجوزات أو فلوس.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: Ar.red), child: const Text('أرشفة')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final r = await _post('/exclusive/projects/${p['id']}/archive', {}, 'اتأرشف المشروع ✅');
+    if (!mounted) return;
+    JphUi.toast(context, r);
+    if (r['success'] == true) Navigator.pop(context, true);
   }
 
   Future<void> _changeDeveloper(bool isDark, Map<String, dynamic> p) async {
