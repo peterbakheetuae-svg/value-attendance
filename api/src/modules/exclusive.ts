@@ -535,6 +535,18 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const move = async (table: string) => (await q.query(`UPDATE ${table} SET project_id = $2 WHERE project_id = $1`, [s0.id, t.id])).rowCount ?? 0;
       counts.leads = await move('leads');
       counts.campaigns = await move('lead_campaigns');
+      // 120: a campaign split between projects: the merged project's share joins the target's
+      const splits = await q.query(`SELECT id, project_shares FROM lead_campaigns WHERE (to_jsonb(lead_campaigns) -> 'project_shares') @> $1::jsonb`,
+        [JSON.stringify([{ projectId: s0.id }])]);
+      for (const cp of splits.rows) {
+        const m = new Map<string, number>();
+        for (const x of cp.project_shares as { projectId: string; sharePct: number }[]) {
+          const k = x.projectId === s0.id ? t.id : x.projectId;
+          m.set(k, (m.get(k) ?? 0) + Number(x.sharePct));
+        }
+        const shares = m.size > 1 ? [...m].map(([projectId, sharePct]) => ({ projectId, sharePct })) : [];
+        await q.query(`UPDATE lead_campaigns SET project_shares = $2::jsonb WHERE id = $1`, [cp.id, JSON.stringify(shares)]);
+      }
       counts.requests = await move('lead_requests');
       counts.deals = await move('deals');
       counts.routes = await move('lead_routes');
@@ -1881,7 +1893,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
         SELECT m.id,
           COALESCE((SELECT sum(u.unit_price * u.mk_pct / 100) FROM ex_units u WHERE u.mk_company_id = m.id AND u.status = 'contracted'), 0)
             + COALESCE((SELECT sum(u.unit_price * u.partner_pct / 100) FROM ex_units u WHERE u.partner_company_id = m.id AND u.status = 'contracted'), 0) AS earned,
-          COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.marketing_company_id = m.id AND x.status = 'posted'), 0) AS paid,
+          COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.marketing_company_id = m.id AND x.status = 'posted' AND (to_jsonb(x) ->> 'campaign_id') IS NULL), 0) AS paid,  -- 120: not the ad budget
           (SELECT count(*) FROM ex_units u WHERE u.mk_company_id = m.id AND u.status <> 'cancelled')::int AS units
           FROM marketing_companies m`);
       totals = Object.fromEntries(t.rows.map((x) => [x.id, { earned: r2(n(x.earned)), paid: r2(n(x.paid)), units: x.units,

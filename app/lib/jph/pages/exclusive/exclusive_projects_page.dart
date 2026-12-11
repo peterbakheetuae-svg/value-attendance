@@ -1,3 +1,4 @@
+import '../leads/campaign_spend_page.dart';
 import 'package:jph_real_estate_hr/design/glass_perf.dart';
 import '../../widgets/side_sheet.dart';
 import 'dart:async';
@@ -1563,6 +1564,16 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
             Expanded(child: Text('المطور: ${p['developerName'] ?? 'مش محدد'}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark)))),
             if (_m(_d!['can'])['manage'] == true) TextButton(onPressed: () => _changeDeveloper(isDark, p), child: const Text('تغيير')),
           ]),
+        ),
+      // 120: what the project spent on its campaigns (by item / channel / company / month) and what they brought
+      if (ProjectMarketingPage.canOpen)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: OutlinedButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectMarketingPage(projectId: '${p['id']}', name: '${p['name']}'))),
+            icon: const Icon(Icons.campaign_rounded),
+            label: const Text('التسويق: مصروف الحملات'),
+          ),
         ),
       if (marketing && st.isNotEmpty) ...[
         _section(isDark, 'عمولة المشروع', [

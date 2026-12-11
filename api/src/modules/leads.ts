@@ -871,7 +871,10 @@ export const leadsModule: Module = (r, { db, clock }) => {
        WHERE l.created_at >= ${F} AND l.created_at < ${T} AND ${scope}
        ${K4} GROUP BY ch.id, ch.name ORDER BY leads DESC`, P);
     const campaigns = await db.query(`
-      SELECT c.id, c.name, c.cost, c.starts_on, c.ends_on, ch.name AS channel_name, p.name AS project_name,
+      SELECT c.id, c.name, c.cost AS budget, c.starts_on, c.ends_on, ch.name AS channel_name, p.name AS project_name,
+             -- 120: the real cost = its posted cashbox expenses; a campaign with none yet keeps the cost typed on it (from before)
+             COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.campaign_id = c.id AND x.status = 'posted'), c.cost) AS cost,
+             EXISTS (SELECT 1 FROM cash_expenses x WHERE x.campaign_id = c.id AND x.status = 'posted') AS cost_from_expenses,
              (SELECT count(*) FROM leads l WHERE l.campaign_id = c.id AND ${scope})::int AS leads,
              (SELECT count(*) FROM ex_units u JOIN leads l ON l.id = u.lead_id WHERE l.campaign_id = c.id AND u.status <> 'cancelled')::int AS reservations,
              (SELECT count(*) FROM ex_units u JOIN leads l ON l.id = u.lead_id WHERE l.campaign_id = c.id AND u.status IN ('contracted','completed'))::int AS deals,
@@ -903,7 +906,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       campaigns: campaigns.rows.map((x) => {
         const cost = n(x.cost), leads = x.leads, deals = x.deals, commission = r2(n(x.commission));
         return { id: x.id, name: x.name, channelName: x.channel_name, projectName: x.project_name, startsOn: iso(x.starts_on)?.slice(0, 10) ?? null,
-          endsOn: iso(x.ends_on)?.slice(0, 10) ?? null, cost, leads, reservations: x.reservations, deals, salesValue: n(x.sales_value), commission,
+          endsOn: iso(x.ends_on)?.slice(0, 10) ?? null, cost, budget: n(x.budget), costFromExpenses: !!x.cost_from_expenses, leads, reservations: x.reservations, deals, salesValue: n(x.sales_value), commission,
           cpl: leads ? r2(cost / leads) : null, cpa: deals ? r2(cost / deals) : null, roi: cost ? r2((commission - cost) / cost * 100) : null };
       }),
       cancelReasons: reasons.rows, funnel: Object.fromEntries(funnel.rows.map((x) => [x.stage, x.n])),
