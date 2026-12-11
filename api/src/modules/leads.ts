@@ -385,7 +385,8 @@ export const leadsModule: Module = (r, { db, clock }) => {
       name: 'l.full_name',
     };
     // R6: l.id breaks ties so OFFSET paging (and the Excel export that pages through it) never repeats or skips a lead
-    const order = `${ORDER[sortKey] ?? ORDER.created}, l.id`;
+    // own keys only (as TABS above): `sort=constructor` must not reach the SQL as Object's source text
+    const order = `${Object.hasOwn(ORDER, sortKey) ? ORDER[sortKey] : ORDER.created}, l.id`;
     const W = where.join(' AND ');
     const [rows, total, tabs, stages] = await Promise.all([
       db.query(`${LIST_SELECT} WHERE ${W} ORDER BY ${order} LIMIT ${size} OFFSET ${(page - 1) * size}`, params),

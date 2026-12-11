@@ -43,16 +43,37 @@ export class Router {
       let ok = true;
       for (let i = 0; i < r.parts.length; i++) {
         const p = r.parts[i];
-        if (p.startsWith(':')) params[p.slice(1)] = decodeURIComponent(segs[i]);
+        if (p.startsWith(':')) params[p.slice(1)] = decodeSegment(segs[i]);
         else if (p !== segs[i]) { ok = false; break; }
       }
       if (!ok) continue;
       if (r.method !== method) { methodMismatch = true; continue; }
       return { handler: r.handler, params };
     }
-    if (methodMismatch) throw new AppError('not_found', 'Method not allowed on this path');
+    if (methodMismatch) throw new AppError('method_not_allowed', 'Method not allowed on this path');
     return null;
   }
+}
+
+/** A path parameter as the client meant it; a broken %-escape is the client's mistake (400), never a server fault. */
+function decodeSegment(s: string): string {
+  try { return decodeURIComponent(s); }
+  catch { throw new AppError('bad_request', 'Malformed URL'); }
+}
+
+/**
+ * The request target split into path and query WITHOUT resolving it as a URL: a target such as `//host:99999/` is a
+ * relative reference with an authority, and `new URL()` throws on it (and would also read `//host/x` as path `/x`).
+ * Only origin-form targets (`/path?query`) are accepted; anything else is a 400.
+ */
+export function splitTarget(rawUrl: string): { pathname: string; searchParams: URLSearchParams } {
+  if (!rawUrl.startsWith('/')) throw new AppError('bad_request', 'Malformed URL');
+  const q = rawUrl.indexOf('?');
+  const hash = rawUrl.indexOf('#');
+  const end = hash === -1 ? rawUrl.length : hash;
+  const pathname = q === -1 || q > end ? rawUrl.slice(0, end) : rawUrl.slice(0, q);
+  const search = q === -1 || q > end ? '' : rawUrl.slice(q + 1, end);
+  return { pathname, searchParams: new URLSearchParams(search) };
 }
 
 const MAX_BODY = 8 * 1024 * 1024;
@@ -99,7 +120,7 @@ async function handle(router: Router, opts: Opts, method: string, rawUrl: string
     h['Access-Control-Expose-Headers'] = 'Content-Disposition';
   }
   if (method === 'OPTIONS') return { status: 204, headers: h, body: '' };
-  const url = new URL(rawUrl, 'http://local');
+  let path = '';
   const out = (r: Reply): Out => {
     if ('binary' in r) {
       h['Content-Type'] = r.contentType;
@@ -110,24 +131,35 @@ async function handle(router: Router, opts: Opts, method: string, rawUrl: string
     return { status: r.status ?? 200, headers: h, body: JSON.stringify(r.json) };
   };
   try {
-    const m = router.match(method, url.pathname);
+    // everything taken from the request is parsed INSIDE this try: a malformed target is the client's 400, never a
+    // rejection that escapes the handler (a Node server process exits on an unhandled rejection)
+    const url = splitTarget(rawUrl);
+    path = url.pathname;
+    const m = router.match(method, path);
     if (!m) throw new AppError('not_found', 'Route not found');
     const raw = await getBody();
-    const body = parseBody(method, String(headers['content-type'] ?? ''), raw, url.pathname.startsWith('/public/meta/'));
-    return out(await m.handler({ method, path: url.pathname, params: m.params, query: url.searchParams, headers, body, raw }));
+    const body = parseBody(method, String(headers['content-type'] ?? ''), raw, path.startsWith('/public/meta/'));
+    return out(await m.handler({ method, path, params: m.params, query: url.searchParams, headers, body, raw }));
   } catch (e: any) {
     const err = e instanceof AppError ? e : fromDbError(e);
     if (err) return out({ status: err.status, json: { error: { code: err.code, message: err.message, details: err.details } } });
-    opts.log?.({ level: 'error', msg: 'unhandled', path: url.pathname, err: String(e?.stack ?? e) });
+    opts.log?.({ level: 'error', msg: 'unhandled', path, err: String(e?.stack ?? e) });
     return out({ status: 500, json: { error: { code: 'internal_error', message: 'Internal error' } } });
   }
 }
 
 export function createHandler(router: Router, opts: Opts) {
   return async (req: IncomingMessage, res: ServerResponse) => {
-    const o = await handle(router, opts, req.method ?? 'GET', req.url ?? '/', req.headers, () => readNodeBody(req));
-    for (const [k, v] of Object.entries(o.headers)) res.setHeader(k, v);
-    res.writeHead(o.status).end(o.body);
+    try {
+      const o = await handle(router, opts, req.method ?? 'GET', req.url ?? '/', req.headers, () => readNodeBody(req));
+      for (const [k, v] of Object.entries(o.headers)) res.setHeader(k, v);
+      res.writeHead(o.status).end(o.body);
+    } catch (e: any) {
+      // last line of defence: whatever goes wrong while answering, the process keeps serving everyone else
+      opts.log?.({ level: 'error', msg: 'response failed', err: String(e?.stack ?? e) });
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: { code: 'internal_error', message: 'Internal error' } }));
+    }
   };
 }
 
@@ -136,9 +168,15 @@ export function createFetchHandler(router: Router, opts: Opts) {
   return async (req: Request): Promise<Response> => {
     const headers: IncomingMessage['headers'] = {};
     req.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
-    const u = new URL(req.url);
-    const o = await handle(router, opts, req.method, u.pathname + u.search, headers,
-      async () => (req.method === 'GET' || req.method === 'HEAD' ? Buffer.alloc(0) : Buffer.from(await req.arrayBuffer())));
-    return new Response(o.status === 204 ? null : (o.body as any), { status: o.status, headers: o.headers });
+    try {
+      const u = new URL(req.url);
+      const o = await handle(router, opts, req.method, u.pathname + u.search, headers,
+        async () => (req.method === 'GET' || req.method === 'HEAD' ? Buffer.alloc(0) : Buffer.from(await req.arrayBuffer())));
+      return new Response(o.status === 204 ? null : (o.body as any), { status: o.status, headers: o.headers });
+    } catch (e: any) {
+      opts.log?.({ level: 'error', msg: 'response failed', err: String(e?.stack ?? e) });
+      return new Response(JSON.stringify({ error: { code: 'internal_error', message: 'Internal error' } }),
+        { status: 500, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+    }
   };
 }
