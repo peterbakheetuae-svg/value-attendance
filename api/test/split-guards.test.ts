@@ -240,7 +240,8 @@ test('R2: a file record lives in the database of its category; another category 
   assert.deepEqual(await where(receipt!), ['finance']);
   assert.deepEqual(await where(selfie!), ['core']);
   assert.equal(fileDomain('listing_photo'), 'realestate');
-  assert.equal(Object.keys(FILE_DOMAIN).length, 16);
+  assert.equal(Object.keys(FILE_DOMAIN).length, 19, '16 + wallet_attachment, form_image, doc_image (125)');
+  assert.equal(fileDomain('wallet_attachment'), 'core', 'with its table (wallet_attachments is core)');
   // read back through the router from its own database (SHA-256 checked by readFileBytes)
   assert.deepEqual(await readFileBytes(router, null, leadFile, 'lead_attachment'), pdf);
   // the wrong category for the id: not this row's file

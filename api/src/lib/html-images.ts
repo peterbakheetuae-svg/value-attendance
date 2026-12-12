@@ -83,7 +83,7 @@ export async function assertRefs(db: Q, kind: HtmlImageKind, ...parts: string[])
   const bad = refs.filter((r) => r.kind !== kind);
   if (bad.length) throw invalid('في صورة مش من الصور المسموحة هنا', { field: 'html', reason: 'foreign_image' });
   if (!(await r2OnlySchemaReady(db))) throw storageUnavailable('storage_schema_missing');
-  const ids = refs.map((r) => r.id);
+  const ids = [...new Set(refs.map((r) => r.id))];   // the same picture may appear more than once
   const found = (await db_(db, kind).query(`SELECT file_id FROM ${TABLE[kind]} WHERE file_id = ANY($1::uuid[])`, [ids])).rows.length;
   if (found !== ids.length) throw invalid('في صورة مش موجودة — ارفعها تاني', { field: 'html', reason: 'unknown_image' });
 }
