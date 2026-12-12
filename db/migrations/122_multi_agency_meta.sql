@@ -8,7 +8,7 @@
 --
 -- Additive only: new tables, one new column on marketing_companies with a default. Nothing existing is rewritten, no
 -- historical row is assigned to a company (see the reconciliation report, GET /integrations/meta/reconciliation).
--- Rollback: db/proposed/122_rollback.sql (drops only what this file creates).
+-- Rollback: docs/MULTI_AGENCY_META.md, «Rollback» (drops only what this file creates; roll back 123 first).
 -- No file contents are ever stored here: a creative's image lives in Cloudflare R2 (file_objects, 091) and on Meta
 -- (its image hash); these tables hold references and metadata only.
 

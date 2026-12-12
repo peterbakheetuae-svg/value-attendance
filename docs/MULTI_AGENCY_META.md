@@ -1,4 +1,4 @@
-# Multi-agency Meta marketing (migration 122)
+# Multi-agency Meta marketing (migrations 122 and 123)
 
 Status: **implemented and tested against a simulated Meta only. Not verified against the real Meta API.**
 No authorized Meta test was performed (no app credentials, no test business, and `developers.facebook.com` is not
@@ -55,12 +55,58 @@ deauthorization, the Value Aqar hooks, the data reset, and the least-privilege r
 | `meta_businesses` | the company's Meta businesses |
 | `meta_assets` | ad accounts / pages / Instagram with Meta's access (`OWNED`, `AGENCY_ACCESS`, `PENDING`, `REVOKED`, `UNAVAILABLE`); page tokens sealed. **An ad account is usable by one company** (partial unique index); a customer page can serve several agencies |
 | `meta_project_assets` | which assets serve which project |
-| `meta_ad_campaigns`, `meta_ad_sets`, `meta_ad_creatives`, `meta_ads` | the Campaign → Ad set → Creative → Ad hierarchy; lifecycle `DRAFT … ERROR`; a Meta campaign id belongs to one company (global unique) |
+| `meta_ad_campaigns`, `meta_ad_sets`, `meta_ad_creatives`, `meta_ads` | the Campaign → Ad set → Creative → Ad hierarchy; lifecycle `DRAFT … ERROR`; a Meta campaign is current for one company (123: Meta ids unique per company, superseded records kept as history) |
+| `meta_ownership_conflicts` (123) | ownership conflicts for the office to review: `ad_account_claim`, `ad_account_displaced`, `lead_mapping`, `campaign_held` |
 | `meta_agency_insights_daily` | per company, level (campaign / ad set / ad), object and day |
 | `meta_sync_jobs` | every discovery / import / sync / publish run with its outcome |
 
 No file contents in PostgreSQL: creative images go to **Cloudflare R2** through `api/src/lib/files.ts`; the database keeps
 only the file id, MIME type, size and SHA-256. Without R2 configured, image upload answers `409 storage_not_configured`.
+
+### Ownership of ad accounts and of lead routing (123 — review findings F-1 / F-2)
+
+`db/migrations/123_meta_agency_ownership.sql` (additive). The API treats the feature as installed only when **both** 122
+and 123 are present.
+
+**Ad accounts (F-2).** Discovery records *how* the company's Meta identity holds each ad account, apart from Meta's access
+level: `ownership = business` (listed under `owned_ad_accounts` of a Business Portfolio the identity belongs to, or
+`me/adaccounts` with that portfolio as its business), `personal` (the person's own account, no portfolio) or `delegated`
+(`client_ad_accounts`, or an account under a portfolio the identity does not belong to). `owner_business_id` keeps the
+owning portfolio when known (for review only). One company holds an account at a time (`meta_assets_ad_account_claim`):
+
+| Situation | Result |
+|---|---|
+| Nobody holds it | the discovering company claims it |
+| Held by a company with **partner access** and discovered by its **verified owner** (`business` / `personal`) | the owner takes the claim; the former holder's row → `UNAVAILABLE`, `release_reason = displaced_by_owner`, its campaigns on that account → `external_access = lost` (kept); conflict `ad_account_displaced` |
+| Held with an equal or stronger rank | the holder keeps it (earlier claim — deterministic); the newcomer's row → `UNAVAILABLE`; conflict `ad_account_claim` |
+| Two companies discovering at the same moment | serialised by a per-account transaction lock taken in a fixed order (`meta_ad_account:<id>`), then decided by the rows above — never by a unique-index failure |
+
+A claim **ends** (`access = REVOKED`, `released_at`, `release_reason`) only when the company withdraws (disconnect →
+`disconnected`; the person removed the app → `deauthorized`; a data-deletion request → `data_deletion`), or when a
+**complete** discovery pass shows Meta no longer grants the account (`access_removed`). A token that expired, a Meta
+request that failed and an incomplete pass change no claim. Campaigns, leads, attribution and audit records are kept in
+every case. Rediscovery claims again by the same rules (an owner coming back displaces a partner that claimed meanwhile).
+
+**Campaigns follow the account's holder.** A company acts on (publishes, pauses, edits, syncs, imports from) only the ad
+accounts it currently holds. When it imports a Meta campaign another company has a record of, and that company's claim on
+the account has ended, the other record is kept as history (`superseded_at`, `superseded_by`, `external_access = lost`)
+and the importer gets its own record; while the other company still holds the account, the import is skipped and recorded
+(`campaign_held`). Meta ids are therefore unique per company, and a Meta campaign is current for one company only
+(`meta_ad_campaigns_meta_current`).
+
+**Lead routing (F-1).** Linking a Meta campaign to a CRM campaign (publish, import with `leadCampaignId`, `PATCH …/link`)
+looks at every CRM campaign that already maps it, active or not, under a per-Meta-campaign lock. The company's own
+mapping is moved; a mapping of the **office** or of **another company** is never removed or overwritten: the request is
+answered `409 lead_mapping_conflict` (the other company is not named), nothing is changed (the transaction is rolled back;
+an import with a chosen list is refused before anything is read), and a `lead_mapping` conflict is recorded. A publish
+that already created the campaign on Meta keeps it and reports `leadLink.linked = false`. Historical leads keep their
+CRM campaign and attribution in every case.
+
+**Office review.** `GET /integrations/meta/ownership-conflicts[?status=resolved]` (office, `leads.config`) lists the
+conflicts; `POST /integrations/meta/ownership-conflicts/:id/resolve` with `decision`:
+`acknowledged` (closes it, changes nothing) or, for a `lead_mapping` conflict whose claimant still holds the Meta campaign,
+`lead_mapping_transferred` (a reason is required): the Meta campaign's **future** leads go to the claimant's CRM campaign,
+audited with before / after; historical leads are not touched. The reconciliation report shows `openConflicts`.
 
 Code: `api/src/lib/meta-agency.ts` (pure rules: roles, Meta spec validation, lifecycle, error mapping),
 `api/src/modules/meta_agency.ts` (routes, discovery, import, publishing, sync), hooks in `integrations.ts` (OAuth
@@ -121,7 +167,7 @@ title / message and the field. A stale `PUBLISHING` claim can be retried.
 ## Migration of existing data (staged, nothing reassigned)
 
 1. Deploy the code (works without 122: every agency route answers "needs the database update").
-2. Run `db-migrate.yml` (owner approval) → 122 applies; nothing existing changes.
+2. Run `db-migrate.yml` (owner approval) → 122 and 123 apply together; nothing existing changes.
 3. **Rerun `db/roles/valunivo_app_least_privilege.sql`** so the runtime role gets `DELETE` on `meta_project_assets` and
    `meta_ad_sets`.
 4. Companies connect their own Meta; the office connection keeps working as before.
@@ -142,6 +188,30 @@ DELETE FROM schema_migrations WHERE name = '122_multi_agency_meta.sql';
 COMMIT;
 ```
 
+Rollback of 123 alone (the feature switches itself off without 123; 122's data stays). Restoring 122's global uniqueness
+of Meta ids fails if a takeover has already created a second record of the same Meta object — then decide first, for each
+such id, which record keeps it (`SELECT meta_campaign_id FROM meta_ad_campaigns GROUP BY 1 HAVING count(*) > 1`); the
+rollback never deletes a record by itself:
+
+```sql
+BEGIN;
+DROP TABLE IF EXISTS meta_ownership_conflicts;
+DROP INDEX IF EXISTS meta_ad_campaigns_meta_current; DROP INDEX IF EXISTS meta_ad_campaigns_meta_company;
+DROP INDEX IF EXISTS meta_ad_sets_meta_company; DROP INDEX IF EXISTS meta_ad_creatives_meta_company; DROP INDEX IF EXISTS meta_ads_meta_company;
+CREATE UNIQUE INDEX meta_ad_campaigns_meta ON meta_ad_campaigns (meta_campaign_id) WHERE meta_campaign_id IS NOT NULL;
+CREATE UNIQUE INDEX meta_ad_sets_meta ON meta_ad_sets (meta_adset_id) WHERE meta_adset_id IS NOT NULL;
+CREATE UNIQUE INDEX meta_ad_creatives_meta ON meta_ad_creatives (meta_creative_id) WHERE meta_creative_id IS NOT NULL;
+CREATE UNIQUE INDEX meta_ads_meta ON meta_ads (meta_ad_id) WHERE meta_ad_id IS NOT NULL;
+ALTER TABLE meta_ad_campaigns DROP COLUMN IF EXISTS superseded_by, DROP COLUMN IF EXISTS superseded_at;
+ALTER TABLE meta_assets DROP CONSTRAINT IF EXISTS meta_assets_ownership, DROP CONSTRAINT IF EXISTS meta_assets_owner_business,
+  DROP CONSTRAINT IF EXISTS meta_assets_release_reason, DROP COLUMN IF EXISTS ownership, DROP COLUMN IF EXISTS owner_business_id,
+  DROP COLUMN IF EXISTS released_at, DROP COLUMN IF EXISTS release_reason;
+DELETE FROM schema_migrations WHERE name = '123_meta_agency_ownership.sql';
+COMMIT;
+```
+
+To roll back 122 as well, run the 123 rollback first, then the 122 one.
+
 ## Security
 
 - Tokens: sealed with AES-256-GCM (`SECRETS_KEY`) at rest; never returned to any client, never logged, never written to
@@ -149,11 +219,17 @@ COMMIT;
 - No global office token is used for company operations: every company call uses that company's own token.
 - OAuth state: HMAC-signed, single use, hashed nonce bound to company + user, 10-minute expiry; the user's role and the
   company's status are checked again at the callback; required permissions missing → nothing saved.
-- Deauthorization / data deletion clear the tokens of every connection of that Meta person; the company's business
-  records (campaigns, leads) stay.
+- Deauthorization / data deletion clear the tokens of every connection of that Meta person and release its claims
+  (123); the company's business records (campaigns, leads) stay.
+- A company never changes the office's or another company's lead routing (123, F-1); ad-account ownership is decided by
+  verified ownership and the database, not by who connected first (123, F-2).
 - Every sensitive action is audited as `meta_agency.<action>` with company and user.
 
 ## Tests (exact results, 2026-12-12, local PostgreSQL 16)
+
+After 123 (F-1 / F-2 remediation): `api/test/meta-agency-ownership.test.ts` 11/11; full suite 1090 tests, 1087 pass,
+0 fail, 3 skipped; least-privilege run 1089 tests, 1087 pass, 0 fail, 2 skipped. All against a **fake** Meta. The
+figures below are from 122 alone:
 
 - `npx tsc --noEmit`: clean. `flutter analyze lib/jph/pages/partner/` (Flutter 3.38.10, as CI): no issues.
 - `api/test/meta-agency-unit.test.ts`: 9/9. `api/test/meta-agency.test.ts` (two companies A and B, fake Meta, fake R2): 17/17.

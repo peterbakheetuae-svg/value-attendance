@@ -57,11 +57,64 @@ export async function companyToken(q: Q, companyId: string, now: Date): Promise<
 }
 
 let installed: boolean | null = null;
-/** 122 installed */
+/** 122 and 123 installed (123 carries the ownership rules the code relies on: without it the feature stays off) */
 export async function agencyInstalled(q: Q): Promise<boolean> {
-  if (installed !== true) installed = !!(await one(q, `SELECT to_regclass('public.meta_connections') IS NOT NULL AS ok`))?.ok;
+  if (installed !== true) installed = !!(await one(q, `SELECT to_regclass('public.meta_connections') IS NOT NULL
+      AND to_regclass('public.meta_ownership_conflicts') IS NOT NULL AS ok`))?.ok;
   return installed;
 }
+
+// ------------------------------------------------------------------ ownership (123)
+/**
+ * How strongly a company holds an ad account: a verified owner (its Business Portfolio owns it, or it is the connected
+ * person's own account) outranks partner (agency) access. Rows from before 123 (no ownership recorded) rank by access.
+ */
+export const claimRank = (a: { ownership?: string | null; access?: string | null }) =>
+  a.ownership === 'business' || a.ownership === 'personal' ? 2 : a.ownership === 'delegated' ? 1 : a.access === 'OWNED' ? 2 : a.access === 'AGENCY_ACCESS' ? 1 : 0;
+
+/**
+ * A conflict for an administrator (GET /integrations/meta/ownership-conflicts): recorded, never acted on. One open row per
+ * (kind, Meta id, claimant) — seen again it is only refreshed. Runs on its own (outside the refused operation's
+ * transaction, which is rolled back) and never fails the caller.
+ */
+export async function recordConflict(q: Q, c: { kind: 'ad_account_claim' | 'ad_account_displaced' | 'lead_mapping' | 'campaign_held'; externalId: string;
+  claimant: string; holder: string | null; claimantLeadCampaign?: string | null; holderLeadCampaign?: string | null; details?: Record<string, unknown> }, now: Date): Promise<string | null> {
+  try {
+    const r = await one(q, `INSERT INTO meta_ownership_conflicts (kind, external_id, claimant_company_id, holder_company_id, claimant_lead_campaign_id,
+          holder_lead_campaign_id, details, first_seen_at, last_seen_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)
+        ON CONFLICT (kind, external_id, claimant_company_id) WHERE status = 'open' DO UPDATE SET holder_company_id = EXCLUDED.holder_company_id,
+          claimant_lead_campaign_id = COALESCE(EXCLUDED.claimant_lead_campaign_id, meta_ownership_conflicts.claimant_lead_campaign_id),
+          holder_lead_campaign_id = COALESCE(EXCLUDED.holder_lead_campaign_id, meta_ownership_conflicts.holder_lead_campaign_id),
+          details = EXCLUDED.details, last_seen_at = EXCLUDED.last_seen_at
+        RETURNING id`,
+      [c.kind, c.externalId, c.claimant, c.holder, c.claimantLeadCampaign ?? null, c.holderLeadCampaign ?? null, JSON.stringify(c.details ?? {}), now]);
+    return r?.id ?? null;
+  } catch (e) {
+    console.error(`[meta_agency] conflict not recorded: ${String((e as any)?.code ?? 'error')}`);
+    return null;
+  }
+}
+
+/**
+ * The company withdrew (disconnect / the person removed the app / a data-deletion request): every asset its connection
+ * held is released — the ad-account claim ends, so the account's owner or another agency may claim it — and its
+ * campaigns' external access is lost. Campaigns, leads, attribution and audit stay as they are.
+ */
+export async function releaseConnectionAssets(q: Q, connectionId: string, reason: 'disconnected' | 'deauthorized' | 'data_deletion', now: Date) {
+  const rows = (await q.query(`UPDATE meta_assets SET access = 'REVOKED', page_token = NULL, leadgen_subscribed = false, released_at = $3, release_reason = $2
+      WHERE connection_id = $1 AND access IN ('OWNED', 'AGENCY_ACCESS', 'PENDING') RETURNING id, company_id`, [connectionId, reason, now])).rows;
+  // page tokens of assets already revoked go too (nothing of the withdrawn identity stays usable)
+  await q.query(`UPDATE meta_assets SET page_token = NULL, leadgen_subscribed = false WHERE connection_id = $1`, [connectionId]);
+  if (rows.length) {
+    await q.query(`UPDATE meta_ad_campaigns SET external_access = 'lost', updated_at = $3 WHERE company_id = $1 AND ad_account_id = ANY($2::uuid[])`,
+      [rows[0].company_id, rows.map((r) => r.id), now]);
+  }
+  return rows.length;
+}
+
+/** SQL: the campaign's ad account is still held by its company (a current, usable claim) and the record is not superseded */
+const HELD = `c.superseded_at IS NULL AND EXISTS (SELECT 1 FROM meta_assets ha WHERE ha.id = c.ad_account_id AND ha.company_id = c.company_id
+  AND ha.access IN ('OWNED', 'AGENCY_ACCESS'))`;
 
 /**
  * The tokens of the companies' pages (for the lead webhook of a page the office does not hold): a page several companies
@@ -76,13 +129,14 @@ export async function companyPageTokens(q: Q, pageId: string): Promise<string[]>
 }
 
 /** Meta's Deauthorize / Data Deletion for a person who connected one or more COMPANIES: their tokens stop being used */
-export async function forgetCompanyMetaUser(q: Q, userHash: string, why: string, now: Date): Promise<number> {
+export async function forgetCompanyMetaUser(q: Q, userHash: string, why: string, now: Date, reason: 'deauthorized' | 'data_deletion' = 'deauthorized'): Promise<number> {
   if (!(await agencyInstalled(q))) return 0;
   const rows = (await q.query(`UPDATE meta_connections SET status = 'revoked', access_token = NULL, meta_user_hash = NULL, last_error = $2, updated_at = $3
       WHERE meta_user_hash = $1 RETURNING id, company_id`, [userHash, why.slice(0, 300), now])).rows;
   for (const r of rows) {
-    await q.query(`UPDATE meta_assets SET page_token = NULL, leadgen_subscribed = false WHERE connection_id = $1`, [r.id]);
-    await audit(q, null, 'meta_agency.deauthorized', 'meta_connection', r.id, undefined, { company: r.company_id, reason: why.slice(0, 80) });
+    // the person withdrew the app's access: the company's claims end (released), its records stay
+    const released = await releaseConnectionAssets(q, r.id, reason, now);
+    await audit(q, null, 'meta_agency.deauthorized', 'meta_connection', r.id, undefined, { company: r.company_id, reason: why.slice(0, 80), released });
   }
   return rows.length;
 }
@@ -143,28 +197,34 @@ export async function discoverAssets(db: Db, companyId: string, token: string, n
     try { const r = await allOf(path, token); if (!r.complete) complete = false; fn(r.data); }
     catch (e) { complete = false; errors.push(safeMetaError(e)); if (isRateLimited(e)) throw e; }
   };
-  const acct = (x: any, access: Sighting['access'], businessId: string | null): Sighting | null => {
+  const acct = (x: any, access: Sighting['access'], businessId: string | null, ownership: Sighting['ownership'], ownerBusinessId?: string | null): Sighting | null => {
     const src = x?.ad_account ?? x;
     const id = accountNumber(src?.account_id ?? src?.id);
+    // the owning portfolio Meta reports on the account (when it reports one) — recorded for review, never trusted over the edge
+    const reported = META_ID.test(String(src?.business?.id ?? '')) ? String(src.business.id) : null;
     return id ? { kind: 'ad_account', id, name: String(src?.name ?? ''), access, businessId, currency: typeof src?.currency === 'string' ? src.currency : null,
-      timezone: typeof src?.timezone_name === 'string' ? src.timezone_name : null, accountStatus: src?.account_status != null ? Number(src.account_status) : null } : null;
+      timezone: typeof src?.timezone_name === 'string' ? src.timezone_name : null, accountStatus: src?.account_status != null ? Number(src.account_status) : null,
+      ownership, ownerBusinessId: ownerBusinessId ?? reported } : null;
   };
-  const ACCT_FIELDS = 'account_id,name,currency,timezone_name,account_status';
+  const ACCT_FIELDS = 'account_id,name,currency,timezone_name,account_status,business{id}';
   await tryEdge('me/businesses?fields=id,name,verification_status&limit=100', (rows) => {
     for (const b of rows) if (META_ID.test(String(b?.id))) businesses.push({ id: String(b.id), name: String(b.name ?? ''), verification: b.verification_status ? String(b.verification_status) : null });
   });
   for (const b of businesses) {
-    await tryEdge(`${b.id}/owned_ad_accounts?fields=${ACCT_FIELDS}&limit=100`, (rows) => rows.forEach((x) => { const s = acct(x, 'OWNED', b.id); if (s) seen.push(s); }));
-    await tryEdge(`${b.id}/client_ad_accounts?fields=${ACCT_FIELDS}&limit=100`, (rows) => rows.forEach((x) => { const s = acct(x, 'AGENCY_ACCESS', b.id); if (s) seen.push(s); }));
-    await tryEdge(`${b.id}/pending_client_ad_accounts?fields=ad_account{${ACCT_FIELDS}}&limit=100`, (rows) => rows.forEach((x) => { const s = acct(x, 'PENDING', b.id); if (s) seen.push(s); }));
+    // owned_ad_accounts: the portfolio OWNS the account (verified ownership); client_ad_accounts: another business's account
+    // the portfolio reaches through partner access (delegated) — the two are never confused
+    await tryEdge(`${b.id}/owned_ad_accounts?fields=${ACCT_FIELDS}&limit=100`, (rows) => rows.forEach((x) => { const s = acct(x, 'OWNED', b.id, 'business', b.id); if (s) seen.push(s); }));
+    await tryEdge(`${b.id}/client_ad_accounts?fields=${ACCT_FIELDS}&limit=100`, (rows) => rows.forEach((x) => { const s = acct(x, 'AGENCY_ACCESS', b.id, 'delegated'); if (s) seen.push(s); }));
+    await tryEdge(`${b.id}/pending_client_ad_accounts?fields=ad_account{${ACCT_FIELDS}}&limit=100`, (rows) => rows.forEach((x) => { const s = acct(x, 'PENDING', b.id, null); if (s) seen.push(s); }));
     await tryEdge(`${b.id}/owned_pages?fields=id,name&limit=100`, (rows) => rows.forEach((x) => META_ID.test(String(x?.id)) && seen.push({ kind: 'page', id: String(x.id), name: String(x.name ?? ''), access: 'OWNED', businessId: b.id })));
     await tryEdge(`${b.id}/client_pages?fields=id,name&limit=100`, (rows) => rows.forEach((x) => META_ID.test(String(x?.id)) && seen.push({ kind: 'page', id: String(x.id), name: String(x.name ?? ''), access: 'AGENCY_ACCESS', businessId: b.id })));
   }
   const bizIds = new Set(businesses.map((b) => b.id));
-  await tryEdge(`me/adaccounts?fields=${ACCT_FIELDS},business{id}&limit=100`, (rows) => rows.forEach((x) => {
-    // the person's own account (no portfolio) is the company's; one under a portfolio the identity does not belong to was shared with it
+  await tryEdge(`me/adaccounts?fields=${ACCT_FIELDS}&limit=100`, (rows) => rows.forEach((x) => {
+    // the person's own account (no portfolio) is the company's; one owned by a portfolio the identity belongs to is owned;
+    // one under a portfolio the identity does not belong to was shared with it (delegated)
     const biz = META_ID.test(String(x?.business?.id ?? '')) ? String(x.business.id) : null;
-    const s = acct(x, !biz || bizIds.has(biz) ? 'OWNED' : 'AGENCY_ACCESS', biz);
+    const s = !biz ? acct(x, 'OWNED', null, 'personal') : bizIds.has(biz) ? acct(x, 'OWNED', biz, 'business', biz) : acct(x, 'AGENCY_ACCESS', biz, 'delegated', biz);
     if (s) seen.push(s);
   }));
   await tryEdge('me/accounts?fields=id,name,access_token,tasks,instagram_business_account{id,username}&limit=100', (rows) => rows.forEach((x) => {
@@ -176,9 +236,15 @@ export async function discoverAssets(db: Db, companyId: string, token: string, n
     if (META_ID.test(String(ig?.id ?? ''))) seen.push({ kind: 'instagram', id: String(ig.id), name: String(ig.username ?? ''), access: known?.access ?? 'OWNED', parentId: String(x.id) });
   }));
   const assets = mergeSightings(seen);
-  const stats = { businesses: businesses.length, adAccounts: 0, pages: 0, instagram: 0, claimedElsewhere: 0, revoked: 0 };
+  const stats = { businesses: businesses.length, adAccounts: 0, pages: 0, instagram: 0, claimedElsewhere: 0, displaced: 0, revoked: 0 };
+  const conflicts: Parameters<typeof recordConflict>[1][] = [];
   await db.tx(async (q) => {
     await q.query(`SELECT pg_advisory_xact_lock(hashtext('meta_agency_discover:' || $1))`, [companyId]);
+    // every ad account this pass may claim is locked for the rest of the transaction, in one fixed order (no deadlock
+    // between two companies' passes): two companies claiming the same account at once are decided one after the other
+    // by the rules below, never by a unique-index failure (meta_assets_ad_account_claim stays as the last guard)
+    const claimable = [...new Set(assets.filter((a) => a.kind === 'ad_account' && (a.access === 'OWNED' || a.access === 'AGENCY_ACCESS')).map((a) => a.id))].sort();
+    for (const id of claimable) await q.query(`SELECT pg_advisory_xact_lock(hashtextextended('meta_ad_account:' || $1, 0))`, [id]);
     for (const b of businesses) {
       await q.query(`INSERT INTO meta_businesses (company_id, connection_id, business_id, name, verification, access, last_seen_at)
           VALUES ($1,$2,$3,$4,$5,'OWNED',$6) ON CONFLICT (company_id, business_id) DO UPDATE SET name = EXCLUDED.name,
@@ -188,28 +254,55 @@ export async function discoverAssets(db: Db, companyId: string, token: string, n
     for (const a of assets) {
       stats[a.kind === 'ad_account' ? 'adAccounts' : a.kind === 'page' ? 'pages' : 'instagram']++;
       let access = a.access;
+      let note: string | null = null;
       if (a.kind === 'ad_account' && (access === 'OWNED' || access === 'AGENCY_ACCESS')) {
-        // the ad account is ONE company's (meta_assets_ad_account_claim): taken by another company → unavailable here
-        const other = await one(q, `SELECT 1 FROM meta_assets WHERE kind = 'ad_account' AND external_id = $1 AND company_id <> $2
-            AND access IN ('OWNED', 'AGENCY_ACCESS')`, [a.id, companyId]);
-        if (other) { access = 'UNAVAILABLE'; stats.claimedElsewhere++; }
+        // an ad account is held by ONE company. The current holder keeps it unless this company is its verified owner and
+        // the holder only has partner access; between equal ranks the earlier claim stays (deterministic) and this
+        // attempt is a conflict for review. Nothing of the holder's — campaigns, leads, attribution — is reassigned.
+        const holder = await one(q, `SELECT id, company_id, ownership, access FROM meta_assets WHERE kind = 'ad_account' AND external_id = $1 AND company_id <> $2
+            AND access IN ('OWNED', 'AGENCY_ACCESS') FOR UPDATE`, [a.id, companyId]);
+        if (holder) {
+          const mine = claimRank({ ownership: a.ownership, access });
+          if (mine > claimRank(holder)) {
+            await q.query(`UPDATE meta_assets SET access = 'UNAVAILABLE', released_at = $2, release_reason = 'displaced_by_owner',
+                last_error = 'owned by another VALUNIVO company (its verified owner)' WHERE id = $1`, [holder.id, now]);
+            await q.query(`UPDATE meta_ad_campaigns SET external_access = 'lost', updated_at = $3 WHERE company_id = $1 AND ad_account_id = $2`, [holder.company_id, holder.id, now]);
+            await audit(q, null, 'meta_agency.claim_displaced', 'meta_asset', holder.id, { company: holder.company_id, access: holder.access },
+              { company: holder.company_id, displacedBy: companyId, account: a.id });
+            conflicts.push({ kind: 'ad_account_displaced', externalId: a.id, claimant: holder.company_id, holder: companyId,
+              details: { holderOwnership: a.ownership ?? null, displacedOwnership: holder.ownership ?? null } });
+            stats.displaced++;
+          } else {
+            access = 'UNAVAILABLE'; note = 'used by another VALUNIVO company'; stats.claimedElsewhere++;
+            conflicts.push({ kind: 'ad_account_claim', externalId: a.id, claimant: companyId, holder: holder.company_id,
+              details: { claimantOwnership: a.ownership ?? null, holderOwnership: holder.ownership ?? null } });
+          }
+        }
       }
+      const claims = access === 'OWNED' || access === 'AGENCY_ACCESS';
       await q.query(`INSERT INTO meta_assets (company_id, connection_id, kind, external_id, name, business_id, parent_external_id, access, tasks,
-            currency, timezone_name, account_status, page_token, last_verified_at, last_error)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+            currency, timezone_name, account_status, page_token, last_verified_at, last_error, ownership, owner_business_id)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
           ON CONFLICT (company_id, kind, external_id) DO UPDATE SET connection_id = EXCLUDED.connection_id, name = EXCLUDED.name,
             business_id = COALESCE(EXCLUDED.business_id, meta_assets.business_id), parent_external_id = COALESCE(EXCLUDED.parent_external_id, meta_assets.parent_external_id),
             access = EXCLUDED.access, tasks = EXCLUDED.tasks, currency = COALESCE(EXCLUDED.currency, meta_assets.currency),
             timezone_name = COALESCE(EXCLUDED.timezone_name, meta_assets.timezone_name), account_status = EXCLUDED.account_status,
-            page_token = COALESCE(EXCLUDED.page_token, meta_assets.page_token), last_verified_at = EXCLUDED.last_verified_at, last_error = EXCLUDED.last_error`,
+            page_token = COALESCE(EXCLUDED.page_token, meta_assets.page_token), last_verified_at = EXCLUDED.last_verified_at, last_error = EXCLUDED.last_error,
+            ownership = EXCLUDED.ownership, owner_business_id = COALESCE(EXCLUDED.owner_business_id, meta_assets.owner_business_id),
+            -- a claim held again starts afresh; one refused keeps the record of why an earlier claim ended
+            released_at = CASE WHEN $18::boolean THEN NULL ELSE meta_assets.released_at END,
+            release_reason = CASE WHEN $18::boolean THEN NULL ELSE meta_assets.release_reason END`,
         [companyId, conn.id, a.kind, a.id, a.name.slice(0, 300), a.businessId ?? null, a.parentId ?? null, access, a.tasks ?? [], a.currency ?? null,
           a.timezone ?? null, a.accountStatus ?? null, a.kind === 'page' && a.pageToken ? seal(a.pageToken) : null, now,
-          access === 'UNAVAILABLE' && a.access !== 'UNAVAILABLE' ? 'used by another VALUNIVO company' : null]);
+          note, a.kind === 'ad_account' ? a.ownership ?? null : null, a.kind === 'ad_account' ? a.ownerBusinessId ?? null : null, claims]);
     }
     if (complete) {
       // only a complete pass may conclude that access was taken away
       const keys = assets.map((a) => `${a.kind}:${a.id}`);
-      const gone = (await q.query(`UPDATE meta_assets SET access = 'REVOKED', page_token = NULL, leadgen_subscribed = false, last_verified_at = $3
+      // Meta no longer grants it (a COMPLETE pass did not see it): the claim ends — released, its history kept
+      const gone = (await q.query(`UPDATE meta_assets SET access = 'REVOKED', page_token = NULL, leadgen_subscribed = false, last_verified_at = $3,
+            released_at = CASE WHEN access IN ('OWNED', 'AGENCY_ACCESS', 'PENDING') THEN $3 ELSE released_at END,
+            release_reason = CASE WHEN access IN ('OWNED', 'AGENCY_ACCESS', 'PENDING') THEN 'access_removed' ELSE release_reason END
           WHERE company_id = $1 AND access <> 'REVOKED' AND NOT ((kind || ':' || external_id) = ANY($2::text[])) RETURNING id, kind, external_id`, [companyId, keys, now])).rows;
       stats.revoked = gone.length;
       // a campaign of a revoked ad account: its external access is lost (history kept)
@@ -219,6 +312,8 @@ export async function discoverAssets(db: Db, companyId: string, token: string, n
     await q.query(`UPDATE meta_connections SET last_discovery_at = $2, last_error = $3, updated_at = $2 WHERE company_id = $1`,
       [companyId, now, errors.length ? errors.at(-1)!.slice(0, 300) : null]);
   });
+  // recorded once the pass is committed (a conflict never rolls a discovery back)
+  for (const c of conflicts) await recordConflict(db, c, now);
   return { complete, errors: [...new Set(errors)].slice(0, 5), ...stats };
 }
 
@@ -472,28 +567,68 @@ export async function publishCampaign(x: PubCtx, p: { companyId: string; userId:
       await db.query(`UPDATE meta_ad_sets SET meta_status = 'ACTIVE' WHERE company_id = $1 AND campaign_id = $2`, [p.companyId, id]);
       lifecycle = 'ACTIVE';
     }
+    // the campaign exists on Meta now whatever happens to the lead link: a link the office / another company's mapping
+    // stands in the way of is left out (savepoint) and becomes a conflict for review — the publish itself stands
+    let refused: MappingConflict | null = null;
     await db.tx(async (q) => {
       await q.query(`UPDATE meta_ad_campaigns SET lifecycle = $3, meta_status = $4, published_at = $5, publishing_since = NULL, last_error = NULL, updated_at = $5
           WHERE id = $1 AND company_id = $2`, [id, p.companyId, lifecycle, lifecycle === 'ACTIVE' ? 'ACTIVE' : 'PAUSED', x.now()]);
-      if (c.lead_campaign_id) await linkLeadCampaign(q, p.companyId, c.lead_campaign_id, metaCampaign!);
-      await auditCo(q, p, 'published', 'meta_ad_campaign', id, undefined, { metaCampaignId: metaCampaign, created, lifecycle });
+      if (c.lead_campaign_id) {
+        await q.query('SAVEPOINT lead_link');
+        try { await linkLeadCampaign(q, p.companyId, c.lead_campaign_id, metaCampaign!); await q.query('RELEASE SAVEPOINT lead_link'); }
+        catch (e) { if (!(e instanceof MappingConflict)) throw e; await q.query('ROLLBACK TO SAVEPOINT lead_link'); refused = e; }
+      }
+      await auditCo(q, p, 'published', 'meta_ad_campaign', id, undefined, { metaCampaignId: metaCampaign, created, lifecycle, leadLink: refused ? 'conflict' : c.lead_campaign_id ? 'linked' : null });
     });
-    await endJob(db, job, 'succeeded', { created }, null, x.now());
-    return { ok: true as const, lifecycle, metaCampaignId: metaCampaign, created };
+    const leadLink = refused ? { linked: false, conflictId: await recordConflict(db, { kind: 'lead_mapping', externalId: metaCampaign!, claimant: p.companyId,
+      holder: (refused as MappingConflict).holderCompany, claimantLeadCampaign: c.lead_campaign_id, holderLeadCampaign: (refused as MappingConflict).holderLeadCampaign,
+      details: { via: 'publish' } }, x.now()) } : null;
+    await endJob(db, job, 'succeeded', { created, leadLinkConflict: !!refused }, null, x.now());
+    return { ok: true as const, lifecycle, metaCampaignId: metaCampaign, created, ...(leadLink ? { leadLink } : {}) };
   } catch (e: any) {
     await endJob(db, job, 'failed', { created, outcomeUnknown: outcomeUnknown(e) }, safeMetaError(e), x.now());
     return fail(e);
   }
 }
 
-/** the Meta campaign feeds the company's CRM campaign: its leads land there (meta_sync.ts takeMetaLead) */
+/**
+ * A Meta campaign's leads are already routed by a CRM campaign that is not this company's (the office's — no marketing
+ * company — or another company's). Thrown inside the transaction so the whole operation is rolled back; the caller
+ * records the conflict afterwards (recordConflict) and answers 409. Never names the other company to the caller.
+ */
+export class MappingConflict extends Error {
+  constructor(readonly metaCampaignId: string, readonly leadCampaignId: string, readonly holderLeadCampaign: string, readonly holderCompany: string | null) {
+    super('lead_mapping_conflict');
+  }
+}
+
+/**
+ * The Meta campaign feeds the company's CRM campaign: its leads land there (meta_sync.ts takeMetaLead). Every CRM campaign
+ * that maps it is looked at first (under a per-Meta-campaign lock): one of the company's OWN is freed (a Meta campaign
+ * feeds one CRM campaign); one of the office's or another company's — active or not — is never touched: MappingConflict.
+ * Historical leads and their attribution are never changed here.
+ */
 async function linkLeadCampaign(q: Q, companyId: string, leadCampaignId: string, metaCampaignId: string) {
+  await q.query(`SELECT pg_advisory_xact_lock(hashtextextended('meta_campaign_link:' || $1, 0))`, [metaCampaignId]);
   const lc = await one(q, `SELECT id FROM lead_campaigns WHERE id = $1 AND marketing_company_id = $2 FOR UPDATE`, [leadCampaignId, companyId]);
   if (!lc) throw forbidden('الحملة دي مش بتاعة الشركة');
-  // a Meta campaign feeds ONE CRM campaign: freed from any other first (only the company's own — another company's
-  // cannot hold it: meta_ad_campaigns_meta makes the Meta campaign this company's)
-  await q.query(`UPDATE lead_campaigns SET meta_campaign_ids = array_remove(meta_campaign_ids, $2) WHERE $2 = ANY(meta_campaign_ids) AND id <> $1`, [leadCampaignId, metaCampaignId]);
+  const holders = (await q.query(`SELECT id, marketing_company_id FROM lead_campaigns WHERE $1 = ANY(meta_campaign_ids) AND id <> $2 ORDER BY id FOR UPDATE`,
+    [metaCampaignId, leadCampaignId])).rows;
+  const foreign = holders.find((h) => h.marketing_company_id !== companyId);
+  if (foreign) throw new MappingConflict(metaCampaignId, leadCampaignId, foreign.id, foreign.marketing_company_id ?? null);
+  if (holders.length) {
+    await q.query(`UPDATE lead_campaigns SET meta_campaign_ids = array_remove(meta_campaign_ids, $2) WHERE id = ANY($1::uuid[]) AND marketing_company_id = $3`,
+      [holders.map((h) => h.id), metaCampaignId, companyId]);
+  }
   await q.query(`UPDATE lead_campaigns SET meta_campaign_ids = array_append(meta_campaign_ids, $2) WHERE id = $1 AND NOT ($2 = ANY(meta_campaign_ids))`, [leadCampaignId, metaCampaignId]);
+}
+
+/** a refused link → its open conflict (recorded after the rollback) and the 409 the company sees */
+async function mappingRefused(db: Db, companyId: string, e: MappingConflict, now: Date, via: string): Promise<AppError> {
+  const id = await recordConflict(db, { kind: 'lead_mapping', externalId: e.metaCampaignId, claimant: companyId, holder: e.holderCompany,
+    claimantLeadCampaign: e.leadCampaignId, holderLeadCampaign: e.holderLeadCampaign, details: { via } }, now);
+  return new AppError('conflict', 'حملة Meta دي مربوطة بحملة CRM تانية مش بتاعة الشركة — اتسجّلت للمراجعة عند الإدارة، وما اتغيرش أي حاجة',
+    { reason: 'lead_mapping_conflict', conflictId: id, metaCampaignId: e.metaCampaignId, holder: e.holderCompany ? 'another_company' : 'office' });
 }
 
 // ------------------------------------------------------------------ import / sync from Meta
@@ -511,27 +646,37 @@ export async function importAccount(db: Db, companyId: string, assetId: string, 
   const acct = await one(db, `SELECT * FROM meta_assets WHERE id = $1 AND company_id = $2 AND kind = 'ad_account'`, [assetId, companyId]);
   if (!acct) throw notFound('حساب الإعلانات مش موجود');
   if (!usableForAds(acct)) throw conflict('حساب الإعلانات ده مش متاح للشركة دلوقتي');
-  const stats = { imported: 0, updated: 0, unchanged: 0, managedElsewhere: 0, adSets: 0, ads: 0 };
+  const stats = { imported: 0, updated: 0, unchanged: 0, managedElsewhere: 0, tookOver: 0, leadMappingConflicts: 0, adSets: 0, ads: 0 };
   const list = await allOf(`act_${acct.external_id}/campaigns?fields=${CAMPAIGN_FIELDS}&limit=100`, token, 20);
   const only = opts.only ? new Set(opts.only) : null;
   for (const m of list.data) {
     if (opts.budget && !opts.budget.left()) return { ...stats, complete: false };
     const mid = String(m?.id ?? '');
     if (!META_ID.test(mid) || (only && !only.has(mid))) continue;
-    const elsewhere = await one(db, `SELECT 1 FROM meta_ad_campaigns WHERE meta_campaign_id = $1 AND company_id <> $2`, [mid, companyId]);
-    if (elsewhere) { stats.managedElsewhere++; continue; }
     const updated = metaTime(m.updated_time);
     const old = await one(db, `SELECT id, meta_updated_time, ad_account_id FROM meta_ad_campaigns WHERE meta_campaign_id = $1 AND company_id = $2`, [mid, companyId]);
     const fresh = !old || !old.meta_updated_time || !updated || updated.getTime() !== new Date(old.meta_updated_time).getTime();
     const lc = lifecycleFromMeta(m.status, m.effective_status);
-    const row = await db.tx(async (q) => {
+    let row: any;
+    try { row = await db.tx(async (q) => {
       await q.query(`SELECT pg_advisory_xact_lock(hashtext('meta_campaign:' || $1))`, [mid]);
-      if (await one(q, `SELECT 1 FROM meta_ad_campaigns WHERE meta_campaign_id = $1 AND company_id <> $2`, [mid, companyId])) return null;
+      // Another company's CURRENT record of this Meta campaign. It follows the ad account's claim, not who imported first:
+      // while that company still holds the account it keeps the campaign (a conflict for review — this company should not
+      // even reach it); once its claim has ended (released / displaced / revoked) its record is kept as history
+      // (superseded) and this company — which holds the account now — takes the campaign over. Its leads' routing
+      // (lead_campaigns) and attribution are NOT moved (F-1): a link asked for here is refused if they stand in the way.
+      const other = await one(q, `SELECT c.id, c.company_id, (${HELD}) AS held FROM meta_ad_campaigns c
+          WHERE c.meta_campaign_id = $1 AND c.company_id <> $2 AND c.superseded_at IS NULL FOR UPDATE OF c`, [mid, companyId]);
+      if (other?.held) return { held: other.company_id };
+      if (other) {
+        await q.query(`UPDATE meta_ad_campaigns SET superseded_at = $2, external_access = 'lost', updated_at = $2 WHERE id = $1`, [other.id, now]);
+      }
       const r = await one(q, `INSERT INTO meta_ad_campaigns (company_id, ad_account_id, project_id, lead_campaign_id, meta_campaign_id, origin, lifecycle, name, objective,
             special_ad_categories, buying_type, daily_budget, lifetime_budget, bid_strategy, meta_status, effective_status, meta_created_time, meta_updated_time,
             last_synced_at, created_by_user, external_access)
           VALUES ($1,$2,$3,$4,$5,'imported',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'ok')
-          ON CONFLICT (meta_campaign_id) WHERE meta_campaign_id IS NOT NULL DO UPDATE SET name = EXCLUDED.name, objective = EXCLUDED.objective,
+          ON CONFLICT (company_id, meta_campaign_id) WHERE meta_campaign_id IS NOT NULL DO UPDATE SET name = EXCLUDED.name, objective = EXCLUDED.objective,
+            superseded_at = NULL, superseded_by = NULL,
             special_ad_categories = EXCLUDED.special_ad_categories, daily_budget = EXCLUDED.daily_budget, lifetime_budget = EXCLUDED.lifetime_budget,
             bid_strategy = EXCLUDED.bid_strategy, meta_status = EXCLUDED.meta_status, effective_status = EXCLUDED.effective_status,
             meta_updated_time = EXCLUDED.meta_updated_time, last_synced_at = EXCLUDED.last_synced_at,
@@ -548,9 +693,27 @@ export async function importAccount(db: Db, companyId: string, assetId: string, 
           m.buying_type ? String(m.buying_type) : null, intOrNull(m.daily_budget), intOrNull(m.lifetime_budget), m.bid_strategy ? String(m.bid_strategy) : null,
           m.status ? String(m.status) : null, m.effective_status ? String(m.effective_status) : null, metaTime(m.created_time), updated, now, opts.userId ?? null]);
       if (r?.inserted) await auditCo(q, { companyId, userId: opts.userId ?? null }, 'campaign_imported', 'meta_ad_campaign', r.id, undefined, { metaCampaignId: mid });
-      if (r?.lead_campaign_id) await linkLeadCampaign(q, companyId, r.lead_campaign_id, mid);
+      if (other && r) {
+        await q.query(`UPDATE meta_ad_campaigns SET superseded_by = $2 WHERE id = $1`, [other.id, r.id]);
+        await audit(q, null, 'meta_agency.campaign_superseded', 'meta_ad_campaign', other.id, { company: other.company_id },
+          { company: other.company_id, metaCampaignId: mid, nowHeldBy: companyId, record: r.id });
+        stats.tookOver++;
+      }
+      // linked when this import asks for it, or the first time the campaign comes in with one; a refresh never re-links
+      if (r?.lead_campaign_id && (r.inserted || opts.leadCampaignId)) await linkLeadCampaign(q, companyId, r.lead_campaign_id, mid);
       return r;
-    });
+    }); } catch (e) {
+      if (!(e instanceof MappingConflict)) throw e;
+      // the whole campaign is left as it was (nothing imported, nothing superseded) — a conflict for review
+      await mappingRefused(db, companyId, e, now, 'import');
+      stats.leadMappingConflicts++;
+      continue;
+    }
+    if (row?.held) {
+      stats.managedElsewhere++;
+      await recordConflict(db, { kind: 'campaign_held', externalId: mid, claimant: companyId, holder: row.held, details: { account: acct.external_id } }, now);
+      continue;
+    }
     if (!row) { stats.managedElsewhere++; continue; }
     if (row.inserted) stats.imported++; else if (fresh) stats.updated++; else stats.unchanged++;
     if (fresh) {
@@ -569,7 +732,7 @@ async function importChildren(db: Db, companyId: string, campaignRow: string, me
     const r = await one(db, `INSERT INTO meta_ad_sets (company_id, campaign_id, meta_adset_id, name, optimization_goal, billing_event, bid_strategy, bid_amount,
           destination_type, daily_budget, lifetime_budget, start_time, end_time, targeting, promoted_object, meta_status, effective_status, last_synced_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-        ON CONFLICT (meta_adset_id) WHERE meta_adset_id IS NOT NULL DO UPDATE SET name = EXCLUDED.name, optimization_goal = EXCLUDED.optimization_goal,
+        ON CONFLICT (company_id, meta_adset_id) WHERE meta_adset_id IS NOT NULL DO UPDATE SET name = EXCLUDED.name, optimization_goal = EXCLUDED.optimization_goal,
           billing_event = EXCLUDED.billing_event, bid_strategy = EXCLUDED.bid_strategy, bid_amount = EXCLUDED.bid_amount, destination_type = EXCLUDED.destination_type,
           daily_budget = EXCLUDED.daily_budget, lifetime_budget = EXCLUDED.lifetime_budget, start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time,
           targeting = EXCLUDED.targeting, promoted_object = EXCLUDED.promoted_object, meta_status = EXCLUDED.meta_status, effective_status = EXCLUDED.effective_status,
@@ -588,7 +751,7 @@ async function importChildren(db: Db, companyId: string, campaignRow: string, me
     if (!META_ID.test(String(a?.id)) || !set) continue;
     await db.query(`INSERT INTO meta_ads (company_id, ad_set_id, meta_ad_id, meta_creative_id, name, meta_status, effective_status, last_synced_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-        ON CONFLICT (meta_ad_id) WHERE meta_ad_id IS NOT NULL DO UPDATE SET ad_set_id = EXCLUDED.ad_set_id, meta_creative_id = EXCLUDED.meta_creative_id,
+        ON CONFLICT (company_id, meta_ad_id) WHERE meta_ad_id IS NOT NULL DO UPDATE SET ad_set_id = EXCLUDED.ad_set_id, meta_creative_id = EXCLUDED.meta_creative_id,
           name = EXCLUDED.name, meta_status = EXCLUDED.meta_status, effective_status = EXCLUDED.effective_status, last_synced_at = EXCLUDED.last_synced_at,
           updated_at = EXCLUDED.last_synced_at
         WHERE meta_ads.company_id = EXCLUDED.company_id`,
@@ -601,8 +764,12 @@ async function importChildren(db: Db, companyId: string, campaignRow: string, me
 
 /** every campaign of the company that exists on Meta: its state from Meta; access lost when Meta refuses it */
 export async function syncCompanyCampaigns(db: Db, companyId: string, token: string, now: Date, budget: Budget) {
+  // only what the company still holds (123): a campaign on an ad account whose claim ended, or a record superseded by
+  // the company that holds the account now, is history — never read or refreshed with this company's token
+  await db.query(`UPDATE meta_ad_campaigns c SET external_access = 'lost', updated_at = $2 WHERE c.company_id = $1 AND c.meta_campaign_id IS NOT NULL
+      AND c.external_access <> 'lost' AND NOT (${HELD})`, [companyId, now]);
   const rows = (await db.query(`SELECT c.id, c.meta_campaign_id, c.meta_updated_time, c.lifecycle, a.external_id AS account FROM meta_ad_campaigns c
-      JOIN meta_assets a ON a.id = c.ad_account_id WHERE c.company_id = $1 AND c.meta_campaign_id IS NOT NULL AND c.lifecycle <> 'PUBLISHING'
+      JOIN meta_assets a ON a.id = c.ad_account_id WHERE c.company_id = $1 AND c.meta_campaign_id IS NOT NULL AND c.lifecycle <> 'PUBLISHING' AND ${HELD}
       ORDER BY c.last_synced_at NULLS FIRST LIMIT 100`, [companyId])).rows;
   let complete = true; let changed = 0; let lost = 0; const errors: string[] = [];
   for (const c of rows) {
@@ -635,7 +802,7 @@ export async function syncCompanyCampaigns(db: Db, companyId: string, token: str
  */
 export async function syncCompanyLeads(db: Db, companyId: string, token: string, now: Date, budget: Budget) {
   const rows = (await db.query(`SELECT c.meta_campaign_id, lc.meta_synced_at FROM meta_ad_campaigns c JOIN lead_campaigns lc ON lc.id = c.lead_campaign_id
-      WHERE c.company_id = $1 AND lc.marketing_company_id = $1 AND lc.active AND c.meta_campaign_id IS NOT NULL AND c.external_access <> 'lost'`, [companyId])).rows;
+      WHERE c.company_id = $1 AND lc.marketing_company_id = $1 AND lc.active AND c.meta_campaign_id IS NOT NULL AND c.external_access <> 'lost' AND ${HELD}`, [companyId])).rows;
   let added = 0; let complete = true; const errors: string[] = []; const rejected: string[] = [];
   for (const r of rows) {
     const since = r.meta_synced_at ? new Date(r.meta_synced_at).getTime() - 3_600_000 : now.getTime() - 90 * 86_400_000;
@@ -666,8 +833,8 @@ export async function syncCompanyInsights(db: Db, companyId: string, token: stri
   const until = day(new Date(now.getTime() - 86_400_000));
   const last = (await one(db, `SELECT max(day) AS d FROM meta_agency_insights_daily WHERE company_id = $1`, [companyId]))?.d;
   const since = last ? day(new Date(Date.parse(`${last}T00:00:00Z`) - 3 * 86_400_000)) : day(new Date(now.getTime() - 28 * 86_400_000));
-  const ids = (await db.query(`SELECT meta_campaign_id FROM meta_ad_campaigns WHERE company_id = $1 AND meta_campaign_id IS NOT NULL AND external_access <> 'lost'
-      AND (lifecycle IN ('ACTIVE', 'PAUSED') OR updated_at > $2::timestamptz - interval '30 days')`, [companyId, now])).rows.map((r) => String(r.meta_campaign_id));
+  const ids = (await db.query(`SELECT c.meta_campaign_id FROM meta_ad_campaigns c WHERE c.company_id = $1 AND c.meta_campaign_id IS NOT NULL AND c.external_access <> 'lost'
+      AND ${HELD} AND (c.lifecycle IN ('ACTIVE', 'PAUSED') OR c.updated_at > $2::timestamptz - interval '30 days')`, [companyId, now])).rows.map((r) => String(r.meta_campaign_id));
   let stored = 0; let complete = true; const errors: string[] = [];
   const range = encodeURIComponent(JSON.stringify({ since, until }));
   for (const cid of ids) {
@@ -794,7 +961,9 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
   };
   const assetShape = (a: any) => ({ id: a.id, kind: a.kind, externalId: a.external_id, name: a.name, access: a.access, businessId: a.business_id,
     parentId: a.parent_external_id, tasks: a.tasks ?? [], currency: a.currency, timezone: a.timezone_name, accountStatus: a.account_status,
-    usable: usableForAds(a), leadgenSubscribed: a.leadgen_subscribed, lastVerifiedAt: iso(a.last_verified_at), lastError: a.last_error });
+    usable: usableForAds(a), leadgenSubscribed: a.leadgen_subscribed, lastVerifiedAt: iso(a.last_verified_at), lastError: a.last_error,
+    // 123: how the company holds it (business / personal owner, or delegated partner access) and why a claim ended
+    ownership: a.ownership ?? null, releasedAt: iso(a.released_at), releaseReason: a.release_reason ?? null });
 
   // ---------------------------------------------------------------- connection
   r.get('/partner/meta-ads/connection', async (req) => {
@@ -866,8 +1035,9 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
     const now = clock();
     await db.tx(async (q) => {
       await q.query(`UPDATE meta_connections SET status = 'disconnected', access_token = NULL, meta_user_hash = NULL, disconnected_at = $2, updated_at = $2 WHERE id = $1`, [conn.id, now]);
-      await q.query(`UPDATE meta_assets SET page_token = NULL, leadgen_subscribed = false WHERE connection_id = $1`, [conn.id]);
-      await auditCo(q, p, 'disconnected', 'meta_connection', conn.id, undefined, { revokedAtMeta });
+      // a deliberate withdrawal: the company's claims end (released) — its campaigns, leads and audit stay
+      const released = await releaseConnectionAssets(q, conn.id, 'disconnected', now);
+      await auditCo(q, p, 'disconnected', 'meta_connection', conn.id, undefined, { revokedAtMeta, released });
     });
     return ok({ ok: true, revokedAtMeta });
   });
@@ -965,7 +1135,7 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
     try {
       const list = await allOf(`act_${acct.external_id}/campaigns?fields=id,name,objective,status,effective_status,updated_time&limit=100`, token, 10);
       const ids = list.data.map((m) => String(m?.id ?? '')).filter((x) => META_ID.test(x));
-      const known = new Map((await db.query(`SELECT meta_campaign_id, company_id = $2 AS mine, id FROM meta_ad_campaigns WHERE meta_campaign_id = ANY($1::text[])`, [ids, p.companyId])).rows
+      const known = new Map((await db.query(`SELECT meta_campaign_id, company_id = $2 AS mine, id FROM meta_ad_campaigns WHERE meta_campaign_id = ANY($1::text[]) AND superseded_at IS NULL`, [ids, p.companyId])).rows
         .map((x) => [x.meta_campaign_id, x]));
       return ok({ complete: list.complete, campaigns: list.data.filter((m) => META_ID.test(String(m?.id))).map((m) => {
         const k = known.get(String(m.id));
@@ -985,6 +1155,18 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
     if (b.metaCampaignIds !== undefined) {
       if (!Array.isArray(b.metaCampaignIds) || b.metaCampaignIds.length > 200 || b.metaCampaignIds.some((x) => !META_ID.test(String(x)))) throw invalid('metaCampaignIds', { field: 'metaCampaignIds' });
       only = b.metaCampaignIds.map(String);
+    }
+    // the chosen Meta campaigns' leads already routed by the office's or another company's CRM campaign: the import is
+    // refused before anything is read or written, each one recorded for review (F-1)
+    if (lc && only) {
+      const hits = (await db.query(`SELECT m, lc.id, lc.marketing_company_id FROM lead_campaigns lc, unnest(lc.meta_campaign_ids) m
+          WHERE m = ANY($1::text[]) AND lc.id <> $2 AND lc.marketing_company_id IS DISTINCT FROM $3 ORDER BY m`, [only, lc, p.companyId])).rows;
+      if (hits.length) {
+        const now = clock();
+        const errs = [];
+        for (const h of hits) errs.push(await mappingRefused(db, p.companyId, new MappingConflict(h.m, lc, h.id, h.marketing_company_id ?? null), now, 'import'));
+        throw new AppError('conflict', errs[0].message, { reason: 'lead_mapping_conflict', conflicts: errs.map((e: any) => e.details) });
+      }
     }
     const token = await tokenOr409(p);
     const job = await startJob(db, p.companyId, 'import', p.userId);
@@ -1234,6 +1416,18 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
     return ok({ ...out, campaign: campaignShape(await mine(p, c.id)) }, out.ok ? 200 : 502);
   });
 
+  /**
+   * A live change on Meta only while the company still holds the campaign's ad account and the record is current (123):
+   * once the claim ended or another company took the campaign over, the record is history here.
+   */
+  const stillHeld = async (p: Who, level: string, row: any) => {
+    const campaignId = level === 'campaigns' ? row.id : level === 'adsets' ? row.campaign_id
+      : (await one(db, `SELECT campaign_id FROM meta_ad_sets WHERE id = $1 AND company_id = $2`, [row.ad_set_id, p.companyId]))?.campaign_id;
+    if (!campaignId || !(await one(db, `SELECT 1 FROM meta_ad_campaigns c WHERE c.id = $1 AND c.company_id = $2 AND ${HELD}`, [campaignId, p.companyId]))) {
+      throw new AppError('conflict', 'حساب الإعلانات بتاع الحملة دي مش متاح للشركة دلوقتي (الحملة محفوظة كسجل بس)', { reason: 'account_not_held' });
+    }
+  };
+
   /** pause / resume / archive a campaign, ad set or ad that exists on Meta: Meta first, then the record */
   r.post('/partner/meta-ads/:level/:id/status', async (req) => {
     const p = await who(req);   // signed in first: an anonymous caller is told 401 whatever the path
@@ -1255,6 +1449,7 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
     }
     if (!row[col]) throw conflict('لسه ما اتنشرش على Meta');
     if (level === 'campaigns' && row.lifecycle === 'PUBLISHING') throw conflict('النشر شغال');
+    await stillHeld(p, level, row);
     const token = await tokenOr409(p);
     try { await post(row[col], token, { status }); } catch (e) { throw metaFail(e); }
     const now = clock();
@@ -1280,6 +1475,7 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
     const row = await one(db, `SELECT * FROM ${table} WHERE id = $1 AND company_id = $2`, [req.params.id, p.companyId]);
     if (!row) throw notFound();
     if (!row[col]) throw conflict('لسه ما اتنشرش على Meta — عدّل المسودة');
+    await stillHeld(p, level, row);
     const b = obj(req.body);
     const set: Record<string, unknown> = {};
     if (b.name !== undefined) { const n = String(b.name ?? '').trim(); if (!n || n.length > 400) throw invalid('الاسم', { field: 'name' }); set.name = n; }
@@ -1308,8 +1504,9 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
     const b = obj(req.body);
     const projectId = b.projectId === undefined ? undefined : await project(b.projectId);
     const lc = b.leadCampaignId === undefined ? undefined : await leadCampaign(p, b.leadCampaignId);
-    await db.tx(async (q) => {
+    try { await db.tx(async (q) => {
       const c = await mine(p, req.params.id, true, q);
+      if (c.superseded_at) throw conflict('الحملة دي بقت عند شركة تانية بتمسك حساب الإعلانات — السجل للتاريخ بس');
       if (projectId !== undefined) await q.query(`UPDATE meta_ad_campaigns SET project_id = $3 WHERE id = $1 AND company_id = $2`, [c.id, p.companyId, projectId]);
       if (lc !== undefined) {
         if (c.lead_campaign_id && c.meta_campaign_id && c.lead_campaign_id !== lc) {
@@ -1319,7 +1516,11 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
         if (lc && c.meta_campaign_id) await linkLeadCampaign(q, p.companyId, lc, c.meta_campaign_id);
       }
       await auditCo(q, p, 'campaign_linked', 'meta_ad_campaign', c.id, { projectId: c.project_id, leadCampaignId: c.lead_campaign_id }, { projectId, leadCampaignId: lc });
-    });
+    }); } catch (e) {
+      // the office's or another company's CRM campaign maps this Meta campaign: nothing changed (rolled back), reviewed by the office
+      if (e instanceof MappingConflict) throw await mappingRefused(db, p.companyId, e, clock(), 'link');
+      throw e;
+    }
     return ok({ campaign: campaignShape(await mine(p, req.params.id)) });
   });
 
@@ -1415,7 +1616,7 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
              (SELECT count(*)::int FROM leads l WHERE l.meta_campaign_id = crm.meta_campaign_id AND l.attributed_company_id IS NULL) AS leads_unattributed,
              (SELECT count(DISTINCT l.attributed_company_id)::int FROM leads l WHERE l.meta_campaign_id = crm.meta_campaign_id AND l.attributed_company_id IS NOT NULL) AS lead_owners
         FROM crm LEFT JOIN marketing_companies co ON co.id = crm.old_company
-        ${installedNow ? `LEFT JOIN meta_ad_campaigns mc ON mc.meta_campaign_id = crm.meta_campaign_id LEFT JOIN marketing_companies nc ON nc.id = mc.company_id` : ''}
+        ${installedNow ? `LEFT JOIN meta_ad_campaigns mc ON mc.meta_campaign_id = crm.meta_campaign_id AND mc.superseded_at IS NULL LEFT JOIN marketing_companies nc ON nc.id = mc.company_id` : ''}
        ORDER BY crm.active DESC, crm.lead_campaign_name`)).rows;
     const out = rows.map((x) => {
       let state: string; let review = false;
@@ -1436,9 +1637,72 @@ export const metaAgencyModule: Module = (r, { db, clock }) => {
       installed: installedNow,
       office: { connection: office ? { connected: !!office.connected, active: !!office.active } : null,
         pages: officePages.map((p) => ({ id: p.page_id, name: p.name, alsoHeldByCompanies: sharedPages.find((s) => s.external_id === p.page_id)?.companies ?? 0 })) },
+      openConflicts: installedNow ? Number((await one(db, `SELECT count(*)::int AS n FROM meta_ownership_conflicts WHERE status = 'open'`))!.n) : 0,
       campaigns: out, summary: { total: out.length, needsReview: out.filter((x) => x.needsReview).length,
         byState: out.reduce((m: Record<string, number>, x) => ({ ...m, [x.state]: (m[x.state] ?? 0) + 1 }), {}) },
     });
+  });
+
+  /**
+   * Ownership conflicts (123) for the office to review: who asked (claimant), who holds it (holder — the office when null),
+   * what. Nothing was changed when they were recorded.
+   */
+  r.get('/integrations/meta/ownership-conflicts', async (req) => {
+    const a = await authenticate(db, req);
+    if (a.partner || !has(a, 'leads.config')) throw forbidden();
+    if (!(await agencyInstalled(db))) return ok({ installed: false, conflicts: [] });
+    const status = req.query.get('status') === 'resolved' ? 'resolved' : 'open';
+    const rows = (await db.query(`SELECT x.*, cc.name AS claimant_name, hc.name AS holder_name, cl.name AS claimant_lc_name, hl.name AS holder_lc_name
+        FROM meta_ownership_conflicts x JOIN marketing_companies cc ON cc.id = x.claimant_company_id LEFT JOIN marketing_companies hc ON hc.id = x.holder_company_id
+        LEFT JOIN lead_campaigns cl ON cl.id = x.claimant_lead_campaign_id LEFT JOIN lead_campaigns hl ON hl.id = x.holder_lead_campaign_id
+        WHERE x.status = $1 ORDER BY x.last_seen_at DESC LIMIT 300`, [status])).rows;
+    return ok({ installed: true, conflicts: rows.map((x) => ({ id: x.id, kind: x.kind, externalId: x.external_id, status: x.status,
+      claimant: { id: x.claimant_company_id, name: x.claimant_name }, holder: x.holder_company_id ? { id: x.holder_company_id, name: x.holder_name } : 'office',
+      claimantLeadCampaign: x.claimant_lead_campaign_id ? { id: x.claimant_lead_campaign_id, name: x.claimant_lc_name } : null,
+      holderLeadCampaign: x.holder_lead_campaign_id ? { id: x.holder_lead_campaign_id, name: x.holder_lc_name } : null,
+      details: x.details, firstSeenAt: iso(x.first_seen_at), lastSeenAt: iso(x.last_seen_at), resolution: x.resolution, resolutionNote: x.resolution_note,
+      resolvedAt: iso(x.resolved_at) })) });
+  });
+
+  /**
+   * An administrator's decision on a conflict. «acknowledged»: closed, nothing changes. «lead_mapping_transferred» (lead
+   * mappings only): the Meta campaign's FUTURE leads go to the claimant's CRM campaign — the id leaves the holder's CRM
+   * campaign and joins the claimant's, in one transaction, audited with before / after. Historical leads keep their
+   * campaign and attribution (set once, 092). Only when the claimant still holds the Meta campaign (a current record).
+   */
+  r.post('/integrations/meta/ownership-conflicts/:id/resolve', async (req) => {
+    const a = await authenticate(db, req);
+    if (a.partner || !has(a, 'leads.config')) throw forbidden();
+    if (!isUuid(req.params.id) || !(await agencyInstalled(db))) throw notFound();
+    const b = obj(req.body);
+    const decision = String(b.decision ?? '');
+    if (!['acknowledged', 'lead_mapping_transferred'].includes(decision)) throw invalid('decision: acknowledged / lead_mapping_transferred', { field: 'decision' });
+    const note = typeof b.note === 'string' ? b.note.trim().slice(0, 500) : null;
+    const now = clock();
+    await db.tx(async (q) => {
+      const x = await one(q, `SELECT * FROM meta_ownership_conflicts WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!x) throw notFound();
+      if (x.status !== 'open') throw conflict('اتقفل قبل كده');
+      let moved: Record<string, unknown> | undefined;
+      if (decision === 'lead_mapping_transferred') {
+        if (x.kind !== 'lead_mapping' || !x.claimant_lead_campaign_id) throw invalid('النقل لربط حملات CRM بس', { field: 'decision' });
+        if (!note || note.length < 3) throw invalid('اكتب سبب النقل', { field: 'note' });
+        await q.query(`SELECT pg_advisory_xact_lock(hashtextextended('meta_campaign_link:' || $1, 0))`, [x.external_id]);
+        const held = await one(q, `SELECT 1 FROM meta_ad_campaigns c WHERE c.meta_campaign_id = $1 AND c.company_id = $2 AND ${HELD}`, [x.external_id, x.claimant_company_id]);
+        if (!held) throw conflict('الشركة اللي طالبة الربط مش ماسكة حملة Meta دي دلوقتي');
+        const target = await one(q, `SELECT id FROM lead_campaigns WHERE id = $1 AND marketing_company_id = $2 FOR UPDATE`, [x.claimant_lead_campaign_id, x.claimant_company_id]);
+        if (!target) throw conflict('حملة CRM بتاعة الشركة مش موجودة');
+        const from = (await q.query(`UPDATE lead_campaigns SET meta_campaign_ids = array_remove(meta_campaign_ids, $1) WHERE $1 = ANY(meta_campaign_ids) AND id <> $2
+            RETURNING id, marketing_company_id`, [x.external_id, target.id])).rows;
+        await q.query(`UPDATE lead_campaigns SET meta_campaign_ids = array_append(meta_campaign_ids, $2) WHERE id = $1 AND NOT ($2 = ANY(meta_campaign_ids))`, [target.id, x.external_id]);
+        await q.query(`UPDATE meta_ad_campaigns SET lead_campaign_id = $3 WHERE meta_campaign_id = $1 AND company_id = $2 AND superseded_at IS NULL`, [x.external_id, x.claimant_company_id, target.id]);
+        moved = { metaCampaignId: x.external_id, from: from.map((f) => ({ leadCampaign: f.id, company: f.marketing_company_id ?? 'office' })), to: target.id };
+      }
+      await q.query(`UPDATE meta_ownership_conflicts SET status = 'resolved', resolution = $2, resolution_note = $3, resolved_at = $4, resolved_by = $5 WHERE id = $1`,
+        [x.id, decision, note, now, a.id]);
+      await audit(q, a.id, 'meta_agency.conflict_resolved', 'meta_ownership_conflict', x.id, { status: 'open', kind: x.kind }, { decision, note, ...(moved ? { moved } : {}) });
+    });
+    return ok({ ok: true, decision });
   });
 
   r.post('/integrations/meta/agency-sync/run', async (req) => {

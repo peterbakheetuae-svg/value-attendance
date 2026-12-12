@@ -48,7 +48,8 @@ BEGIN
     'company_owners','company_assets',
     'action_otps','partner_email_otps','partner_notifications','meta_seen_campaigns','password_otps',
     'lead_quality_events','lead_campaign_owners','meta_insights_daily','campaign_spend_reports',
-    'meta_project_assets','meta_ad_campaigns','meta_ad_sets','meta_ad_creatives','meta_ads','meta_agency_insights_daily','meta_sync_jobs']
+    'meta_project_assets','meta_ad_campaigns','meta_ad_sets','meta_ad_creatives','meta_ads','meta_agency_insights_daily','meta_sync_jobs',
+      'meta_ownership_conflicts']
   LOOP
     IF to_regclass(t) IS NULL THEN CONTINUE; END IF;
     EXECUTE format('SELECT count(*) FROM %I', t) INTO n;
@@ -65,7 +66,8 @@ DECLARE extra text := '';
 BEGIN
   SELECT COALESCE(string_agg(', ' || quote_ident(t), ''), '') INTO extra
     FROM unnest(ARRAY['lead_quality_events','lead_campaign_owners','meta_insights_daily','campaign_spend_reports',
-      'meta_project_assets','meta_ad_campaigns','meta_ad_sets','meta_ad_creatives','meta_ads','meta_agency_insights_daily','meta_sync_jobs']) t
+      'meta_project_assets','meta_ad_campaigns','meta_ad_sets','meta_ad_creatives','meta_ads','meta_agency_insights_daily','meta_sync_jobs',
+      'meta_ownership_conflicts']) t
     WHERE to_regclass(t) IS NOT NULL;
   EXECUTE 'TRUNCATE cash_attachments, deals, lead_whatsapp, lead_exports, lead_targets, lead_checkins, lead_requests, lead_attachments,
   tasks, lead_referrals, lead_logs, lead_actions, leads, lead_campaigns,

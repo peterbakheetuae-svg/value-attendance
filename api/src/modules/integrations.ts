@@ -607,7 +607,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
    */
   const forgetMetaUser = async (userId: string, why: string) => {
     // the companies this person connected (122) stop using that token, whatever the office's state
-    const companies = await forgetCompanyMetaUser(db, metaUserHash(userId), 'Meta: the app was removed from the account that connected the company — reconnect', clock());
+    const companies = await db.tx((q) => forgetCompanyMetaUser(q, metaUserHash(userId), 'Meta: the app was removed from the account that connected the company — reconnect', clock()));
     const it = await one(db, `SELECT meta_user_hash FROM integrations WHERE source = 'meta'`);
     if (!it?.meta_user_hash || it.meta_user_hash !== metaUserHash(userId)) return companies > 0;
     await db.tx(async (q) => {

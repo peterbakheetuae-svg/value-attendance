@@ -4,8 +4,12 @@ Reviewed: branch `claude/multi-agency-meta`, commit `f675bcaf96d7ff1338790b64648
 (`d4a5323`). Review date: 2026-12-12. Read-only review: no implementation file was changed. This document is the only
 file written.
 
-**Recommendation: NO-GO** (merge blocked by two HIGH findings, F-1 and F-2; the fixes are small and listed in §17).
-Production readiness is a separate and further-off question (§18): nothing here has been run against the real Meta API.
+**Recommendation for `f675bca`: NO-GO** (merge blocked by two HIGH findings, F-1 and F-2; the fixes are small and listed in
+§17). Production readiness is a separate and further-off question (§18): nothing here has been run against the real Meta API.
+
+> **Status update (2026-12-12, after the review):** F-1 and F-2 were remediated on the same branch in a separate commit
+> (migration 123 plus code and tests; F-7 and F-12 were fixed with them). See §20. The findings below are kept exactly as
+> reviewed against `f675bca`. Whether the remediation is sufficient is for the next independent review to confirm.
 
 ---
 
@@ -254,17 +258,17 @@ Verification are all **UNVERIFIED**. Nothing in this branch may be described as 
 
 | ID | Severity | Blocks merge | Confirmed / unverified |
 |---|---|---|---|
-| F-1 | HIGH | yes | confirmed by code inspection |
-| F-2 | HIGH | yes | confirmed by code inspection |
+| F-1 | HIGH | yes | confirmed by code inspection — **remediated, §20** |
+| F-2 | HIGH | yes | confirmed by code inspection — **remediated, §20** |
 | F-3 | MEDIUM | no (before production) | confirmed by code + 091 inspection |
 | F-4 | MEDIUM | no (before production) | confirmed by code inspection |
 | F-5 | MEDIUM | no | confirmed by code inspection |
 | F-6 | MEDIUM | no (before production) | confirmed by code inspection |
-| F-7 | MEDIUM | no | confirmed by code inspection |
+| F-7 | MEDIUM | no | confirmed by code inspection — **remediated with F-2, §20** |
 | F-8 | MEDIUM | no | confirmed in code; Meta semantics unverified |
 | F-10 | MEDIUM | no (before production) | unverified (Meta) |
 | F-11 | MEDIUM | no | confirmed |
-| F-9, F-12 … F-16 | LOW | no | confirmed |
+| F-9, F-12 … F-16 | LOW | no | confirmed (F-12 comment corrected, §20) |
 
 **F-1 — HIGH — a company action re-routes the office's and other companies' leads**
 - Where: `api/src/modules/meta_agency.ts:495` (`linkLeadCampaign`), called from 478 (publish), 551 (import) and 1319
@@ -384,3 +388,117 @@ for release. Everything else can follow in later work before production.
 
 **Recommendation: NO-GO** for merging into `main` as is. Once F-1 and F-2 are fixed and tested, the branch would be
 mergeable (code dormant until 122 is applied). Production use additionally requires §18.
+
+
+## 20. Remediation of F-1 and F-2 (after the review)
+
+Done in one commit on `claude/multi-agency-meta`, after the review commit; `f675bca` was not rewritten. This section
+reports what was changed. It does not re-review the result.
+
+### 20.1 Files changed
+
+| File | Change |
+|---|---|
+| `db/migrations/123_meta_agency_ownership.sql` (new) | Additive. `meta_assets`: `ownership` (business / personal / delegated), `owner_business_id`, `released_at`, `release_reason`. `meta_ad_campaigns`: `superseded_at`, `superseded_by`. Meta-id uniqueness: one *current* holder per Meta campaign; ad sets, creatives and ads unique per company. New table `meta_ownership_conflicts`. |
+| `db/migrations/122_multi_agency_meta.sql` | Header comment only: the rollback location (F-12). No SQL change. |
+| `api/src/modules/meta_agency.ts` | Discovery records ownership; owner priority; per-account transaction locks; release rules; `linkLeadCampaign` refuses foreign mappings (`MappingConflict`); import supersedes a former holder's record only when that company's claim has ended; publish keeps a Meta-created campaign and reports a refused link; live routes and syncs act only on held accounts; office endpoints `GET /integrations/meta/ownership-conflicts` and `POST …/:id/resolve`; reconciliation shows `openConflicts`; assets API shows `ownership` / `releaseReason`; `agencyInstalled` requires 122 **and** 123. |
+| `api/src/lib/meta-agency.ts` | `Sighting.ownership` / `ownerBusinessId`, merged by strength. |
+| `api/src/modules/integrations.ts`, `meta_deletion.ts` | Deauthorization and data deletion release claims, in a transaction, with their own reason. |
+| `api/src/modules/data-reset.ts`, `db/ops/2026-11-18-keep-active-employees.sql` | `meta_ownership_conflicts` emptied with the other 122/123 rows. |
+| `api/test/meta-agency-ownership.test.ts` (new) | 11 regression tests (fake Meta). |
+| `docs/MULTI_AGENCY_META.md` | Ownership rules, conflict review, the rollback of 123. |
+
+No Flutter file changed. No binary data is stored: 123 adds no `bytea` column (checked), and R2 handling is unchanged.
+
+### 20.2 F-1: lead campaign ownership
+
+- `linkLeadCampaign` takes a lock per Meta campaign, then reads **every** CRM campaign that maps the id, whether active
+  or not. A mapping that belongs to the company itself is moved to the requested CRM campaign. A mapping that belongs to
+  the office or to another company is never touched: `MappingConflict` → the transaction is rolled back → a
+  `lead_mapping` conflict is recorded → `409 lead_mapping_conflict`, with `holder: office | another_company`. The other
+  company is never named to the caller.
+- Import with a chosen list is checked before anything is read or written. An import of the whole account skips only
+  the conflicting campaign (`leadMappingConflicts`). A publish keeps the campaign it created on Meta and reports
+  `leadLink.linked = false`.
+- Historical leads, their CRM campaign and their attribution are never changed. The only way routing moves between
+  owners is the office's explicit `lead_mapping_transferred` decision. That decision needs a reason, is audited with
+  before and after, and changes future routing only.
+
+### 20.3 F-2: ad-account ownership and claims
+
+- Verified ownership is recorded apart from partner access (`ownership`). A verified owner (`business` / `personal`)
+  displaces a `delegated` claim, whatever the order of discovery. Between equal ranks the earlier claim stays and the
+  newcomer's attempt becomes a conflict. Both outcomes are deterministic and recorded.
+- Concurrency: each pass takes `pg_advisory_xact_lock` on every ad account it may claim, in sorted order. The holder row
+  is read `FOR UPDATE`. The partial unique index stays as the last guard.
+- A claim is released on disconnect, deauthorization, data deletion, or a **complete** discovery pass that no longer
+  sees the account. It is **not** released when a token expires, a request fails or a pass is incomplete.
+- Records are never deleted or reassigned. A displaced company's campaigns are marked `external_access = lost`. Its lead
+  mapping stays, so its leads still route until the office decides. An importer that now holds the account supersedes
+  the former holder's record, which is kept, along with its ad sets and ads.
+- A company acts (pause / resume / live edit / sync / import / publish) only on ad accounts it currently holds
+  (`account_not_held` 409).
+
+### 20.4 Test evidence (executed 2026-12-12, local PostgreSQL 16, **fake Meta**)
+
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit -p .` | clean |
+| `test/meta-agency-ownership.test.ts` | **11 / 11 pass** |
+| `meta-agency-ownership` + `meta-agency` + `meta-agency-unit` | 37 / 37 pass |
+| Full `npm test` | 1090 tests: **1087 pass, 0 fail, 3 skipped** (before: 1079 / 1076 / 0 / 3) |
+| Least-privilege run (`TEST_APP_ROLE=1`, CI skip pattern) | 1089 tests: **1087 pass, 0 fail, 2 skipped** |
+| Fresh database: all 112 migrations + 123 re-run | OK; 0 `bytea` columns on `meta*` tables |
+| Existing-schema database (122 applied with data, then 123) | 123 applied; existing rows unchanged; re-run OK |
+| Documented rollback of 123, then 123 again | OK (122's indexes restored, data kept, 123 re-applied) |
+| Flutter analysis | not needed: no Flutter file changed |
+
+The regression tests cover:
+- an office-owned mapping (import with a list, a whole-account import, link, an inactive office campaign);
+- another agency's mapping (import and link);
+- duplicate imports (the campaign is linked once) and moving a mapping between the company's own CRM campaigns;
+- another company's CRM campaign being refused;
+- a verified owner against partner access, in both orders;
+- equal-rank claims;
+- simultaneous discoveries: a parallel run, plus a deterministic test with an uncommitted competing claim;
+- token expiry and an incomplete pass (no release);
+- a complete pass losing access (release);
+- disconnect and deauthorization (release, records kept);
+- rediscovery, including the owner coming back;
+- takeover with a superseded record kept;
+- the office review endpoints (only the office; acknowledge; transfer keeps historical leads).
+
+Mutation check: each fix was temporarily reverted to confirm the tests catch it. Reverting the F-1 foreign-mapping check
+fails 4 tests. Removing owner priority fails 4. Removing the release on disconnect/deauthorization fails 1. Removing the
+per-account lock fails the deterministic concurrency test. The code was restored and re-verified afterwards.
+
+These tests use a fake Graph API. They prove VALUNIVO's rules. They do **not** show that Meta returns `owned_ad_accounts`,
+`client_ad_accounts` or the account's `business` field the way the code reads them. That is UNVERIFIED, as in §15.
+
+### 20.5 Remaining risks (F-1 / F-2 area)
+
+1. **Portfolio membership is not the same as being the agency's own portfolio.** If an agency employee is added as a
+   member of a *client's* Business Portfolio, that portfolio's owned accounts are recorded as `business` for the agency.
+   This gives the same rank as the real owner, so the earlier claim wins and a conflict is recorded. Telling them apart
+   needs the company to declare its own portfolio. That is an owner decision.
+2. The office's own CRM screens can still edit `lead_campaigns.meta_campaign_ids` without the per-Meta-campaign lock.
+   An office edit at the same instant as a company link could map one id twice. This is the office's own action and was
+   not changed here; I did not check whether the office UI prevents duplicate ids.
+3. Conflicts are only listed (endpoint plus `openConflicts` in reconciliation). Nothing alerts the office. A displaced
+   agency's leads keep routing to it until the office decides. That is by design (no silent reassignment), but it needs
+   an operating routine.
+4. The Flutter app does not show `ownership`, `releaseReason` or the new 409 reasons specifically. It shows the
+   server's message.
+5. Rolling back 123 after a takeover needs a manual decision for each duplicated Meta id (documented). The rollback never
+   deletes records by itself.
+6. F-3, F-4/F-5, F-6, F-8, F-10, F-11 and the LOW items other than F-12 are unchanged. They were never merge-blocking;
+   they remain production blockers (§18).
+
+### 20.6 Status
+
+- **F-1: resolved in code**, covered by fake-service regression tests.
+- **F-2: resolved in code**, within the limits in 20.5 (item 1 is a product decision, not a code defect), covered by
+  fake-service regression tests.
+- Known merge blockers remaining from this review: **none**, other than the independent re-review of this remediation.
+- **The branch is ready for another independent review.** It is not merged and no PR was opened. Production readiness
+  is unchanged (§18): there is still no real Meta verification.

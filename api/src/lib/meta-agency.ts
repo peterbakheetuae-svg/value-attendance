@@ -55,7 +55,13 @@ export type AssetKind = 'ad_account' | 'page' | 'instagram';
 export interface Sighting {
   kind: AssetKind; id: string; name: string; access: Access; businessId?: string | null; parentId?: string | null;
   tasks?: string[]; currency?: string | null; timezone?: string | null; accountStatus?: number | null; pageToken?: string | null;
+  /** ad accounts (123): owned by a portfolio the identity belongs to, the person's own, or reached through partner access */
+  ownership?: Ownership | null; ownerBusinessId?: string | null;
 }
+export type Ownership = 'business' | 'personal' | 'delegated';
+const OWN_RANK: Record<Ownership, number> = { business: 2, personal: 2, delegated: 1 };
+/** the stronger of two ways of holding the same ad account (a verified owner beats partner access) */
+const strongerOwnership = (a?: Ownership | null, b?: Ownership | null) => (!a ? b ?? null : !b ? a : OWN_RANK[b] > OWN_RANK[a] ? b : a);
 const RANK: Record<Access, number> = { OWNED: 4, AGENCY_ACCESS: 3, PENDING: 2, UNAVAILABLE: 1, REVOKED: 0 };
 export const META_ID = /^[0-9]{3,30}$/;
 /** an ad account id without «act_» (Meta returns both forms) */
@@ -85,6 +91,7 @@ export function mergeSightings(list: readonly Sighting[]): Sighting[] {
       parentId: old.parentId ?? s.parentId ?? null, tasks: [...new Set([...(old.tasks ?? []), ...(s.tasks ?? [])])],
       currency: old.currency ?? s.currency ?? null, timezone: old.timezone ?? s.timezone ?? null,
       accountStatus: old.accountStatus ?? s.accountStatus ?? null, pageToken: old.pageToken ?? s.pageToken ?? null,
+      ownership: strongerOwnership(old.ownership, s.ownership), ownerBusinessId: old.ownerBusinessId ?? s.ownerBusinessId ?? null,
     });
   }
   for (const s of out.values()) if (s.kind === 'ad_account' && !accountUsable(s.accountStatus) && s.access !== 'PENDING') s.access = 'UNAVAILABLE';
