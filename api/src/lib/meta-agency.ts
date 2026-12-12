@@ -141,6 +141,20 @@ export function relationOf(a: { kind: AssetKind; externalId: string; ownerBusine
 }
 
 // ------------------------------------------------------------------ a campaign's running periods (124)
+/**
+ * A campaign's own effective_status does not follow its ad sets: with every ad set paused in Ads Manager the campaign still
+ * reads ACTIVE while nothing delivers (review §23.4). The delivery state therefore also looks at the ad sets last read: an
+ * ACTIVE campaign whose ad sets are ALL explicitly stopped (PAUSED / ARCHIVED / DELETED) is ADSETS_PAUSED. No ad sets, or
+ * any other ad-set state (ACTIVE, IN_PROCESS, WITH_ISSUES, anything new), leaves the campaign's own status in charge.
+ */
+export const ADSETS_PAUSED = 'ADSETS_PAUSED';
+const ADSET_STOPPED = new Set(['PAUSED', 'ARCHIVED', 'DELETED']);
+export function deliveryStatus(campaignEffective: string | null | undefined, adSetStatuses: readonly (string | null | undefined)[] | null): string | null {
+  const e = String(campaignEffective ?? '').toUpperCase();
+  if (e !== 'ACTIVE' || !adSetStatuses || !adSetStatuses.length) return campaignEffective ?? null;
+  return adSetStatuses.every((x) => ADSET_STOPPED.has(String(x ?? '').toUpperCase())) ? ADSETS_PAUSED : campaignEffective ?? null;
+}
+
 /** what a campaign-level effective_status says about delivery: running, stopped, or unknown (left as it was) */
 export function runState(effective: string | null | undefined, start: Date | null, stop: Date | null, now: Date): 'running' | 'stopped' | 'unknown' {
   const e = String(effective ?? '').toUpperCase();
@@ -149,7 +163,7 @@ export function runState(effective: string | null | undefined, start: Date | nul
     if (start && start.getTime() > now.getTime()) return 'stopped';    // scheduled, not started yet
     return 'running';
   }
-  if (['PAUSED', 'CAMPAIGN_PAUSED', 'ARCHIVED', 'DELETED'].includes(e)) return 'stopped';
+  if (['PAUSED', 'CAMPAIGN_PAUSED', 'ARCHIVED', 'DELETED', ADSETS_PAUSED].includes(e)) return 'stopped';
   return 'unknown';   // IN_PROCESS, WITH_ISSUES, anything new: no conclusion is drawn
 }
 

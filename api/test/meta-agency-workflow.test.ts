@@ -100,8 +100,12 @@ before(() => {
         return j({ data: page, paging: { cursors: { after: String(from + lim) }, ...(more ? { next: 'https://graph.facebook.com/next' } : {}) } });
       }
       if (m[2] === 'insights') return j({ data: insights.get(m[1]) ?? [] });
-      const kids = [...objects.values()].filter((x) => m![2] === 'adsets' ? x.type === 'adset' && x.parent === m![1]
-        : x.type === 'ad' && objects.get(x.parent)?.parent === m![1]);
+      // as Meta: ARCHIVED / DELETED objects are listed only when effective_status asks for them
+      const want = u.searchParams.get('effective_status');
+      const asked: string[] | null = want ? JSON.parse(want) : null;
+      const listed = (x: any) => asked ? asked.includes(x.effective_status) : !['ARCHIVED', 'DELETED'].includes(x.effective_status);
+      const kids = [...objects.values()].filter((x) => (m![2] === 'adsets' ? x.type === 'adset' && x.parent === m![1]
+        : x.type === 'ad' && objects.get(x.parent)?.parent === m![1]) && listed(x));
       return j({ data: kids.map(shape) });
     }
     m = /^(\d+)$/.exec(path);
@@ -480,6 +484,41 @@ test('an ad with more than 1000 leads in its window: every page is read, every l
   at('2026-12-15T11:25:00Z');
   assert.equal((await sync(A.buyer.t)).leadsAdded, 0);
   } finally { for (const id of made) leads.delete(id); }
+});
+
+// ================================================================== ad sets and archived ads (review §23.4)
+test('every ad set paused in Ads Manager (the campaign still ACTIVE): the period closes, observed; un-pausing one opens a new period', async () => {
+  const before = (await summary(A.buyer.t, A.camp)).runs.length;
+  at('2026-12-15T12:00:00Z');
+  objects.get('42001').status = 'PAUSED'; objects.get('42001').effective_status = 'PAUSED';   // the campaign's own status does not change
+  await sync(A.buyer.t);
+  let a = await summary(A.buyer.t, A.camp);
+  assert.deepEqual([a.status.effectiveStatus, a.status.delivery, a.status.running], ['ACTIVE', 'ADSETS_PAUSED', false]);
+  assert.deepEqual(a.stop, { at: '2026-12-15T12:00:00.000Z', basis: 'observed', status: 'ADSETS_PAUSED' });
+  assert.equal(a.runs.length, before);
+  const days = a.operating.days;
+  at('2026-12-15T18:00:00Z'); await sync(A.buyer.t);
+  assert.equal((await summary(A.buyer.t, A.camp)).operating.days, days, 'paused ad sets add no operating time');
+  objects.get('42001').status = 'ACTIVE'; objects.get('42001').effective_status = 'ACTIVE';
+  at('2026-12-15T19:00:00Z'); await sync(A.buyer.t);
+  a = await summary(A.buyer.t, A.camp);
+  assert.deepEqual([a.status.delivery, a.status.running, a.runs.length], ['ACTIVE', true, before + 1]);
+  assert.deepEqual([a.runs.at(-1).startedAt, a.runs.at(-1).startBasis], ['2026-12-15T19:00:00.000Z', 'observed']);
+});
+
+test('an ad archived in Ads Manager before VALUNIVO first read it: it is listed and its leads arrive', async () => {
+  objects.set('43009', { type: 'ad', id: '43009', account: '3001', parent: '42001', name: 'Nile A / archived ad', status: 'ARCHIVED', effective_status: 'ARCHIVED' });
+  const l = metaLead('43009', '01012345690', 'عميل إعلان مؤرشف');
+  try {
+    at('2026-12-15T19:10:00Z');
+    const s = await sync(A.buyer.t);
+    assert.equal(s.complete, true, JSON.stringify(s));
+    const ad = (await h.db.query(`SELECT effective_status FROM meta_ads WHERE meta_ad_id = '43009'`)).rows[0];
+    assert.equal(ad?.effective_status, 'ARCHIVED');
+    const row = await leadRow(l);
+    assert.ok(row, 'the archived ad\'s lead is in the CRM');
+    assert.equal(row.meta_campaign_id, '41001');
+  } finally { leads.delete(l); }
 });
 
 // ================================================================== association history

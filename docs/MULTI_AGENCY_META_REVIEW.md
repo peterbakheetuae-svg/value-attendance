@@ -828,3 +828,31 @@ Every Meta result below is still **against the in-memory fake only**.
 3. Leads permissions granted (`leads_retrieval`, `ads_read`, pages permissions).
 4. A session whose network allows `graph.facebook.com` and `www.facebook.com`.
 5. A person to build and stop the test campaigns in Ads Manager.
+
+## 24. Final code verification of the §23.4 concerns (2026-12-12, base `c69e279`)
+
+Fixed on the code side, against the fake (each new test fails on `c69e279`):
+
+| §23.4 concern | Code-side resolution | Test |
+|---|---|---|
+| 1. all ad sets paused, campaign still `ACTIVE` | `deliveryStatus`: an `ACTIVE` campaign whose ad sets (as last read) are ALL `PAUSED` / `ARCHIVED` / `DELETED` is `ADSETS_PAUSED`, i.e. stopped. Any other ad-set state leaves the campaign's status. The run is observed after the ad sets are read. The summary returns `status.delivery`; the screens show it in Arabic | unit «delivery…»; workflow «every ad set paused…» (period closes, observed; un-pausing opens a new one) |
+| 2. archived / deleted ads | the ads and ad-sets edges ask for every `effective_status`, archived and deleted included. If Meta refuses the filter (code 100), the edge is read without it, so the filter cannot fail a sync | workflow «an ad archived … before VALUNIVO first read it» (fake lists archived only on request, as Meta does) |
+| 3. lead order and date filter | no dependency left: every page is read (R3-1), the checkpoint is the pass start minus 1 h, and a filter Meta ignores only re-reads (no duplicates; paging test) | §23 paging test |
+| 4. fields, paging, permissions | Graph version is `v25.0` by default, configurable with `META_GRAPH_VERSION`. `ads_management` is kept: the code documents it as needed to read a lead's ad fields, and dropping it cannot be verified without Meta | — still needs real Meta |
+
+Flutter:
+- **New widget tests:** `app/test/meta_pages_test.dart` (6), covering:
+  - agency not connected;
+  - campaign list and detail;
+  - read-only (GET only, no publish / pause / budget controls);
+  - a 360-wide phone;
+  - 403 on both screens.
+- **Layout bug the tests found:** at 360 logical px the campaign row's status pill overflowed. It now sits under the text and scales down.
+
+Results (local PostgreSQL 16, Meta FAKE):
+- API: 1089 tests, 1086 pass, 0 fail.
+- Least-privilege role: 1088 tests, 1086 pass, 0 fail.
+- Probes: 13/13. Migration check: passed.
+- `flutter analyze`: 0 errors. `flutter test`: 295 pass.
+
+Real Meta: still **not performed** (§23.5).

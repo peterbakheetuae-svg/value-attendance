@@ -17,7 +17,7 @@ import {
 } from '../lib/meta-oauth.ts';
 import {
   META_ID, accountNumber, accountUsable, agencyCan, budgetAmount, companyActor, companyNonceHash, lifecycleFromMeta, mergeSightings, metaErrorInfo,
-  operatingDuration, relationOf, runState, runStep, usableForAds, type AgencyAction, type Run, type Sighting,
+  deliveryStatus, operatingDuration, relationOf, runState, runStep, usableForAds, type AgencyAction, type Run, type Sighting,
 } from '../lib/meta-agency.ts';
 
 /**
@@ -578,8 +578,26 @@ export async function withMappingGuard<T>(db: Db, now: Date, fn: () => Promise<T
   }
 }
 
+/**
+ * The ads / ad-sets edges leave ARCHIVED and DELETED objects out unless effective_status asks for them (review §23.4): an
+ * ad archived before VALUNIVO first read it would never be listed and its leads never read. Every status is asked for; if
+ * Meta refuses the filter (an invalid-parameter answer, e.g. a status this Graph version does not know) the edge is read
+ * without it, as before, so the filter can never make a sync fail.
+ */
+const AD_ALL_STATUSES = ['ACTIVE', 'PAUSED', 'DELETED', 'PENDING_REVIEW', 'DISAPPROVED', 'PREAPPROVED', 'PENDING_BILLING_INFO', 'CAMPAIGN_PAUSED',
+  'ARCHIVED', 'ADSET_PAUSED', 'IN_PROCESS', 'WITH_ISSUES'];
+const ADSET_ALL_STATUSES = ['ACTIVE', 'PAUSED', 'DELETED', 'CAMPAIGN_PAUSED', 'ARCHIVED', 'IN_PROCESS', 'WITH_ISSUES'];
+async function allStatuses(path: string, statuses: readonly string[], token: string, max: number) {
+  try { return await allOf(`${path}&effective_status=${encodeURIComponent(JSON.stringify(statuses))}`, token, max); }
+  catch (e) { if (Number((e as any)?.metaCode) === 100) return allOf(path, token, max); throw e; }
+}
+/** the effective_status of every ad set of a campaign record as last read (deliveryStatus' input) */
+async function adSetStatuses(q: Q, campaignRow: string): Promise<string[]> {
+  return (await q.query(`SELECT effective_status FROM meta_ad_sets WHERE campaign_id = $1`, [campaignRow])).rows.map((x) => x.effective_status);
+}
+
 export async function importChildren(db: Db, companyId: string, campaignRow: string, metaCampaign: string, token: string, now: Date) {
-  const sets = await allOf(`${metaCampaign}/adsets?fields=${ADSET_FIELDS}&limit=100`, token, 10);
+  const sets = await allStatuses(`${metaCampaign}/adsets?fields=${ADSET_FIELDS}&limit=100`, ADSET_ALL_STATUSES, token, 10);
   const map = new Map<string, string>();
   for (const s of sets.data) {
     if (!META_ID.test(String(s?.id))) continue;
@@ -598,7 +616,7 @@ export async function importChildren(db: Db, companyId: string, campaignRow: str
         s.status ?? null, s.effective_status ?? null, now]);
     if (r) map.set(String(s.id), r.id);
   }
-  const ads = await allOf(`${metaCampaign}/ads?fields=${AD_FIELDS}&limit=200`, token, 10);
+  const ads = await allStatuses(`${metaCampaign}/ads?fields=${AD_FIELDS}&limit=200`, AD_ALL_STATUSES, token, 10);
   let n = 0;
   for (const a of ads.data) {
     const set = map.get(String(a?.adset_id ?? ''));
@@ -716,11 +734,15 @@ export async function importAccount(db: Db, companyId: string, assetId: string, 
     }
     if (!row) { stats.managedElsewhere++; continue; }
     if (row.inserted) stats.imported++; else if (fresh) stats.updated++; else stats.unchanged++;
-    await observeRun(db, companyId, row.id, m.effective_status ? String(m.effective_status) : null, metaTime(m.start_time), metaTime(m.stop_time), now);
+    let limited = false;
     if (fresh && row.lead_campaign_id) {
       try { const s = await importChildren(db, companyId, row.id, mid, token, now); stats.adSets += s.adSets; stats.ads += s.ads; if (!s.complete) complete = false; }
-      catch (e) { complete = false; if (isRateLimited(e)) return { ...stats, complete }; }
+      catch (e) { complete = false; limited = isRateLimited(e); }
     }
+    // observed after its ad sets were read: a campaign whose ad sets are all paused is not running (deliveryStatus)
+    await observeRun(db, companyId, row.id, deliveryStatus(m.effective_status ? String(m.effective_status) : null, await adSetStatuses(db, row.id)),
+      metaTime(m.start_time), metaTime(m.stop_time), now);
+    if (limited) return { ...stats, complete };
   }
   return { ...stats, complete };
 }
@@ -762,13 +784,20 @@ export async function syncCompanyCampaigns(db: Db, companyId: string, token: str
           last_synced_at = $9, external_access = $10, lifecycle = $11, meta_start_time = $12, meta_stop_time = $13, updated_at = $9 WHERE id = $1 AND company_id = $2`,
         [c.id, companyId, String(m.name ?? '').slice(0, 400) || c.meta_campaign_id, m.status ?? null, m.effective_status ?? null, intOrNull(m.daily_budget),
           intOrNull(m.lifetime_budget), updated, now, moved ? 'changed' : 'ok', lifecycleFromMeta(m.status, m.effective_status), metaTime(m.start_time), metaTime(m.stop_time)]);
-      await observeRun(db, companyId, c.id, m.effective_status ? String(m.effective_status) : null, metaTime(m.start_time), metaTime(m.stop_time), now);
       if (fresh) changed++;
+      let childError: unknown = null; let outOfTime = false;
       if (fresh || c.lead_campaign_id) {
-        if (!budget.left()) { complete = false; break; }
-        const s = await importChildren(db, companyId, c.id, c.meta_campaign_id, token, now);
-        if (s.complete) refreshed.add(c.id); else complete = false;
+        if (!budget.left()) outOfTime = true;
+        else {
+          try { const s = await importChildren(db, companyId, c.id, c.meta_campaign_id, token, now); if (s.complete) refreshed.add(c.id); else complete = false; }
+          catch (e) { childError = e; }
+        }
       }
+      // observed after its ad sets were read: a campaign whose ad sets are all paused is not running (deliveryStatus)
+      await observeRun(db, companyId, c.id, deliveryStatus(m.effective_status ? String(m.effective_status) : null, await adSetStatuses(db, c.id)),
+        metaTime(m.start_time), metaTime(m.stop_time), now);
+      if (childError) throw childError;
+      if (outOfTime) { complete = false; break; }
     } catch (e) {
       if (isRateLimited(e)) { complete = false; errors.push(safeMetaError(e)); break; }
       if (isPermissionError(e) || Number((e as any)?.metaCode) === 100) {
@@ -955,7 +984,8 @@ export async function campaignSummaries(q: Q, where: string, params: unknown[], 
     const cur = c.account_currency ?? null;
     const myRuns: Run[] = runs.filter((x) => x.campaign_id === c.id).map((x) => ({ startedAt: new Date(x.started_at), startBasis: x.start_basis,
       lastSeenRunningAt: new Date(x.last_seen_running_at), stoppedAt: x.stopped_at ? new Date(x.stopped_at) : null, stopBasis: x.stop_basis ?? null, stopStatus: x.stop_status ?? null }));
-    const state = runState(c.effective_status, c.meta_start_time ? new Date(c.meta_start_time) : null, c.meta_stop_time ? new Date(c.meta_stop_time) : null, now);
+    const delivery = deliveryStatus(c.effective_status, sets.filter((x) => x.campaign_id === c.id).map((x) => x.effective_status));
+    const state = runState(delivery, c.meta_start_time ? new Date(c.meta_start_time) : null, c.meta_stop_time ? new Date(c.meta_stop_time) : null, now);
     const last = myRuns.at(-1);
     const stopped = state === 'stopped' && last?.stoppedAt ? last : null;
     const startDay = dayOf(c.meta_start_time ?? c.meta_created_time);
@@ -970,7 +1000,7 @@ export async function campaignSummaries(q: Q, where: string, params: unknown[], 
       current: !!c.held, externalAccess: c.external_access, superseded: !!c.superseded_at, lastSyncedAt: iso(c.last_synced_at),
       adAccount: c.account_ext ? { id: c.ad_account_id, externalId: c.account_ext, name: c.account_name, currency: cur } : null,
       pages: c.page_ids ?? [],
-      status: { metaStatus: c.meta_status, effectiveStatus: c.effective_status, running: state === 'running' ? true : state === 'stopped' ? false : null },
+      status: { metaStatus: c.meta_status, effectiveStatus: c.effective_status, delivery, running: state === 'running' ? true : state === 'stopped' ? false : null },
       linkedCampaign: c.lead_campaign_id ? { id: c.lead_campaign_id, name: c.lc_name, active: c.lc_active, project: c.lc_project ? { id: c.lc_project, name: c.project_name } : null,
         channel: c.lc_channel ? { id: c.lc_channel, name: c.channel_name } : null } : null,
       budget: {

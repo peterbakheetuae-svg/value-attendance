@@ -6,6 +6,7 @@ import '../../widgets/app_background.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
 import 'leads_api.dart';
+import '../partner/meta_ads_page.dart' show metaStatusAr, deliveryOf;
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
 /// «Meta للشركات» — the office's side of the agencies' Meta integration (api/src/modules/meta_agency.ts, 124):
@@ -199,7 +200,7 @@ class _ListState extends State<_List> {
                   if (lm(lm(c['linkedCampaign'])['project'])['name'] != null) '${lm(lm(c['linkedCampaign'])['project'])['name']}',
                 ].join(' · ')),
                 _sub([
-                  '${lm(c['status'])['effectiveStatus'] ?? '—'}',
+                  metaStatusAr(deliveryOf(c)),
                   if (lm(c['start'])['at'] != null) '${tr('بدأت')} ${whenAr(lm(c['start'])['at'])}',
                   if (c['stop'] != null) '${tr('وقفت')} ${whenAr(lm(c['stop'])['at'])}',
                   if (c['operating'] != null) '${lm(c['operating'])['days']} ${tr('يوم تشغيل')}',

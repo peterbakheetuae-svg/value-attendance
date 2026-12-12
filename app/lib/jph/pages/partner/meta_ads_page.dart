@@ -38,8 +38,15 @@ const _relationAr = {'brand': 'صفحة Value', 'owned': 'ملك الشركة (�
 const _portfolioAr = {'not_declared': 'مش متسجل', 'pending': 'مستني تأكيد الإدارة', 'verified': 'الإدارة أكدت إنه بتاع الشركة', 'rejected': 'الإدارة رفضت'};
 const _effectiveAr = {
   'ACTIVE': 'شغالة', 'PAUSED': 'موقوفة', 'CAMPAIGN_PAUSED': 'موقوفة', 'ARCHIVED': 'مؤرشفة', 'DELETED': 'اتمسحت', 'IN_PROCESS': 'بتتراجع على Meta',
-  'WITH_ISSUES': 'فيها مشكلة على Meta',
+  'WITH_ISSUES': 'فيها مشكلة على Meta', 'ADSETS_PAUSED': 'كل المجموعات الإعلانية موقوفة',
 };
+/// Meta's status code in Arabic (the code itself when it is a new one)
+String metaStatusAr(Object? code) {
+  final s = '${code ?? ''}';
+  return s.isEmpty ? '—' : tr(_effectiveAr[s] ?? s);
+}
+/// what the campaign actually does: the server's delivery state (its ad sets considered), else Meta's own status
+Object? deliveryOf(Map<String, dynamic> c) => lm(c['status'])['delivery'] ?? lm(c['status'])['effectiveStatus'];
 const _basisAr = {
   'meta_start_time': 'حسب ميعاد البداية على Meta', 'observed': 'متلاحظ وقت المزامنة (تقريبي)', 'meta_stop_time': 'حسب ميعاد النهاية على Meta',
 };
@@ -461,9 +468,9 @@ class _AssetsTabState extends State<_AssetsTab> {
 /// the status pill of a Meta campaign as VALUNIVO last synced it
 Widget _statusPill(Map<String, dynamic> c) {
   final st = lm(c['status']);
-  final eff = '${st['effectiveStatus'] ?? ''}';
+  final eff = '${deliveryOf(c) ?? ''}';
   if (c['externalAccess'] == 'lost') return pill(tr('مش متاحة على Meta'), Ar.red);
-  final label = tr(_effectiveAr[eff] ?? (eff.isEmpty ? 'مش معروف' : eff));
+  final label = eff.isEmpty ? tr('مش معروف') : metaStatusAr(eff);
   return pill(label, st['running'] == true ? Ar.green : st['running'] == false ? Ar.amber : Ar.grey);
 }
 
@@ -650,9 +657,11 @@ class _CampaignsTabState extends State<_CampaignsTab> {
                       ].join(' · '),
                       style: TextStyle(fontSize: 12, color: JphUi.sub(isDark)),
                     ),
+                    // under the text, not beside it: a long status (e.g. every ad set paused) never squeezes a small phone
+                    const SizedBox(height: 6),
+                    FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: _statusPill(c)),
                   ]),
                 ),
-                _statusPill(c),
               ]),
             ),
           ),
@@ -741,7 +750,9 @@ class _CampaignPageState extends State<_CampaignPage> {
                           _line(isDark, tr('رقم الحملة على Meta'), '${c['metaCampaignId']}'),
                           _line(isDark, tr('حساب الإعلانات'), c['adAccount'] == null ? '—' : '${lm(c['adAccount'])['name'] ?? ''} · act_${lm(c['adAccount'])['externalId']}'),
                           _line(isDark, tr('الصفحات'), (c['pages'] as List? ?? const []).isEmpty ? '—' : (c['pages'] as List).join('، ')),
-                          _line(isDark, tr('الحالة على Meta'), '${lm(c['status'])['effectiveStatus'] ?? '—'}'),
+                          _line(isDark, tr('الحالة على Meta'), metaStatusAr(lm(c['status'])['effectiveStatus'])),
+                          if (lm(c['status'])['delivery'] != null && lm(c['status'])['delivery'] != lm(c['status'])['effectiveStatus'])
+                            _line(isDark, tr('التشغيل الفعلي'), metaStatusAr(lm(c['status'])['delivery'])),
                           _line(isDark, tr('آخر مزامنة'), c['lastSyncedAt'] == null ? '—' : agoAr(c['lastSyncedAt'])),
                         ]),
                         _box(isDark, [
@@ -781,7 +792,7 @@ class _CampaignPageState extends State<_CampaignPage> {
                           if (c['scheduledStop'] != null) _line(isDark, tr('ميعاد النهاية على Meta'), whenAr(c['scheduledStop'])),
                           if (c['stop'] != null)
                             _line(isDark, tr('وقفت'), '${whenAr(lm(c['stop'])['at'])} · ${tr(_basisAr[lm(c['stop'])['basis']] ?? '')}'
-                                '${lm(c['stop'])['status'] != null ? ' · ${lm(c['stop'])['status']}' : ''}'),
+                                '${lm(c['stop'])['status'] != null ? ' · ${metaStatusAr(lm(c['stop'])['status'])}' : ''}'),
                           _line(isDark, tr('مدة التشغيل'), op.isEmpty
                               ? '—'
                               : '${_n(op['days'], digits: 2)} ${tr('يوم')}${op['approximate'] == true ? ' (${tr('تقريبي')})' : ''}${op['running'] == true ? ' · ${tr('لسه شغالة')}' : ''}'),

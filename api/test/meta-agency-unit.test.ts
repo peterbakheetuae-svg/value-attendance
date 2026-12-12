@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  accountNumber, agencyCan, budgetAmount, companyActor, companyNonceHash, lifecycleFromMeta, mergeSightings, metaErrorInfo, operatingDuration,
+  accountNumber, agencyCan, deliveryStatus, budgetAmount, companyActor, companyNonceHash, lifecycleFromMeta, mergeSightings, metaErrorInfo, operatingDuration,
   parseCompanyActor, relationOf, runState, runStep, usableForAds, type Run,
 } from '../src/lib/meta-agency.ts';
 
@@ -114,4 +114,14 @@ test('Meta errors: diagnostics without tokens', () => {
   const info = metaErrorInfo(e, (x: any) => String(x?.message ?? x).replace(/access_token=[^&\s]+/g, 'access_token=[redacted]'), NOW);
   assert.equal(info.code, 100); assert.equal(info.subcode, 1885183); assert.equal(info.userTitle, 'Budget too low');
   assert.ok(!JSON.stringify(info).includes('EAAsecret'));
+});
+
+test('delivery: an ACTIVE campaign whose ad sets are all paused / archived / deleted is ADSETS_PAUSED; anything else keeps its own status', () => {
+  assert.equal(deliveryStatus('ACTIVE', ['PAUSED', 'ARCHIVED', 'DELETED']), 'ADSETS_PAUSED');
+  assert.equal(deliveryStatus('ACTIVE', ['PAUSED', 'ACTIVE']), 'ACTIVE');
+  assert.equal(deliveryStatus('ACTIVE', ['PAUSED', 'IN_PROCESS']), 'ACTIVE', 'an unknown ad-set state draws no conclusion');
+  assert.equal(deliveryStatus('ACTIVE', []), 'ACTIVE', 'no ad sets read: the campaign decides');
+  assert.equal(deliveryStatus('ACTIVE', null), 'ACTIVE');
+  assert.equal(deliveryStatus('PAUSED', ['ACTIVE']), 'PAUSED');
+  assert.equal(runState('ADSETS_PAUSED', null, null, NOW), 'stopped');
 });
