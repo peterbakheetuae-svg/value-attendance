@@ -1,0 +1,386 @@
+# VALUNIVO — Independent Review of the Multi-Agency Meta Integration
+
+Reviewed: branch `claude/multi-agency-meta`, commit `f675bcaf96d7ff1338790b6464865e39bf276715`, against `main`
+(`d4a5323`). Review date: 2026-12-12. Read-only review: no implementation file was changed. This document is the only
+file written.
+
+**Recommendation: NO-GO** (merge blocked by two HIGH findings, F-1 and F-2; the fixes are small and listed in §17).
+Production readiness is a separate and further-off question (§18): nothing here has been run against the real Meta API.
+
+---
+
+## 1. Executive summary
+
+The branch adds a separate Meta connection for each marketing company. It covers OAuth, asset discovery, assigning assets
+to projects, a campaign builder with an approval flow, publishing, importing, live edits, a sync of leads and insights,
+and reports. Tenant isolation on the `/partner/meta-ads/*` routes is sound: every query filters by the session's
+`company_id`, a company id sent in a request is ignored, and tokens are sealed at rest and never returned. The office's
+Meta token is never used for a marketing company's publish, import or sync. The new tables have no binary columns: ad
+images go to R2 and are sent to Meta only in transit.
+
+Two defects change **who receives leads** without anyone deciding it, and both are merge-blocking:
+
+- **F-1 (HIGH)** — when a company publishes or imports a campaign, `linkLeadCampaign` removes that Meta campaign id from
+  every *other* CRM campaign: the office's and other companies' too. Future leads for that Meta campaign then go to the
+  company. This contradicts "never silently reassign".
+- **F-2 (HIGH)** — an ad account belongs to whichever company discovers it first. There is no preference for the
+  business that owns it. The claim is not released on disconnect, deauthorization or token expiry. Imported Meta
+  campaigns follow the same first-come rule. A company with agency access can lock out the real owner indefinitely.
+
+There are eight MEDIUM findings, mostly on robustness: the sync checkpoint is shared with the office, the ad-image files
+are not tracked by R2 file tracking, the outcome after activation is unknown, there is a discovery race, and pages are
+misclassified as OWNED. Every Meta request shape is **UNVERIFIED**: Meta's documentation could not be reached from this
+environment, and no authorized Meta test was performed.
+
+## 2. Scope & commit verification (executed)
+
+| Check | Result |
+|---|---|
+| Current branch | `claude/multi-agency-meta` |
+| HEAD | `f675bca…` = `origin/claude/multi-agency-meta` |
+| Working tree | clean before this document |
+| `origin/main` | `d4a5323` = merge-base (the branch is one commit ahead, nothing to rebase) |
+| Diff vs main | 18 files, +4253 / −22 |
+
+Files read in full: `db/migrations/122_multi_agency_meta.sql`, `api/src/lib/meta-agency.ts`,
+`api/src/modules/meta_agency.ts` (all 1451 lines). Diffs read: `integrations.ts`, `meta_deletion.ts`, `data-reset.ts`,
+`meta-oauth.ts`, `app.ts`, `meta-sync.yml`, role script, ops script, test helpers. Also traced: `meta_sync.ts`
+(`takeMetaLead`, `syncMeta`), `lib/files.ts` (`storeFile`, `readFileBytes`, `fileHealth`), `091_r2_file_objects.sql`
+(file reference triggers). Flutter: `meta_ads_page.dart` and the `partner_profile.dart` entry. These were checked by
+static analysis only.
+
+## 3. Architecture (as implemented, verified from the code)
+
+- **Connection**: one `meta_connections` row per company. It holds a sealed long-lived user token, scopes, an expiry
+  and `meta_user_hash`. OAuth reuses the office callback URL. The signed `state` carries a company actor
+  (`parseCompanyActor`) and a single-use nonce (`meta_oauth_states`) (integrations.ts callback → `companyOAuthCallback`,
+  meta_agency.ts:231–299).
+- **Assets**: `meta_assets` has a row per company and Meta id (ad_account / page / instagram), with an `access` value
+  (OWNED, AGENCY_ACCESS, PENDING, UNAVAILABLE, REVOKED). A partial unique index allows one claiming company per ad account.
+- **Projects**: `meta_project_assets` (company, project, asset).
+- **Campaigns**: `meta_ad_campaigns` → `meta_ad_sets` → `meta_ads` → `meta_ad_creatives`, with a `lifecycle` state
+  machine. Meta ids are globally unique.
+- **Leads**: unchanged routing in `takeMetaLead`. A lead goes to the CRM campaign whose `meta_campaign_ids` holds the
+  lead's Meta campaign id, and is attributed once to that CRM campaign's `marketing_company_id`. Company publishing and
+  importing write into `lead_campaigns.meta_campaign_ids` (`linkLeadCampaign`).
+- **Sync**: `POST /integrations/meta/agency-sync/run`, called by `meta-sync.yml`. For each due company it syncs
+  campaigns, then leads, then insights, using only that company's token.
+- **Dormant until 122 is applied**: `agencyInstalled()` turns every new route into "not installed" until then.
+
+## 4. Tenant isolation
+
+Verified by inspection:
+- `who(req)` → `authenticatePartner`. The company id comes from the session only. Every `SELECT/UPDATE/DELETE` in
+  `/partner/meta-ads/*` carries `company_id = p.companyId`, including `mine()` (1019–1024), `asset()`, `leadCampaign()`,
+  the status and live routes (1248, 1280), the creative image route (1167) and reports (1340–1353).
+- `project()` accepts any active commission project. Projects are global by design. The project–asset link is checked
+  per company (1067–1072).
+- Child rows (`meta_ad_sets.company_id` etc.) are **not** constrained by the database to equal the parent's
+  `company_id`. The application keeps them equal (F-13, LOW).
+- Tests: `meta-agency.test.ts` covers cross-company reads and writes, and a company id in the body being ignored. All 17
+  tests pass (fake Graph).
+- **Cross-tenant effect found**: F-1. A company action changes the office's and other companies' `lead_campaigns`.
+
+## 5. OAuth & token security
+
+Verified:
+- The nonce is consumed atomically (237–239). On callback the company, user and role are checked again. `debug_token`
+  confirms the token belongs to this app. If a required scope is missing, nothing is saved.
+- Tokens are stored sealed (`seal`). `GET /partner/meta-ads/connection` returns no token. Errors go through
+  `safeMetaError`. The test asserts that the scheduled-run response contains no token.
+- **The office token is never a fallback**: `companyToken` (49–57) reads only `meta_connections`. Publish, import,
+  `syncCompany*` and the live routes use `tokenOr409(p)`, which is the company token. The one place where an office
+  credential touches company data is the webhook (integrations.ts), which tries the office page token first for any
+  page. That only *reads* a lead whose routing is decided by `takeMetaLead`, so attribution is unaffected. The office
+  `syncMeta` also reads the company's Meta campaigns with the office token (F-5).
+- Deauthorize and data deletion: `forgetCompanyMetaUser` nulls the token and page tokens and marks the connection
+  revoked. Disconnect does the same, plus `DELETE me/permissions` as a best effort. **Neither releases the ad-account
+  claims** (F-2).
+- Reconnecting as a different Meta user clears the page tokens (287–289). If discovery then fails (297), the earlier
+  identity's asset rows stay usable until the next discovery (F-15, LOW).
+- `META_GRAPH_VERSION` defaults to `v25.0`: **UNVERIFIED**.
+
+## 6. Meta ownership & asset permissions
+
+- `discoverAssets` (135–223): `me/adaccounts` marks an account OWNED when it has no business or belongs to one of the
+  person's businesses, and AGENCY_ACCESS otherwise. The rule for confirmed business ownership is reasonable but
+  UNVERIFIED against real responses.
+- Pages found under `me/accounts` default to **OWNED** (173, 176) unless business data said otherwise. A client page
+  that the agency employee administers personally is shown as OWNED (F-8).
+- The ad-account claim is first-come (191–196), with no ownership priority and no release (F-2). The lock is per company
+  (181), so two companies discovering at once collide on the unique index (F-7).
+- `usableForAds` (ADVERTISE/MANAGE tasks, or none reported) and `accountUsable` (status 1/3/7/8/9/201) are
+  UNVERIFIED as Meta semantics.
+
+## 7. Campaign lifecycle & Meta API correctness
+
+Verified in code:
+- Drafts can be edited only while `origin = 'valunivo'`, the lifecycle is DRAFT/REJECTED/ERROR and `meta_campaign_id`
+  is null (1155). An edit resets the lifecycle to DRAFT. Publish accepts only APPROVED, ERROR with `decided_at`, or a
+  stale PUBLISHING (366–370). An edited campaign is DRAFT, so **the approval cannot be bypassed**.
+- Two-person approval applies only to `approval_required` and only when the submitter is a media buyer. Owner or
+  manager submissions become APPROVED immediately (1196). This matches the role design; it is a product decision, not a
+  defect.
+- Publishing creates everything PAUSED, then activates ads → ad sets → campaign (466–470). A failure or a lost answer
+  during activation marks the campaign ERROR, although Meta may already be serving it (F-6).
+- A retry looks objects up by name (`existing`, 348–355, `EQUAL` filter, created since the start minus 60 s) only on
+  attempt > 1. On the first attempt a lost answer cannot cause a duplicate until the retry, and the retry relies on the
+  name filter and read-after-write. **UNVERIFIED**.
+- `outcomeUnknown` (lib 470–473) treats any error that has a Meta code as a definite outcome, including Meta's
+  transient codes 1 and 2 (F-9, LOW; informational only, it does not change behaviour).
+- Editing a draft deletes and re-creates its ad sets and ads (1110). Earlier creatives that are no longer named stay as
+  orphan rows (F-14, LOW).
+
+UNVERIFIED Meta request shapes (the fake Graph accepts whatever is sent):
+1. `special_ad_categories: ['HOUSING']` without `special_ad_category_country`. The builder defaults to HOUSING, and Meta
+   is believed to require the country field for special categories. Likely rejected → **must be verified before
+   production**.
+2. `is_adset_budget_sharing_enabled: false` when there is no campaign budget.
+3. `destination_type` values ON_AD / WEBSITE / ON_POST / WHATSAPP, and the field being left out for AWARENESS.
+4. The `filtering` `EQUAL` operator on `name` for campaigns, ad sets, ads and creatives.
+5. `instagram_user_id` in `object_story_spec` (versus `instagram_actor_id`).
+6. A lead ad's link defaulting to `https://www.facebook.com/{pageId}`, and the CTA carrying `lead_gen_form_id`.
+7. Uploading `adimages` as base64 `bytes`.
+8. Reading `{ad}/leads` with a user token. Field sets for insights.
+9. Graph `v25.0`.
+
+## 8. CRM / lead attribution
+
+- `takeMetaLead` is unchanged. Attribution is set once (`attribution_source IS NULL`). Dedup by `meta_lead_id` plus an
+  advisory lock is unchanged.
+- **F-1**: `linkLeadCampaign` (495) runs
+  `UPDATE lead_campaigns SET meta_campaign_ids = array_remove(...) WHERE $2 = ANY(meta_campaign_ids) AND id <> $1`
+  with **no company filter**. It is called from publish (478), import (551) and link (1319). The `/link` route's own
+  removal (1316) *is* company-scoped, which shows the intent.
+- Shared checkpoint: `lead_campaigns.meta_synced_at` is advanced both by the office `syncMeta` (meta_sync.ts:176, for
+  every active CRM campaign, the company-linked ones included) and by `syncCompany` (738). The office pass swallows
+  failures reading `${mc}/ads` with the office token (meta_sync.ts `catch {}` in step 2), so it can mark a company
+  campaign as synced when it read nothing. The company pass then starts from that later checkpoint (641) (F-4).
+- Reports keep Meta figures, CRM figures and calculated figures apart. A figure Meta did not report stays null. Reach is
+  not summed over days. (`cpm` was fixed before this review.)
+- Reconciliation (`GET /integrations/meta/reconciliation`) is read-only and flags owner mismatches. It does **not**
+  prevent F-1. It would only show the change after the fact, if the old mapping were still visible. Once F-1 removes the
+  id from the office row, the old owner disappears from the report.
+
+## 9. Migration 122 (production change)
+
+Executed:
+- All of `db/migrations` was applied to a fresh database with the repo's runner (`migrate-core.ts`), and 122 was then
+  re-run on top: **it re-runs cleanly (idempotent)**.
+- `information_schema` check: **no `bytea` column on any `meta*` table**.
+- `release-migrations.test.ts` (part of the full suite) passes with 122 included.
+
+Inspected:
+- Additive only: new tables, `ADD COLUMN IF NOT EXISTS` with constant defaults (no table rewrite on PG ≥ 11), and CHECK
+  constraints (each is validated by one scan of its table; `marketing_companies` and `lead_campaigns` are small).
+- Line 11 comment: `Rollback: db/proposed/122_rollback.sql`. **That file does not exist.** The rollback SQL is in
+  `docs/MULTI_AGENCY_META.md` (F-12, LOW, documentation).
+- `meta_ad_campaigns.ad_account_id` and the creatives' asset FKs have no `ON DELETE`, while `meta_assets` cascades from
+  `meta_connections`. Deleting a connection row (nothing in the code does) would fail while campaigns exist. This is
+  safe but undocumented.
+- `image_file_id uuid` has no FK and no 091 reference trigger (F-3).
+- Applied only through the manual, approved `db-migrate.yml` (main only). The code tolerates 122 being absent.
+
+## 10. R2 / binary storage compliance
+
+Verified:
+- `PUT /partner/meta-ads/creatives/:id/image` (1164–1186) refuses with 409 when R2 is not configured (1170, 1178).
+  `storeFile` writes the bytes to R2 only. The database row holds metadata only: file id, MIME, size, sha256. **No
+  bytes in PostgreSQL. No bytea fallback on this path.**
+- Base64 appears only in transit: the upload request body, and the `adimages` request to Meta (bytes read from R2 by
+  `readFileBytes(db, null, fileId)`).
+- **F-3 (MEDIUM)**: the image is stored under category `marketing_company_file`, but `meta_ad_creatives.image_file_id`
+  is not registered with 091's reference tracking (`file_ref_sync` trigger, `file_is_referenced`). So
+  `file_objects.ref_count` stays 0. After an hour, `fileHealth` counts every ad image as `never_linked` and raises the
+  storage alert. Replaced images are never released. Any future purge of never-linked files would remove images that
+  creatives still reference. This does not break the no-bytes rule, but it bypasses the R2 file-lifecycle controls.
+
+## 11. Workflow / scheduled sync
+
+- `meta-sync.yml`: one extra `knock /integrations/meta/agency-sync/run`. The YAML parses (executed). Before 122 the
+  server answers `{ran:false, reason:'not_installed'}`, which `knock` accepts. The `errors` array turns the run red.
+  The endpoint accepts the backup token or an office `leads.config` user only.
+- `runAgencySync`: at most 20 companies per run, a per-company claim (`sync_claimed_at`), and a shared time budget.
+  One company's failure does not stop the others. Each company is read with its own token only.
+- F-4 (shared checkpoint) and F-5 (the office sync also spends its budget, and the office token, on company campaigns)
+  apply here.
+
+## 12. Flutter / UI
+
+Inspected only (no build, no run on a device):
+- `flutter analyze lib/jph/pages/partner/` (Flutter 3.38.10): **No issues found** (executed).
+- The page uses the partner API (`/partner/` paths). No token is ever received. Permission checks are server-side; the
+  entry point is shown to all partner roles and the server answers 403.
+- The builder makes one ad set with one ad. HOUSING is selected by default (see UNVERIFIED item 1). Budgets are entered
+  ×100 as minor units. Reports show null as "—".
+- Not verified: the UX of revoked or UNAVAILABLE assets, error states on real devices, RTL layout at runtime.
+
+## 13. Regression review
+
+- Office flow: `integrations.ts` routes the callback to the company path only when `state` parses as a company actor.
+  Office state is still a uuid, so the office path is unchanged. Webhook: the office page token is still tried first.
+  Pages held by a company are now also processed (new behaviour, and intended). `forgetMetaUser` and the deletion
+  request now also clear company connections.
+- `data-reset.ts`: when present, the 122 tables are emptied together with the rest of the reset. The tests are updated.
+- Least-privilege role script: DELETE is granted on `meta_project_assets` and `meta_ad_sets` only. Everything else is
+  as the generic grants give.
+- Full suite unchanged apart from the 26 new tests. The baseline before the branch was 1053 tests / 1050 pass.
+
+## 14. Actual test results (executed in this review, 2026-12-12)
+
+| Check | Kind | Result |
+|---|---|---|
+| `npx tsc --noEmit -p .` (api) | executed | clean |
+| `npm test` (api) | executed; fake Meta Graph + fake R2 | 1079 tests: **1076 pass, 0 fail, 3 skipped** |
+| Least-privilege run (`TEST_APP_ROLE=1`, CI skip pattern) | executed; restricted DB role | 1078 tests: **1076 pass, 0 fail, 2 skipped** |
+| Migration 122 on a fresh DB + re-run | executed (local Postgres 16) | OK, idempotent, 0 bytea |
+| `flutter analyze lib/jph/pages/partner/` | executed | No issues found |
+| `meta-sync.yml` YAML parse | executed | OK (workflow not run) |
+| Flutter build / device run | not executed | — |
+| `db-migrate.yml` on production | not executable here | — |
+| Real Meta API | **not executed** | — |
+
+All Meta behaviour in the tests comes from a fake Graph keyed by fake tokens, and all R2 behaviour from a fake store.
+They prove VALUNIVO's own logic, not Meta's acceptance of the requests.
+
+## 15. Real Meta verification status
+
+**None performed.** `developers.facebook.com` was not reachable from this environment. Graph version, every field and
+enum in §7, permission semantics, App Review and Advanced Access (`ads_management`, `ads_read`, `business_management`,
+`pages_manage_ads`, `pages_manage_metadata`, `pages_read_engagement`, `pages_show_list`, `leads_retrieval`) and Business
+Verification are all **UNVERIFIED**. Nothing in this branch may be described as working with Meta.
+
+## 16. Findings
+
+| ID | Severity | Blocks merge | Confirmed / unverified |
+|---|---|---|---|
+| F-1 | HIGH | yes | confirmed by code inspection |
+| F-2 | HIGH | yes | confirmed by code inspection |
+| F-3 | MEDIUM | no (before production) | confirmed by code + 091 inspection |
+| F-4 | MEDIUM | no (before production) | confirmed by code inspection |
+| F-5 | MEDIUM | no | confirmed by code inspection |
+| F-6 | MEDIUM | no (before production) | confirmed by code inspection |
+| F-7 | MEDIUM | no | confirmed by code inspection |
+| F-8 | MEDIUM | no | confirmed in code; Meta semantics unverified |
+| F-10 | MEDIUM | no (before production) | unverified (Meta) |
+| F-11 | MEDIUM | no | confirmed |
+| F-9, F-12 … F-16 | LOW | no | confirmed |
+
+**F-1 — HIGH — a company action re-routes the office's and other companies' leads**
+- Where: `api/src/modules/meta_agency.ts:495` (`linkLeadCampaign`), called from 478 (publish), 551 (import) and 1319
+  (link).
+- What: `array_remove` runs on every `lead_campaigns` row holding the Meta campaign id, with no
+  `marketing_company_id` filter.
+- Reproduction: the office CRM campaign `L0` has `meta_campaign_ids = ['X']`. Company A's connection can see the ad
+  account that runs X. A imports X with `leadCampaignId = L_A`. Result: `L0.meta_campaign_ids = []`,
+  `L_A = ['X']`. The next lead of X goes to `L_A` and is attributed to A.
+- Impact: lead ownership, and therefore commission, moves from the office or another agency to A, with no approval and
+  no audit on the affected row.
+- Fix: scope the removal to `marketing_company_id = $company`. If an office or other-company CRM campaign already holds
+  the id, refuse with 409, flag it for reconciliation and leave the routing alone. Add a test for both cases.
+
+**F-2 — HIGH — first-come ad-account claim; no owner priority; never released**
+- Where: `meta_agency.ts:181` (per-company lock), `191–196` (claim check); the 122 index `meta_assets_ad_account_claim`;
+  disconnect `858–872` and `forgetCompanyMetaUser` `79–88` (asset access unchanged). Import uses the same first-come
+  rule through the global unique `meta_campaign_id`.
+- Reproduction: agency B has AGENCY_ACCESS to account `act_1`, which agency A owns. B connects first, so B's row is
+  AGENCY_ACCESS and A's discovery marks `act_1` UNAVAILABLE for A. B then disconnects or its token expires: B's row
+  stays AGENCY_ACCESS, and A still cannot use its own account. B's imported campaigns keep their `meta_campaign_id`, so
+  A cannot import them either.
+- Impact: an owner can be locked out of its own ad account in VALUNIVO, and campaigns and leads attach to the wrong
+  agency. This is the ownership model the specification rules out.
+- Fix (minimum): (a) OWNED beats AGENCY_ACCESS; when it does, the other claim is demoted and recorded for the
+  administrator. (b) On disconnect, deauthorize or a REVOKED/expired connection, set the company's claiming assets to
+  REVOKED so they are released. (c) A transfer of imported campaigns stays an explicit administrator action. Tests for
+  each.
+
+**F-3 — MEDIUM — ad images bypass R2 file-reference tracking (091)**
+- Where: `meta_agency.ts:1177, 1181`; 122 line 208 (`image_file_id` with no FK and no trigger); `091:186–210,
+  420–460`; `lib/files.ts:fileHealth`.
+- Impact: storage-health alerts go off for every ad image after an hour (`never_linked`), hiding real problems. Replaced
+  images are never released, and future purge tooling could delete images that are still referenced.
+- Fix: a dedicated category (for example `meta_ad_image`) registered in 091's `file_is_referenced`, plus a
+  `file_ref_sync` trigger on `meta_ad_creatives.image_file_id` (in a new migration), or an equivalent explicit link
+  step.
+
+**F-4 — MEDIUM — the office sync advances the company campaigns' lead checkpoint**
+- Where: `meta_sync.ts:110–176` (`catch {}` on `${mc}/ads`; checkpoint for all CRM campaigns), `meta_agency.ts:641`.
+- Reproduction: company sync fails for a day (expired token). The office sync runs hourly, cannot read the company's
+  ads and swallows the error, then sets `meta_synced_at = now` on the company's CRM campaigns. After the company
+  reconnects, its sync starts from one hour before that, and the earlier leads are never fetched (unless they came by
+  webhook).
+- Fix: exclude company-linked CRM campaigns (those with a `meta_ad_campaigns` row) from the office `wanted` set and its
+  checkpoint, or give the company sync its own checkpoint column.
+
+**F-5 — MEDIUM — the office sync spends the office token and budget on company campaigns** (same code). The leads still
+route correctly. This is a credential and budget separation issue. It is fixed together with F-4.
+
+**F-6 — MEDIUM — activation failure is recorded as ERROR while Meta may be serving the campaign**
+- Where: `meta_agency.ts:466–474`, `481–485`.
+- Impact: the UI shows ERROR while money is being spent. A retry re-posts ACTIVE (harmless), but nobody is told the
+  campaign may be live.
+- Fix: on an activation failure, read the effective status back (or mark the state "unknown" and trigger
+  `syncCompanyCampaigns`), and show "may be live" in the UI.
+
+**F-7 — MEDIUM — two companies discovering the same ad account at once** — the lock is per company (181). The second
+transaction gets a unique violation from `meta_assets_ad_account_claim` and its whole discovery fails (it is reported
+in `last_error`). Fix: also take a per-external-id advisory lock (or `ON CONFLICT` handling) for ad-account claims.
+
+**F-8 — MEDIUM — personal page admins are treated as OWNED** (173, 176). Ownership drives the UI and the
+reconciliation's expectations. Fix: use the page's `business` field when present. Otherwise mark the page with unknown
+ownership rather than OWNED.
+
+**F-10 — MEDIUM (UNVERIFIED Meta) — HOUSING without `special_ad_category_country`** (`meta_agency.ts:398`). The builder
+defaults to HOUSING. If Meta requires the country (which is believed, but unverified here), every default campaign fails
+at publish. It must be checked against Meta before production, together with the other items in §7.
+
+**F-11 — MEDIUM — insights first insert ignores `dayComplete`** (`meta_agency.ts:662–701`). Only the conflict update is
+guarded, so a partial day is stored on first sight and shown as if complete until it is overwritten. Fix: store a
+`complete` flag, or skip incomplete days.
+
+**LOW**
+- F-9 `outcomeUnknown` treats Meta's transient codes 1 and 2 as definite (lib 470–473). Informational only.
+- F-12 `122_multi_agency_meta.sql:11` points to a rollback file that does not exist. The rollback is in
+  `docs/MULTI_AGENCY_META.md`. Not changed here, because it is in a migration file and changing it alters the
+  migration checksum.
+- F-13 Child tables' `company_id` is not enforced by the database to equal the parent's (application-enforced).
+- F-14 Editing a draft leaves unreferenced creative rows (1110).
+- F-15 Reconnecting as another Meta user when discovery then fails leaves the old identity's assets usable until the
+  next discovery (287–297).
+- F-16 `existing()` could adopt a same-named object created by hand in the minute before publishing (348–355).
+- Test gap: no test covers F-1, F-2, F-4 or F-7.
+
+## 17. Required fixes before merge
+
+1. F-1: scope `linkLeadCampaign` to the company, and refuse or flag when the office or another company holds the id.
+   Add tests.
+2. F-2: owner priority for ad-account claims, and release of claims on disconnect, deauthorize or revoke. Add tests.
+
+Both are local changes inside `meta_agency.ts`. No schema change is needed for F-1. F-2 needs none if REVOKED is used
+for release. Everything else can follow in later work before production.
+
+## 18. Remaining work before production
+
+- F-3 (a new migration for the image category and reference trigger), F-4/F-5, F-6, F-7, F-8, F-10, F-11.
+- Verify every item in §7 against current Meta documentation, then run a real authorized test with a sandbox or test ad
+  account: connect, discover, publish PAUSED, activate, pause, import, a webhook lead, the lead sync, insights.
+- Meta App Review / Advanced Access for the eight permissions, plus Business Verification.
+- Apply 122 through `db-migrate.yml`, then re-run the least-privilege role script. Monitor `fileHealth` and
+  `meta-sync.yml`.
+- A Flutter build and a device check of the Meta Ads page.
+
+## 19. Rollback / recovery
+
+- **Code**: revert the merge commit. Before 122, the new routes are inert (`installed:false`).
+- **Schema**: the rollback SQL in `docs/MULTI_AGENCY_META.md` drops only 122's objects (not
+  `db/proposed/122_rollback.sql`, as the migration header says). It destroys connections, assets and campaign records,
+  so export them first. Campaigns already created on Meta are not affected by a rollback and must be paused on Meta by
+  their owners.
+- **Lead routing**: once F-1 has run in production, recovery means restoring the removed ids from audit or backup. The
+  current code does not record the removed mappings, so they must be reconstructed from the reconciliation report or a
+  backup. This is a further reason F-1 must be fixed before any production use.
+
+---
+
+**Recommendation: NO-GO** for merging into `main` as is. Once F-1 and F-2 are fixed and tested, the branch would be
+mergeable (code dormant until 122 is applied). Production use additionally requires §18.
