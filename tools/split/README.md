@@ -51,6 +51,11 @@ table, written by the layout, readable by the runtime role.
 a query routed to the wrong database fails with `permission denied` instead of returning nothing; the API refuses to
 start in split mode when its connection can read any absent table (`checkIdentity`). Production must therefore connect
 as `valunivo_app`, not as the database owner, and the role must exist before `prepare` (re-run the layout otherwise).
+`schema` gives the role production's table grants in each target (`db/roles/valunivo_app_least_privilege.sql`: SELECT,
+INSERT, UPDATE; no UPDATE on `audit_log`; DELETE only on the API's list; sequences USAGE+SELECT) when the role exists
+there, before `prepare` takes back the absent tables; the layout leaves it SELECT only on `split_placements` /
+`split_identity` and nothing on `split_soft_refs` / `split_copy_log`. Create the role (NOLOGIN, no administrative
+attribute) and give it CONNECT on the database and USAGE on `public` BEFORE `schema`.
 
 **Pools.** One database: 10 connections (as before). Split: 5 per database by default (4 × 5 = 20 per instance);
 `DB_POOL_MAX` overrides. A transaction never needs a second connection of its own database (tested with 1).

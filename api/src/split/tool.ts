@@ -6,7 +6,7 @@ import type { Db, Q } from '../db.ts';
 import { DOMAINS, TABLE_DOMAIN, type Domain } from '../db-domains.ts';
 import { migrate, MIGRATIONS_DIR } from '../migrate-core.ts';
 import { categoriesOf } from './file-domains.ts';
-import { layoutJson, placement, perDbTarget, PER_DB_COPY, PER_DB_SEQUENCES, SEQUENCE_OFFSET } from './layout.ts';
+import { layoutJson, placement, perDbTarget, PER_DB_COPY, PER_DB_SEQUENCES, SEQUENCE_OFFSET, RUNTIME_ROLES } from './layout.ts';
 import { replicaJson } from './replicas.ts';
 
 /**
@@ -324,7 +324,26 @@ export async function cloneSchema(source: Db, targets: Targets, urls: Urls, log:
       for (const m of migrations) await q.query(`INSERT INTO schema_migrations (name, applied_at) VALUES ($1, $2::timestamptz)`, [m.name, m.applied_at]);
     });
     log(`${d}: schema cloned (${(await tables(targets[d])).length} tables, ${migrations.length} migrations recorded)`);
+    if (await runtimeGrants(targets[d])) log(`${d}: runtime role grants applied (db/roles/valunivo_app_least_privilege.sql)`);
   }
+}
+
+/** production's least-privilege grants for the runtime role (the same file production's grants were checked against) */
+export const RUNTIME_GRANTS_FILE = join(PROPOSED, '..', 'roles', 'valunivo_app_least_privilege.sql');
+
+/**
+ * The runtime role's table/sequence grants, as production has them (db/roles/valunivo_app_least_privilege.sql: SELECT,
+ * INSERT, UPDATE everywhere but UPDATE on audit_log, DELETE only on the API's list, sequences USAGE+SELECT, nothing else).
+ * Run after the tables exist and BEFORE prepare: the layout then takes back every table this database does not hold.
+ * The default privileges are set for the role that runs this (the tables' owner: neondb_owner on Neon). Nothing is done
+ * when the role does not exist in this cluster (it is never created here).
+ */
+export async function runtimeGrants(q: Db): Promise<boolean> {
+  const [role] = RUNTIME_ROLES;
+  if (!(await q.query(`SELECT 1 FROM pg_roles WHERE rolname = $1`, [role])).rows.length) return false;
+  const me = (await q.query<{ u: string }>(`SELECT quote_ident(current_user) AS u`)).rows[0].u;
+  await q.query(readFileSync(RUNTIME_GRANTS_FILE, 'utf8').replace(/FOR ROLE neondb_owner/g, `FOR ROLE ${me}`));
+  return true;
 }
 
 /** the per-domain layout file, as written to db/proposed/split/<domain>/001_layout.sql (the SQL part) */

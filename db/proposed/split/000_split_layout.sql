@@ -255,6 +255,9 @@ BEGIN
   EXECUTE 'REVOKE ALL ON split_placements FROM PUBLIC';
   FOR who IN SELECT jsonb_array_elements_text(coalesce(layout -> 'runtimeRoles', '[]')) LOOP
     CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = who);
+    -- read-only on the registry and the identity (the default privileges would also give INSERT/UPDATE); nothing on the
+    -- tool's own tables. outbox / inbox_processed keep SELECT, INSERT, UPDATE: the API and its triggers write them.
+    EXECUTE format('REVOKE ALL ON split_placements, split_identity, split_soft_refs, split_copy_log FROM %I', who);
     EXECUTE format('GRANT SELECT ON split_placements, split_identity TO %I', who);
   END LOOP;
 

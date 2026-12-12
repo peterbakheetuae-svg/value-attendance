@@ -16,7 +16,7 @@ import { setFileStorageForTests, storeFile, readFileBytes, fileHealth } from '..
 import { sideRead, drainAll } from '../src/split/outbox.ts';
 import { notify } from '../src/modules/notify.ts';
 import { defineCommand } from '../src/split/commands.ts';
-import { cloneSchema, prepare, copy, SPLIT_DIR, PRODUCTION_PROPOSED, type Targets } from '../src/split/tool.ts';
+import { cloneSchema, prepare, copy, SPLIT_DIR, PRODUCTION_PROPOSED, RUNTIME_GRANTS_FILE, type Targets } from '../src/split/tool.ts';
 
 /**
  * The guards of the 4-database split, on four REAL prepared databases (clone → prepare → copy of a migrated single
@@ -92,11 +92,9 @@ before(async () => {
   }
   const urls = { source: urlOf(h.dbName), targets: Object.fromEntries(DOMAINS.map((d) => [d, urlOf(names[d])])) as Record<Domain, string> };
   await cloneSchema(h.db, targets, urls);
-  // what production gives its runtime role on every table (before the layout takes back the tables a database lacks)
-  for (const d of DOMAINS) {
-    await targets[d].query(`GRANT CONNECT ON DATABASE ${names[d]} TO ${ROLE}; GRANT USAGE ON SCHEMA public TO ${ROLE};
-      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${ROLE}; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${ROLE}`);
-  }
+  // the table grants are production's (cloneSchema runs db/roles/valunivo_app_least_privilege.sql); the database
+  // grant is per database, as on the Neon targets
+  for (const d of DOMAINS) await targets[d].query(`GRANT CONNECT ON DATABASE ${names[d]} TO ${ROLE}`);
   await prepare(targets);
   await copy(h.db, targets);
   dbs = createDbs(Object.fromEntries(DOMAINS.map((d) => [d, urlOf(names[d])])) as Record<Domain, string>, (u) => createDb(u, 3));
@@ -155,6 +153,43 @@ test('the runtime role: a table its database does not hold is "permission denied
       assert.ok((await ok.query(`SELECT count(*)::int AS n FROM cash_receipts`)).rows[0].n >= 0);
     } finally { await appDbs.end(); }
   } finally { for (const d of DOMAINS) await app[d].end(); }
+});
+
+test('the runtime role: exactly production\'s grants on what a database holds, nothing on the rest, nothing administrative', async () => {
+  const grants = readFileSync(RUNTIME_GRANTS_FILE, 'utf8');
+  const deletable = new Set([...grants.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).filter((t) => TABLE_DOMAIN.has(t)));
+  assert.ok(deletable.has('leads') && deletable.has('notifications') && deletable.size >= 27, 'the DELETE list is read from the roles file');
+  const hidden = new Set(['archived_rows', 'archive_restores', 'split_soft_refs', 'split_copy_log']);
+  const readOnly = new Set(['split_placements', 'split_identity']);
+  for (const d of DOMAINS) {
+    const rows = (await targets[d].query<{ t: string; s: boolean; i: boolean; u: boolean; del: boolean; other: boolean }>(
+      `SELECT c.relname AS t, has_table_privilege($1, c.oid, 'SELECT') AS s, has_table_privilege($1, c.oid, 'INSERT') AS i,
+              has_table_privilege($1, c.oid, 'UPDATE') AS u, has_table_privilege($1, c.oid, 'DELETE') AS del,
+              has_table_privilege($1, c.oid, 'TRUNCATE') OR has_table_privilege($1, c.oid, 'REFERENCES') OR has_table_privilege($1, c.oid, 'TRIGGER') AS other
+         FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v')`, [ROLE])).rows;
+    assert.ok(rows.length > 140, `${d}: tables`);
+    for (const r of rows) {
+      const where = `${d}.${r.t}`;
+      assert.equal(r.other, false, `${where}: no TRUNCATE / REFERENCES / TRIGGER`);
+      const absent = TABLE_DOMAIN.has(r.t) && placement(r.t, d) === 'absent';
+      if (absent || hidden.has(r.t)) { assert.deepEqual([r.s, r.i, r.u, r.del], [false, false, false, false], `${where}: nothing`); continue; }
+      if (readOnly.has(r.t)) { assert.deepEqual([r.s, r.i, r.u, r.del], [true, false, false, false], `${where}: read-only`); continue; }
+      assert.equal(r.s && r.i, true, `${where}: SELECT, INSERT`);
+      assert.equal(r.u, r.t !== 'audit_log', `${where}: UPDATE (never audit_log)`);
+      assert.equal(r.del, deletable.has(r.t), `${where}: DELETE only on the API's list`);
+    }
+    const role = (await targets[d].query(`SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls OR rolreplication AS admin FROM pg_roles WHERE rolname = $1`, [ROLE])).rows[0];
+    assert.equal(role.admin, false, `${d}: no administrative attribute`);
+    assert.equal((await targets[d].query(`SELECT has_schema_privilege($1, 'public', 'CREATE') AS c`, [ROLE])).rows[0].c, false, `${d}: no CREATE in public`);
+  }
+  // and as the role itself: the identity cannot be rewritten, a table off the DELETE list cannot be emptied
+  const fin = createDb(urlOf(names.finance, ROLE), 1);
+  try {
+    await assert.rejects(fin.query(`UPDATE split_identity SET domain = 'crm'`), /permission denied for table split_identity/);
+    await assert.rejects(fin.query(`DELETE FROM cash_receipts WHERE false`), /permission denied for table cash_receipts/);
+    await assert.rejects(fin.query(`UPDATE audit_log SET action = action WHERE false`), /permission denied for table audit_log/);
+    await assert.rejects(fin.query(`CREATE TABLE public.probe (x int)`), /permission denied for schema public/);
+  } finally { await fin.end(); }
 });
 
 test('the router: a statement or transaction needing two databases is refused, never answered from one of them', async () => {
