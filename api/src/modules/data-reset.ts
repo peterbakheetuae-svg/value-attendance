@@ -49,7 +49,7 @@ export const WIPE_ACTIVITY_IF_PRESENT = ['meta_insights_daily'];
  * belongs to a marketing company (and references lead_campaigns / commission_projects), all of which the reset empties —
  * so they go with them, in the same TRUNCATE, when the tables exist.
  */
-export const WIPE_META_AGENCY_IF_PRESENT = ['meta_ownership_conflicts', 'meta_sync_jobs', 'meta_agency_insights_daily', 'meta_ads', 'meta_ad_creatives', 'meta_ad_sets',
+export const WIPE_META_AGENCY_IF_PRESENT = ['meta_campaign_runs', 'meta_company_portfolios', 'meta_ownership_conflicts', 'meta_sync_jobs', 'meta_agency_insights_daily', 'meta_ads', 'meta_ad_creatives', 'meta_ad_sets',
   'meta_ad_campaigns', 'meta_project_assets', 'meta_assets', 'meta_businesses', 'meta_oauth_states', 'meta_connections'];
 /** the tables of `list` that exist in this database, in list order */
 export async function presentTables(q: Q, list: readonly string[]): Promise<string[]> {

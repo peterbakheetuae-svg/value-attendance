@@ -670,3 +670,95 @@ The smallest path to re-review:
 2. A registered and verified own-portfolio table. Every other membership or role → `unverified` / pending.
 3. An office reassign decision for ad-account claims.
 4. Turn the probes in `api/test/review/` into CI tests.
+
+## 22. Scope correction and implementation of migration 124 (2026-12-12)
+
+**This is not an independent review.** It records the implementation of the owner's final scope correction («VALUNIVO —
+Final Scope Correction & Implementation Plan»), with the evidence I produced for it. An independent re-review is still
+needed before any merge. Base: `8574fa8`. The work is uncommitted at the time of writing.
+
+**Scope now:**
+- VALUNIVO does not create, publish, pause or budget Meta ads.
+- Each agency connects its own Meta, selects the Value pages and its own ad account(s), and creates its VALUNIVO campaign
+  on an existing project and channel.
+- It links its Ads Manager campaign to that VALUNIVO campaign. VALUNIVO then syncs leads, budget, spend, start, status,
+  stop and operating time.
+
+Details are in `MULTI_AGENCY_META.md` (Phase 1 table, API, rollback).
+
+### 22.1 Evidence (all local, PostgreSQL 16; Meta is a FAKE throughout)
+
+| Check | Command (from `api/` unless noted) | Result |
+|---|---|---|
+| Types | `npx tsc --noEmit -p .` | clean |
+| Full suite | `npm test` | **1085 tests, 1082 pass, 0 fail, 3 skipped** |
+| Full suite, least-privilege role | `TEST_APP_ROLE=1 node --import tsx --test --test-concurrency=4 --test-skip-pattern="owner only; dry run changes nothing" test/*.test.ts` | **1084 tests, 1082 pass, 0 fail, 2 skipped** |
+| Required scenarios 1–15 (+ OAuth, concurrency, withdrawal, token lifecycle, deauthorisation, disconnect, office) | `test/meta-agency-workflow.test.ts` (in the suite) | **23/23** |
+| Pure rules | `test/meta-agency-unit.test.ts` (in the suite) | **9/9** |
+| Migration 124: fresh, on 123 data, documented rollback, re-apply | `node --import tsx test/review/meta-124-migration-check.ts` | **passed** |
+| §21 probes as written (123 model) | `node --import tsx --test test/review/meta-ownership-probes.ts` | 13: 6 pass, 7 fail — **not applicable as written** (22.2) |
+| §21 probes carried to 124 | `node --import tsx --test test/review/meta-ownership-probes-124.ts` | **13/13, three runs** |
+| Flutter | `flutter analyze` (in `app/`) | **0 errors**; touched files: one warning, `_campaignPicker` unused, already on main |
+| Flutter test | `flutter test test/lead_page_layout_test.dart` | 12 pass |
+| Real Meta | — | **NOT PERFORMED** — no credentials or test assets |
+
+The workflow test also asserts that the only requests VALUNIVO sent to Meta that were not reads were:
+- the page `leadgen` subscriptions;
+- the permission revoke on disconnect.
+
+### 22.2 Why the §21 probe file fails as written, and what replaced it
+
+The §21 file encodes the 123 model:
+- `holderOf` counts every `OWNED` / `AGENCY_ACCESS` row as a claim;
+- imports need no selection;
+- it tries decision names that never existed (`release_claim`, `ad_account_released`).
+
+Under 124, an access row is what Meta reports and **is not a claim**. A company holds an ad account only by
+**selecting** it, and an import needs a selected account. Per failing probe:
+- **F2-1, F2-3, F2-4:** both companies have access rows, so `holderOf` returns two.
+- **F2-6:** the decision names do not exist.
+- **F1-1, F1-2, F1-3:** they stop at setup with `400 ad_account_not_selected`.
+
+The file is left unchanged as the historical record. `meta-ownership-probes-124.ts` is a copy that keeps each
+scenario and its intent, and adds the explicit selection step (and, for F2-5 / F2-6, the portfolio and office decisions).
+Observed:
+
+| Probe | Observed under 124 | Result |
+|---|---|---|
+| F2-1 | B (member of the client's portfolio 7900) tries to select 3800 after A: **409**; A holds; B's relation `access` | PASS |
+| F2-2 | B first: B holds, A **409** and recorded for the office; B's relation `access` | PASS (first explicit selection; office decides) |
+| F2-3 | role on a personal account: relation `access`; B **409**; A holds | PASS |
+| F2-4 | D (member of A's portfolio) selects 4220 first; A asks → **409** + `ad_account_claim`; office `ad_account_reassigned` with a reason → A holds | PASS |
+| F2-5 | nobody's portfolio verified: all `access`. A declares 7501, office verifies → A `owned`, D stays `access`; verifying 7501 for D too → **409** | PASS |
+| F2-6 | expired holder keeps its selection; reassign without a reason → **400**; with a reason → moved | PASS |
+| F2-7 | revoke: A's 4200 `REVOKED`, `selected=false`, `access_removed`; other rows unchanged | PASS |
+| F1-1 | A's legacy picker on C's Meta campaign → **409**; C links its own afterwards → 200 | PASS |
+| F1-2 | office edit taking C's mapping → **409**; C's mapping kept (no conflict row is written for an office edit — the office gets the refusal directly) | PASS |
+| F1-3 | office changing the CRM campaign's company → **409**; the next lead is attributed to C | PASS |
+| CC-1, CC-3 | office / legacy write while an agency link holds the lock → **409**; one mapping | PASS |
+| CC-2 | both legacy writes **409** (neither company holds 55001), so the race is not reached | PASS, but weaker than in §21 — CC-1 / CC-3 and the DB trigger cover the race |
+
+### 22.3 §21 findings
+
+| Finding | Status | How |
+|---|---|---|
+| R2-1 legacy picker | **fixed** | `guardMappingWrite` on `PATCH /leads/campaigns/:id/partner`: an agency may map only a Meta campaign it holds (F1-1, CC-2, CC-3). The Flutter picker is read-only for agencies |
+| R2-2 office CRM routes | **fixed** | `POST`/`PATCH /leads/campaigns` guarded in one transaction; a company change is checked (`guardCompanyChange`) (F1-2, F1-3) |
+| R2-3 no shared guard | **fixed** | trigger `lead_campaigns_meta_campaign_unique` on every writer, under the same advisory lock as the app (CC-1, CC-3, migration check) |
+| R2-4 membership as ownership | **fixed by design** | ownership = a portfolio the office verified (`meta_company_portfolios`); membership is never `owned` (F2-1, F2-5) |
+| R2-5 `personal` without proof | **fixed by design** | no automatic ownership classes; relation `access` (F2-3) |
+| R2-6 discovery order | **fixed by design** | discovery decides nothing; the first explicit selection holds, any other claim is refused and recorded, and the office decides (F2-2, F2-4) |
+| R2-7 no administrative remedy | **fixed** | `ad_account_reassigned` (reason required), plus the office screen «Meta للشركات» (F2-4, F2-6) |
+| R2-8 rollback loses history | **fixed for 124** | the 124 rollback first copies portfolios, brand pages, runs and the 124 columns into `_rollback_124` tables (checked) |
+
+### 22.4 What is not verified
+
+- **Nothing was tested against Meta.** Unverified:
+  - field names and paging (`owned_ad_accounts`, `client_ad_accounts`, `start_time`, `stop_time`, ad-set budgets,
+    Insights);
+  - permission behaviour, App Review, and whether `ads_management` can be dropped.
+- Running periods are observed at each sync; stops come from Meta's `stop_time` only when the campaign ended by schedule.
+- No widget test covers the new Flutter screens. English strings for them were not added.
+
+**Status:** the complete business workflow is verified **against a simulated Meta only**. Merge and production readiness
+need (1) an independent review of this change and (2) an authorised test with a real Meta app, business and ad account.

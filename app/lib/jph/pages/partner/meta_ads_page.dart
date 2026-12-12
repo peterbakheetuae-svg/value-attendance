@@ -1,7 +1,4 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart' hide Text;
-import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/app_controller.dart';
@@ -11,14 +8,16 @@ import '../../widgets/jph_form_ui.dart';
 import '../leads/leads_api.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
-/// «إعلانات Meta» of a marketing company (db/migrations/122_multi_agency_meta.sql, api/src/modules/meta_agency.ts):
-/// the company's OWN Meta connection, the ad accounts / client pages Meta gives it, which of them serve which project,
-/// its campaigns (built here or imported from Ads Manager) and what Meta and the CRM report about them.
+/// «إعلانات Meta» of a marketing company (db/migrations/122–124, api/src/modules/meta_agency.ts, docs/MULTI_AGENCY_META.md).
+/// VALUNIVO does NOT manage Meta ads: the company builds and runs its ads in Meta Ads Manager. Here it
+///   الربط               — connects ITS OWN Meta (check / disconnect)
+///   الصفحات والحسابات   — declares its business portfolio, selects the Value Group / Value Square pages it works on and
+///                         its own ad account(s)
+///   الحملات             — finds the Meta campaigns of its selected ad account and links each to one of its VALUNIVO
+///                         campaigns (created on an existing project and channel); then reads what VALUNIVO synced:
+///                         leads, budget, spend, start, status, stop and operating time — read only
+///   التقارير            — Meta-reported vs CRM vs calculated, side by side («—» = not reported, never zero)
 /// Nothing here holds a token: the server keeps them, sealed, and answers with what the company may see.
-///   الربط      — connect / check / disconnect; the approval policy (the company's own sign-in)
-///   الأصول     — the businesses, ad accounts, pages and Instagram accounts, and the project ↔ asset assignment
-///   الحملات    — drafts → approval → publishing; pause / resume; import; sync
-///   التقارير   — Meta-reported vs CRM vs calculated, side by side («—» = not reported, never zero)
 class MetaAdsPage extends StatefulWidget {
   const MetaAdsPage({super.key});
 
@@ -26,17 +25,6 @@ class MetaAdsPage extends StatefulWidget {
   State<MetaAdsPage> createState() => _MetaAdsPageState();
 }
 
-const _lifecycleAr = {
-  'DRAFT': 'مسودة', 'PENDING_APPROVAL': 'مستنية موافقة', 'APPROVED': 'معتمدة', 'REJECTED': 'مرفوضة', 'PUBLISHING': 'بتتنشر',
-  'ACTIVE': 'شغالة', 'PAUSED': 'موقوفة', 'ARCHIVED': 'مؤرشفة', 'ERROR': 'فيها مشكلة',
-};
-Color _lifecycleColor(String? s) => switch (s) {
-      'ACTIVE' => Ar.green,
-      'PAUSED' || 'PENDING_APPROVAL' || 'PUBLISHING' => Ar.amber,
-      'ERROR' || 'REJECTED' => Ar.red,
-      'APPROVED' => Ar.info,
-      _ => Ar.grey,
-    };
 const _accessAr = {'OWNED': 'ملك الشركة', 'AGENCY_ACCESS': 'صلاحية شريك', 'PENDING': 'مستني موافقة العميل', 'REVOKED': 'اتسحبت', 'UNAVAILABLE': 'مش متاح'};
 Color _accessColor(String? a) => switch (a) {
       'OWNED' => Ar.green,
@@ -45,14 +33,16 @@ Color _accessColor(String? a) => switch (a) {
       _ => Ar.red,
     };
 const _kindAr = {'ad_account': 'حساب إعلانات', 'page': 'صفحة فيسبوك', 'instagram': 'إنستجرام'};
-const _objectives = {
-  'OUTCOME_LEADS': 'ليدز (فورم فيسبوك)',
-  'OUTCOME_TRAFFIC': 'زيارات للموقع',
-  'OUTCOME_ENGAGEMENT': 'تفاعل / رسايل واتساب',
-  'OUTCOME_SALES': 'مبيعات',
-  'OUTCOME_AWARENESS': 'وصول وانتشار',
+/// how an asset relates to the company: computed by the server, never chosen here
+const _relationAr = {'brand': 'صفحة Value', 'owned': 'ملك الشركة (بورتفوليو متأكد منه)', 'access': 'صلاحية بس — مش ملكية'};
+const _portfolioAr = {'not_declared': 'مش متسجل', 'pending': 'مستني تأكيد الإدارة', 'verified': 'الإدارة أكدت إنه بتاع الشركة', 'rejected': 'الإدارة رفضت'};
+const _effectiveAr = {
+  'ACTIVE': 'شغالة', 'PAUSED': 'موقوفة', 'CAMPAIGN_PAUSED': 'موقوفة', 'ARCHIVED': 'مؤرشفة', 'DELETED': 'اتمسحت', 'IN_PROCESS': 'بتتراجع على Meta',
+  'WITH_ISSUES': 'فيها مشكلة على Meta',
 };
-const _ctas = ['SIGN_UP', 'LEARN_MORE', 'APPLY_NOW', 'CONTACT_US', 'GET_QUOTE', 'BOOK_NOW', 'WHATSAPP_MESSAGE', 'CALL_NOW'];
+const _basisAr = {
+  'meta_start_time': 'حسب ميعاد البداية على Meta', 'observed': 'متلاحظ وقت المزامنة (تقريبي)', 'meta_stop_time': 'حسب ميعاد النهاية على Meta',
+};
 
 /// a figure Meta reported, or «—» when it did not (never shown as zero)
 String _n(Object? v, {int digits = 0}) {
@@ -62,8 +52,12 @@ String _n(Object? v, {int digits = 0}) {
   return digits == 0 && d == d.roundToDouble() ? d.toInt().toString() : d.toStringAsFixed(digits == 0 ? 2 : digits);
 }
 
-/// Meta keeps budgets in the account currency's minor unit (piasters): shown and entered in pounds
-String _money(Object? minor, [String? currency]) => minor == null ? '—' : '${((minor as num) / 100).toStringAsFixed(2)} ${currency ?? ''}'.trim();
+/// a budget as the server gives it ({minor, amount} — the amount already in the account currency's main unit)
+String _budget(Object? b, Object? currency) {
+  final m = lm(b);
+  if (m.isEmpty) return '—';
+  return '${_n(m['amount'], digits: 2)} ${currency ?? ''}'.trim();
+}
 
 Widget _box(bool isDark, List<Widget> children) => Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -88,6 +82,11 @@ Widget _line(bool isDark, String label, String value) => Padding(
         SizedBox(width: 130, child: Text(label, style: TextStyle(color: JphUi.sub(isDark), fontSize: 13))),
         Expanded(child: Text(value, style: TextStyle(color: JphUi.text(isDark), fontWeight: FontWeight.w700, fontSize: 13))),
       ]),
+    );
+
+Widget _note(bool isDark, String t, {Color? color}) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(t, style: TextStyle(color: color ?? JphUi.sub(isDark), fontSize: 12.5)),
     );
 
 class _MetaAdsPageState extends State<MetaAdsPage> {
@@ -127,7 +126,7 @@ class _MetaAdsPageState extends State<MetaAdsPage> {
               title: Text(tr('إعلانات Meta'), style: const TextStyle(fontWeight: FontWeight.w900)),
               bottom: TabBar(isScrollable: true, tabs: [
                 Tab(text: tr('الربط')),
-                Tab(text: tr('الأصول')),
+                Tab(text: tr('الصفحات والحسابات')),
                 Tab(text: tr('الحملات')),
                 Tab(text: tr('التقارير')),
               ]),
@@ -138,7 +137,7 @@ class _MetaAdsPageState extends State<MetaAdsPage> {
                     ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('${_conn['message']}', textAlign: TextAlign.center)))
                     : TabBarView(children: [
                         _ConnectionTab(isDark: isDark, conn: _conn, reload: _load),
-                        _AssetsTab(isDark: isDark, can: can, connected: _conn['connected'] == true),
+                        _AssetsTab(isDark: isDark, can: can, connected: _conn['connected'] == true, reload: _load),
                         _CampaignsTab(isDark: isDark, can: can, connected: _conn['connected'] == true),
                         _ReportsTab(isDark: isDark),
                       ]),
@@ -255,24 +254,16 @@ class _ConnectionTabState extends State<_ConnectionTab> {
             Text(tr('ربط Meta بيتعمل من حساب الشركة أو المدير العام'), style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
         ]),
         _box(isDark, [
-          _head(isDark, tr('الموافقة قبل النشر'), Icons.rule_rounded),
+          _head(isDark, tr('VALUNIVO بيعمل إيه في إعلاناتك'), Icons.info_outline_rounded),
           Text(
-            c['policy'] == 'direct'
-                ? tr('مباشر: الميديا باير يقدر ينشر ويعدل الميزانيات من غير موافقة')
-                : tr('لازم موافقة: الميديا باير بيجهز الحملة، والمدير أو الشركة يوافق وينشر'),
-            style: TextStyle(color: JphUi.text(isDark), fontWeight: FontWeight.w700),
+            tr('الإعلان نفسه بيتعمل ويتدار في Meta Ads Manager — VALUNIVO مش بينشر ولا بيوقف ولا بيعدّل ميزانية أو إعلان. '
+                'هنا بتختار صفحات Value وحساب الإعلانات بتوع شركتك، وتربط حملة Meta بحملتك في VALUNIVO، '
+                'وVALUNIVO بيسحب الليدز والميزانية والصرف وميعاد البداية والحالة والإيقاف ومدة التشغيل.'),
+            style: TextStyle(color: JphUi.text(isDark), fontWeight: FontWeight.w700, fontSize: 13),
           ),
-          if (can['policy.manage'] == true) ...[
-            const SizedBox(height: 10),
-            SegmentedButton<String>(
-              segments: [
-                ButtonSegment(value: 'approval_required', label: Text(tr('لازم موافقة'))),
-                ButtonSegment(value: 'direct', label: Text(tr('مباشر'))),
-              ],
-              selected: {'${c['policy'] ?? 'approval_required'}'},
-              onSelectionChanged: _busy ? null : (s) => _run(() => lpost('/partner/meta-ads/policy', {'policy': s.first}, method: 'patch')),
-            ),
-          ],
+          const SizedBox(height: 8),
+          _line(isDark, tr('صفحات Value المختارة'), '${lm(c['selected'])['pages'] ?? 0}'),
+          _line(isDark, tr('حسابات الإعلانات المختارة'), '${lm(c['selected'])['adAccounts'] ?? 0}'),
         ]),
         _box(isDark, [
           _head(isDark, tr('الأصول اللي اتلقت'), Icons.inventory_2_rounded),
@@ -286,22 +277,25 @@ class _ConnectionTabState extends State<_ConnectionTab> {
   }
 }
 
-// ===================================================================== الأصول
+
+// ===================================================================== الصفحات والحسابات
 class _AssetsTab extends StatefulWidget {
   final bool isDark;
   final Map<String, dynamic> can;
   final bool connected;
-  const _AssetsTab({required this.isDark, required this.can, required this.connected});
+  final Future<void> Function() reload;
+  const _AssetsTab({required this.isDark, required this.can, required this.connected, required this.reload});
 
   @override
   State<_AssetsTab> createState() => _AssetsTabState();
 }
 
 class _AssetsTabState extends State<_AssetsTab> {
-  List<Map<String, dynamic>> _assets = [], _businesses = [], _projects = [];
-  bool _loading = true;
+  List<Map<String, dynamic>> _assets = [], _businesses = [], _brand = [];
+  bool _loading = true, _busy = false;
   String? _error;
   bool get isDark => widget.isDark;
+  bool get canAssign => widget.can['assets.assign'] == true;
 
   @override
   void initState() {
@@ -311,99 +305,152 @@ class _AssetsTabState extends State<_AssetsTab> {
 
   Future<void> _load() async {
     final a = await lget('/partner/meta-ads/assets');
-    final p = await lget('/partner/meta-ads/projects');
     if (!mounted) return;
     setState(() {
       _loading = false;
       _error = a['success'] == false ? '${a['message']}' : null;
       _assets = ll(a['assets']);
       _businesses = ll(a['businesses']);
-      _projects = ll(p['projects']);
+      _brand = ll(a['brandPages']);
     });
   }
 
-  Future<void> _assign(Map<String, dynamic> project) async {
-    final chosen = <String>{for (final a in ll(project['assets'])) '${a['id']}'};
-    final usable = _assets.where((a) => a['usable'] == true).toList();
-    await leadForm(context, isDark, '${tr('أصول مشروع')} ${project['name']}', (set) => [
-          Text(tr('اختار الحساب الإعلاني والصفحة (وإنستجرام لو فيه) اللي حملات المشروع ده هتتعمل بيهم'), style: TextStyle(color: JphUi.sub(isDark), fontSize: 13)),
-          if (usable.isEmpty) Text(tr('مفيش أصول متاحة — اربط Meta واكتشف الأصول الأول'), style: TextStyle(color: Ar.red)),
-          for (final a in usable)
+  Future<void> _run(Future<Map<String, dynamic>> Function() f) async {
+    setState(() => _busy = true);
+    final r = await f();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    JphUi.toast(context, r);
+    await _load();
+    await widget.reload();
+  }
+
+  /// the Value pages the company works on: the whole selection is sent (the server replaces it)
+  Future<void> _pages() async {
+    final chosen = <String>{for (final b in _brand) if (b['selected'] == true && b['assetId'] != null) '${b['assetId']}'};
+    final reachable = _brand.where((b) => b['reachable'] == true && b['assetId'] != null).toList();
+    await leadForm(context, isDark, tr('صفحات Value اللي شركتك بتعلن عليها'), (set) => [
+          _note(isDark, tr('صفحات Value Group / Value Square اللي حساب Meta بتاع شركتك واصل لها بس. أكتر من شركة ممكن تشتغل على نفس الصفحة — الصفحة بتفضل ملك Value.')),
+          if (reachable.isEmpty) _note(isDark, tr('حساب Meta بتاعك مش واصل لأي صفحة Value — اطلب صلاحية على الصفحة من Value واكتشف الأصول تاني'), color: Ar.red),
+          for (final b in reachable)
             CheckboxListTile(
-              value: chosen.contains('${a['id']}'),
-              onChanged: (v) => set(() => v == true ? chosen.add('${a['id']}') : chosen.remove('${a['id']}')),
-              title: Text('${a['name'] ?? a['externalId']}'),
-              subtitle: Text('${tr(_kindAr[a['kind']] ?? '')} · ${a['externalId']} · ${tr(_accessAr[a['access']] ?? '')}'),
+              value: chosen.contains('${b['assetId']}'),
+              onChanged: (v) => set(() => v == true ? chosen.add('${b['assetId']}') : chosen.remove('${b['assetId']}')),
+              title: Text('${b['name'] ?? b['pageId']}'),
+              subtitle: Text('${b['brand'] ?? ''} · ${b['pageId']}'),
             ),
         ], () async {
-      final r = await lpost('/partner/meta-ads/projects/${project['id']}/assets', {'assetIds': chosen.toList()}, method: 'put');
+      final r = await lpost('/partner/meta-ads/pages', {'assetIds': chosen.toList()}, method: 'put');
       if (!mounted) return false;
-      JphUi.toast(context, r);
-      if (r['success'] != false) await _load();
+      final failed = ll(r['subscribed']).where((s) => s['ok'] != true).toList();
+      JphUi.toast(context, r['success'] == false || failed.isEmpty
+          ? r
+          : {'success': false, 'message': '${tr('اتحفظ، بس الليدز مش متفعلة على')} ${failed.length} ${tr('صفحة')}: ${failed.first['error'] ?? ''}'});
+      if (r['success'] != false) {
+        await _load();
+        await widget.reload();
+      }
       return r['success'] != false;
     });
+  }
+
+  Widget _account(Map<String, dynamic> a) {
+    final selected = a['selected'] == true;
+    final elsewhere = a['selectedElsewhere'] == true && !selected;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${a['name'] ?? a['externalId']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
+            Text(
+              [
+                'act_${a['externalId']}',
+                if (a['currency'] != null) '${a['currency']}',
+                tr(_relationAr[a['relation']] ?? '${a['relation'] ?? ''}'),
+                tr(_accessAr[a['access']] ?? '${a['access']}'),
+                if (elsewhere) tr('شركة تانية مختاراه — لو هو بتاعك فعلاً كلّم الإدارة'),
+                if (a['releaseReason'] != null && !selected) '${tr('اتشال')}: ${a['releaseReason']}',
+                if (a['lastError'] != null) '${a['lastError']}',
+              ].join(' · '),
+              style: TextStyle(fontSize: 12, color: JphUi.sub(isDark)),
+            ),
+          ]),
+        ),
+        if (selected) pill(tr('مختار'), Ar.green) else if (elsewhere) pill(tr('مختار لشركة تانية'), Ar.amber),
+        if (canAssign && (selected || a['selectable'] == true))
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _run(() => lpost('/partner/meta-ads/ad-accounts/${a['id']}/${selected ? 'deselect' : 'select'}', {},
+                    ok: selected ? tr('اتشال الاختيار') : tr('اتختار ✅'))),
+            child: Text(selected ? tr('شيل') : tr('اختار')),
+          ),
+      ]),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
+    final brandIds = {for (final b in _brand) '${b['pageId']}'};
+    final otherPages = _assets.where((a) => a['kind'] == 'page' && !brandIds.contains('${a['externalId']}')).toList();
+    final accounts = _assets.where((a) => a['kind'] == 'ad_account').toList();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 120), children: [
         if (_error != null) Text(_error!, style: TextStyle(color: Ar.red)),
-        if (!widget.connected) Text(tr('اربط Meta الأول من «الربط»'), style: TextStyle(color: JphUi.sub(isDark))),
+        if (!widget.connected) _note(isDark, tr('اربط Meta الأول من «الربط»')),
         _box(isDark, [
-          _head(isDark, tr('المشاريع (مساحات العملاء)'), Icons.apartment_rounded),
-          if (_projects.isEmpty) Text(tr('مفيش مشاريع نشطة'), style: TextStyle(color: JphUi.sub(isDark))),
-          for (final p in _projects)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('${p['name']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
-              subtitle: Text(
-                [
-                  if (p['client'] != null) '${tr('العميل')}: ${p['client']}',
-                  '${tr('الحملات')}: ${p['campaigns']}',
-                  '${tr('الليدز')}: ${p['leads']}',
-                  ll(p['assets']).isEmpty ? tr('مفيش أصول متخصصة') : ll(p['assets']).map((a) => '${a['name']}').join('، '),
-                ].join(' · '),
-                style: TextStyle(color: JphUi.sub(isDark), fontSize: 12),
-              ),
-              trailing: widget.can['assets.assign'] == true
-                  ? IconButton(tooltip: txs('خصّص الأصول'), icon: const Icon(Icons.tune_rounded), onPressed: () => _assign(p))
-                  : null,
-            ),
+          _head(isDark, tr('صفحات Value'), Icons.flag_rounded,
+              canAssign && widget.connected ? TextButton(onPressed: _busy ? null : _pages, child: Text(tr('اختار الصفحات'))) : null),
+          _note(isDark, tr('الإعلانات بتتعمل على صفحات Value Group / Value Square. الصفحة مش بتبقى ملك أي شركة — شركتك بتختار تشتغل عليها بس.')),
+          if (_brand.isEmpty) _note(isDark, tr('الإدارة لسه ما سجلتش صفحات Value')),
+          for (final b in _brand)
+            _line(isDark, '${b['name'] ?? b['pageId']}', [
+              b['selected'] == true ? tr('مختارة ✅') : tr('مش مختارة'),
+              if (b['reachable'] != true) tr('حساب Meta بتاعك مش واصل لها'),
+            ].join(' · ')),
         ]),
         _box(isDark, [
-          _head(isDark, tr('بيزنس Meta'), Icons.business_rounded),
-          if (_businesses.isEmpty) Text(tr('لسه مفيش'), style: TextStyle(color: JphUi.sub(isDark))),
-          for (final b in _businesses) _line(isDark, '${b['name'] ?? b['id']}', '${b['id']} · ${b['verification'] ?? '—'}'),
+          _head(isDark, tr('حسابات الإعلانات'), Icons.account_balance_wallet_rounded),
+          _note(isDark, tr('اختار حساب (أو حسابات) الإعلانات بتاعة شركتك اللي بتعمل منها الإعلانات. إن Meta يدّيك صلاحية على حساب مش معناه إنه بتاعك — '
+              'الحساب اللي شركة تانية مختاراه مش بيتاخد منها، والإدارة هي اللي بتفصل لو فيه خلاف.')),
+          if (accounts.isEmpty) _note(isDark, tr('لسه مفيش — اربط Meta واكتشف الأصول')),
+          for (final a in accounts) _account(a),
         ]),
-        for (final kind in const ['ad_account', 'page', 'instagram'])
+        _box(isDark, [
+          _head(isDark, tr('بورتفوليو الأعمال (Business Manager)'), Icons.business_rounded),
+          _note(isDark, tr('لو البورتفوليو بتاع شركتك فعلاً، سجّله والإدارة تأكده. ده بيوضح إن الحسابات اللي جواه ملك شركتك مش صلاحية بس — ومبيدّيش أي صلاحية زيادة.')),
+          if (_businesses.isEmpty) _note(isDark, tr('لسه مفيش')),
+          for (final b in _businesses)
+            Row(children: [
+              Expanded(child: _line(isDark, '${b['name'] ?? b['id']}', [
+                '${b['id']}',
+                tr(_portfolioAr[b['portfolio']] ?? '${b['portfolio']}'),
+                if (b['portfolioNote'] != null) '${b['portfolioNote']}',
+              ].join(' · '))),
+              if (canAssign && (b['portfolio'] == 'not_declared' || b['portfolio'] == 'rejected'))
+                TextButton(
+                  onPressed: _busy ? null : () => _run(() => lpost('/partner/meta-ads/portfolios', {'businessId': '${b['id']}'}, ok: tr('اتبعت للإدارة'))),
+                  child: Text(tr('ده بتاع شركتي')),
+                ),
+            ]),
+        ]),
+        if (otherPages.isNotEmpty)
           _box(isDark, [
-            _head(isDark, tr(_kindAr[kind]!), kind == 'ad_account' ? Icons.account_balance_wallet_rounded : kind == 'page' ? Icons.flag_rounded : Icons.camera_alt_rounded),
-            if (!_assets.any((a) => a['kind'] == kind)) Text(tr('لسه مفيش'), style: TextStyle(color: JphUi.sub(isDark))),
-            for (final a in _assets.where((a) => a['kind'] == kind))
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${a['name'] ?? a['externalId']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
-                      Text(
-                        [
-                          '${a['externalId']}',
-                          if (a['currency'] != null) '${a['currency']}',
-                          if (kind == 'page') a['leadgenSubscribed'] == true ? tr('الليدز بتوصل') : tr('الليدز مش متفعلة'),
-                          if (ll(a['projects']).isNotEmpty) ll(a['projects']).map((p) => '${p['name']}').join('، '),
-                          if (a['lastError'] != null) '${a['lastError']}',
-                        ].join(' · '),
-                        style: TextStyle(fontSize: 12, color: JphUi.sub(isDark)),
-                      ),
-                    ]),
-                  ),
-                  pill(tr(_accessAr[a['access']] ?? '${a['access']}'), _accessColor('${a['access']}')),
-                ]),
-              ),
+            _head(isDark, tr('صفحات تانية واصل لها'), Icons.pages_rounded),
+            _note(isDark, tr('مش صفحات Value — بتظهر للعلم بس ومينفعش تتختار.')),
+            for (final a in otherPages) _line(isDark, '${a['name'] ?? a['externalId']}', '${a['externalId']} · ${tr(_accessAr[a['access']] ?? '${a['access']}')}'),
+          ]),
+        if (_assets.any((a) => a['kind'] == 'instagram'))
+          _box(isDark, [
+            _head(isDark, tr(_kindAr['instagram']!), Icons.camera_alt_rounded),
+            for (final a in _assets.where((a) => a['kind'] == 'instagram'))
+              Row(children: [
+                Expanded(child: _line(isDark, '${a['name'] ?? a['externalId']}', '${a['externalId']}')),
+                pill(tr(_accessAr[a['access']] ?? '${a['access']}'), _accessColor('${a['access']}')),
+              ]),
           ]),
       ]),
     );
@@ -411,6 +458,15 @@ class _AssetsTabState extends State<_AssetsTab> {
 }
 
 // ===================================================================== الحملات
+/// the status pill of a Meta campaign as VALUNIVO last synced it
+Widget _statusPill(Map<String, dynamic> c) {
+  final st = lm(c['status']);
+  final eff = '${st['effectiveStatus'] ?? ''}';
+  if (c['externalAccess'] == 'lost') return pill(tr('مش متاحة على Meta'), Ar.red);
+  final label = tr(_effectiveAr[eff] ?? (eff.isEmpty ? 'مش معروف' : eff));
+  return pill(label, st['running'] == true ? Ar.green : st['running'] == false ? Ar.amber : Ar.grey);
+}
+
 class _CampaignsTab extends StatefulWidget {
   final bool isDark;
   final Map<String, dynamic> can;
@@ -446,46 +502,112 @@ class _CampaignsTabState extends State<_CampaignsTab> {
     final r = await lpost('/partner/meta-ads/sync', {});
     if (!mounted) return;
     setState(() => _busy = false);
-    JphUi.toast(context, r['success'] == false ? r : {'success': true, 'message': '${tr('اتزامن')}: ${lm(r['campaigns'])['checked'] ?? 0} ${tr('حملة')} · ${r['leadsAdded'] ?? 0} ${tr('ليد جديد')}'});
+    final failed = r['success'] == false || r['ok'] == false;
+    JphUi.toast(
+        context,
+        failed
+            ? {'success': false, 'message': '${r['message'] ?? r['error'] ?? r['reason'] ?? tr('المزامنة ما اشتغلتش')}'}
+            : {
+                'success': r['complete'] != false,
+                'message': [
+                  '${tr('اتزامن')}: ${lm(r['campaigns'])['checked'] ?? 0} ${tr('حملة')}',
+                  '${r['leadsAdded'] ?? 0} ${tr('ليد جديد')}',
+                  if ((r['newCampaigns'] ?? 0) != 0) '${r['newCampaigns']} ${tr('حملة جديدة على Meta')}',
+                  // a partial pass keeps the lead checkpoint where it was: the missing leads come on the next pass
+                  if (r['complete'] == false) tr('المزامنة ناقصة — الليدز اللي ماوصلتش هتتسحب المرة الجاية'),
+                ].join(' · '),
+              });
     await _load();
   }
 
-  Future<void> _import() async {
-    final assets = ll((await lget('/partner/meta-ads/assets'))['assets']).where((a) => a['kind'] == 'ad_account' && a['usable'] == true).toList();
-    final projects = ll((await lget('/partner/meta-ads/projects'))['projects']);
+  /// Ads Manager → VALUNIVO: the Meta campaigns of one SELECTED ad account, linked to one of the company's campaigns
+  Future<void> _link() async {
+    final accounts = ll((await lget('/partner/meta-ads/assets'))['assets']).where((a) => a['kind'] == 'ad_account' && a['selected'] == true).toList();
     if (!mounted) return;
-    String? account = assets.isEmpty ? null : '${assets.first['id']}';
-    String? project;
-    await leadForm(context, isDark, tr('استيراد حملات من Ads Manager'), (set) => [
-          Text(tr('الحملات الموجودة على الحساب الإعلاني بتتسجل هنا زي ما هي — مفيش حاجة بتتنشر أو تتغير على Meta'), style: TextStyle(color: JphUi.sub(isDark), fontSize: 13)),
-          DropdownButtonFormField<String>(
-            value: account,
-            decoration: JphUi.field(isDark, tr('الحساب الإعلاني')),
-            items: [for (final a in assets) DropdownMenuItem(value: '${a['id']}', child: Text('${a['name'] ?? a['externalId']}'))],
-            onChanged: (v) => set(() => account = v),
-          ),
-          DropdownButtonFormField<String?>(
-            value: project,
-            decoration: JphUi.field(isDark, tr('المشروع (اختياري)')),
-            items: [
-              DropdownMenuItem<String?>(value: null, child: Text(tr('من غير مشروع'))),
-              for (final p in projects) DropdownMenuItem<String?>(value: '${p['id']}', child: Text('${p['name']}')),
-            ],
-            onChanged: (v) => set(() => project = v),
-          ),
+    if (accounts.isEmpty) {
+      return JphUi.toast(context, {'success': false, 'message': tr('اختار حساب الإعلانات بتاع شركتك الأول من «الصفحات والحسابات»')});
+    }
+    var account = accounts.length == 1 ? accounts.first : null;
+    account ??= await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(tr('حساب الإعلانات')),
+        children: [
+          for (final a in accounts)
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, a), child: Text('${a['name'] ?? a['externalId']} · act_${a['externalId']}')),
+        ],
+      ),
+    );
+    if (account == null || !mounted) return;
+    setState(() => _busy = true);
+    final remote = await lget('/partner/meta-ads/accounts/${account['id']}/remote-campaigns');
+    final mine = ll((await lget('/partner/campaigns'))['campaigns']).where((c) => c['active'] != false).toList();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (remote['success'] == false) return JphUi.toast(context, remote);
+    final list = ll(remote['campaigns']);
+    final chosen = <String>{};
+    String? lc;
+    final canLink = widget.can['campaign.link'] == true;
+    await leadForm(context, isDark, '${tr('حملات Meta على')} ${account['name'] ?? account['externalId']}', (set) => [
+          _note(isDark, tr('الحملات اللي عملتها في Ads Manager. VALUNIVO بيقرأها بس — مفيش حاجة بتتنشر أو تتغير على Meta.')),
+          if (remote['complete'] == false) _note(isDark, tr('القايمة ناقصة (Meta ما رجّعش كل الصفحات) — جرب تاني بعد شوية'), color: Ar.amber),
+          if (list.isEmpty) _note(isDark, tr('مفيش حملات على الحساب ده')),
+          for (final m in list)
+            CheckboxListTile(
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: chosen.contains('${m['metaCampaignId']}'),
+              onChanged: m['state'] == 'managed_elsewhere' || m['state'] == 'linked'
+                  ? null
+                  : (v) => set(() => v == true ? chosen.add('${m['metaCampaignId']}') : chosen.remove('${m['metaCampaignId']}')),
+              title: Text('${m['name']}'.isEmpty ? '${m['metaCampaignId']}' : '${m['name']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text([
+                '${m['metaCampaignId']}',
+                tr(_effectiveAr['${m['effectiveStatus']}'] ?? '${m['effectiveStatus'] ?? ''}'),
+                if (m['startTime'] != null) '${tr('بتبدأ')} ${whenAr(m['startTime'])}',
+                switch ('${m['state']}') {
+                  'linked' => tr('مربوطة بالفعل'),
+                  'imported' => tr('متسجلة — مش مربوطة'),
+                  'managed_elsewhere' => tr('مع شركة تانية'),
+                  _ => tr('جديدة'),
+                },
+              ].join(' · ')),
+            ),
+          const SizedBox(height: 8),
+          if (canLink)
+            DropdownButtonFormField<String?>(
+              value: lc,
+              decoration: JphUi.field(isDark, tr('اربطها بحملة VALUNIVO')),
+              items: [
+                DropdownMenuItem<String?>(value: null, child: Text(tr('سجّلها بس، من غير ربط'))),
+                for (final c in mine) DropdownMenuItem<String?>(value: '${c['id']}', child: Text('${c['name']}')),
+              ],
+              onChanged: (v) => set(() => lc = v),
+            ),
+          if (canLink && mine.isEmpty) _note(isDark, tr('مفيش حملات VALUNIVO لشركتك — اعملها الأول من «الربط» في الليدز (على مشروع وقناة موجودين)')),
+          _note(isDark, tr('الليدز اللي هتوصل بعد الربط بس هي اللي بتنزل على الحملة؛ الليدز القديمة بتفضل على حملتها.')),
         ], () async {
-      if (account == null) return false;
-      final r = await lpost('/partner/meta-ads/import', {'adAccountId': account, if (project != null) 'projectId': project});
+      if (chosen.isEmpty) return false;
+      final r = await lpost('/partner/meta-ads/import', {'adAccountId': '${account!['id']}', 'metaCampaignIds': chosen.toList(), if (lc != null) 'leadCampaignId': lc});
       if (!mounted) return false;
-      JphUi.toast(context, r['success'] == false ? r : {'success': true, 'message': '${tr('اتستورد')}: ${r['imported'] ?? 0} · ${tr('متسجلة قبل كده')}: ${r['unchanged'] ?? 0}'});
-      if (r['success'] != false) await _load();
-      return r['success'] != false;
-    }, saveLabel: tr('استورد'), saveIcon: Icons.download_rounded);
-  }
-
-  Future<void> _new() async {
-    final created = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => _CampaignBuilderPage(isDark: isDark)));
-    if (created == true) await _load();
+      if (r['success'] == false) {
+        JphUi.toast(context, r);
+        return false;
+      }
+      final linked = ll(r['linked']);
+      final refused = linked.where((x) => x['ok'] != true).toList();
+      JphUi.toast(context, {
+        'success': refused.isEmpty,
+        'message': [
+          '${tr('اتسجل')}: ${r['imported'] ?? 0} · ${tr('متسجل قبل كده')}: ${r['unchanged'] ?? 0}',
+          if (lc != null) '${tr('اتربط')}: ${linked.length - refused.length}',
+          for (final x in refused) '${x['metaCampaignId']}: ${x['message'] ?? x['reason']}',
+        ].join('\n'),
+      });
+      await _load();
+      return true;
+    }, saveLabel: tr('حفظ'), saveIcon: Icons.link_rounded);
   }
 
   @override
@@ -494,16 +616,16 @@ class _CampaignsTabState extends State<_CampaignsTab> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 120), children: [
+        _note(isDark, tr('الإعلان بيتعمل ويتدار في Meta Ads Manager. هنا بتربط حملة Meta بحملتك في VALUNIVO، وVALUNIVO بيسحب الليدز والميزانية والصرف والحالة.')),
         if (widget.connected)
           Wrap(spacing: 8, runSpacing: 8, children: [
-            if (widget.can['campaign.draft'] == true) dirBtn(isDark, tr('حملة جديدة'), Icons.add_rounded, _new, primary: true),
-            if (widget.can['campaign.import'] == true) dirBtn(isDark, tr('استيراد'), Icons.download_rounded, _import),
-            dirBtn(isDark, _busy ? tr('لحظة…') : tr('مزامنة مع Meta'), Icons.sync_rounded, _busy ? null : _sync),
+            if (widget.can['campaign.import'] == true) dirBtn(isDark, tr('اربط حملات من Ads Manager'), Icons.link_rounded, _busy ? null : _link, primary: true),
+            if (widget.can['campaign.import'] == true) dirBtn(isDark, _busy ? tr('لحظة…') : tr('مزامنة مع Meta'), Icons.sync_rounded, _busy ? null : _sync),
           ])
         else
-          Text(tr('اربط Meta الأول من «الربط»'), style: TextStyle(color: JphUi.sub(isDark))),
+          _note(isDark, tr('اربط Meta الأول من «الربط»')),
         const SizedBox(height: 12),
-        if (_rows.isEmpty) Text(tr('لسه مفيش حملات'), style: TextStyle(color: JphUi.sub(isDark))),
+        if (_rows.isEmpty) _note(isDark, tr('لسه مفيش حملات Meta متسجلة')),
         for (final c in _rows)
           InkWell(
             onTap: () async {
@@ -520,16 +642,17 @@ class _CampaignsTabState extends State<_CampaignsTab> {
                     Text('${c['name']}', style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
                     Text(
                       [
-                        tr(_objectives[c['objective']] ?? '${c['objective'] ?? ''}'),
-                        c['origin'] == 'imported' ? tr('مستوردة') : tr('اتعملت هنا'),
-                        if (c['metaCampaignId'] != null) 'Meta ${c['metaCampaignId']}',
-                        if (c['externalAccess'] == 'lost') tr('مش متاحة على Meta دلوقتي'),
+                        'Meta ${c['metaCampaignId']}',
+                        if (c['linkedCampaign'] == null) tr('مش مربوطة بحملة VALUNIVO') else '→ ${lm(c['linkedCampaign'])['name']}',
+                        if (lm(lm(c['linkedCampaign'])['project'])['name'] != null) '${lm(lm(c['linkedCampaign'])['project'])['name']}',
+                        '${tr('ليدز')}: ${lm(c['leads'])['count'] ?? 0}',
+                        if (c['current'] == false) tr('مبقتش مع شركتك'),
                       ].join(' · '),
                       style: TextStyle(fontSize: 12, color: JphUi.sub(isDark)),
                     ),
                   ]),
                 ),
-                pill(tr(_lifecycleAr[c['lifecycle']] ?? '${c['lifecycle']}'), _lifecycleColor('${c['lifecycle']}')),
+                _statusPill(c),
               ]),
             ),
           ),
@@ -538,7 +661,7 @@ class _CampaignsTabState extends State<_CampaignsTab> {
   }
 }
 
-/// one campaign: what VALUNIVO holds and what Meta last said, its ad sets and ads, and the actions the person may take
+/// one Meta campaign as VALUNIVO synced it — read only; the only change made here is which VALUNIVO campaign it feeds
 class _CampaignPage extends StatefulWidget {
   final bool isDark;
   final String id;
@@ -551,9 +674,8 @@ class _CampaignPage extends StatefulWidget {
 
 class _CampaignPageState extends State<_CampaignPage> {
   Map<String, dynamic> _d = {};
-  bool _loading = true, _busy = false;
+  bool _loading = true;
   bool get isDark => widget.isDark;
-  Map<String, dynamic> get c => lm(_d['campaign']);
 
   @override
   void initState() {
@@ -570,388 +692,117 @@ class _CampaignPageState extends State<_CampaignPage> {
     });
   }
 
-  Future<void> _act(String path, Map<String, dynamic> body, {String? method}) async {
-    setState(() => _busy = true);
-    final r = await lpost(path, body, method: method);
+  Future<void> _relink(Map<String, dynamic> c) async {
+    final mine = ll((await lget('/partner/campaigns'))['campaigns']).where((x) => x['active'] != false).toList();
     if (!mounted) return;
-    setState(() => _busy = false);
-    JphUi.toast(context, r);
-    await _load();
-  }
-
-  Future<void> _reject() async {
-    final note = TextEditingController();
-    await leadForm(context, isDark, tr('رفض الحملة'), (set) => [
-          TextField(controller: note, maxLines: 3, decoration: JphUi.field(isDark, tr('السبب'), multiline: true)),
+    String? lc = lm(c['linkedCampaign'])['id'] as String?;
+    await leadForm(context, isDark, tr('الحملة في VALUNIVO'), (set) => [
+          _note(isDark, tr('الليدز الجاية من حملة Meta دي هتنزل على الحملة اللي تختارها. الليدز اللي وصلت قبل كده بتفضل على حملتها — مفيش حاجة بتتغير في تاريخها.')),
+          DropdownButtonFormField<String?>(
+            value: mine.any((x) => '${x['id']}' == lc) ? lc : null,
+            decoration: JphUi.field(isDark, tr('حملة VALUNIVO')),
+            items: [
+              DropdownMenuItem<String?>(value: null, child: Text(tr('فك الربط'))),
+              for (final x in mine) DropdownMenuItem<String?>(value: '${x['id']}', child: Text('${x['name']}')),
+            ],
+            onChanged: (v) => set(() => lc = v),
+          ),
         ], () async {
-      await _act('/partner/meta-ads/campaigns/${widget.id}/reject', {'note': note.text.trim()});
-      return true;
-    }, saveLabel: tr('ارفض'), saveIcon: Icons.close_rounded);
-  }
-
-  Future<void> _budget(String level, String id, Object? current) async {
-    final ctl = TextEditingController(text: current == null ? '' : ((current as num) / 100).toStringAsFixed(2));
-    await leadForm(context, isDark, tr('تعديل الميزانية اليومية على Meta'), (set) => [
-          Text(tr('التعديل بيتبعت لـ Meta الأول، وبيتسجل في السجل باسمك'), style: TextStyle(color: JphUi.sub(isDark), fontSize: 13)),
-          JphUi.input(isDark: isDark, label: tr('الميزانية اليومية'), controller: ctl, number: true),
-        ], () async {
-      final v = double.tryParse(ctl.text.trim());
-      if (v == null || v <= 0) return false;
-      await _act('/partner/meta-ads/$level/$id/live', {'dailyBudget': (v * 100).round()}, method: 'patch');
-      return true;
+      final r = await lpost('/partner/meta-ads/campaigns/${widget.id}/link', {'leadCampaignId': lc}, method: 'patch', ok: tr('اتحفظ ✅'));
+      if (!mounted) return false;
+      JphUi.toast(context, r);
+      if (r['success'] != false) await _load();
+      return r['success'] != false;
     });
   }
 
-  Future<void> _image(String creativeId) async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2400, imageQuality: 92);
-    if (x == null) return;
-    final bytes = await x.readAsBytes();
-    final mime = x.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-    await _act('/partner/meta-ads/creatives/$creativeId/image', {'name': x.name, 'mime': mime, 'data': base64Encode(bytes)}, method: 'put');
-  }
-
-  Future<void> _status(String level, String id, String status) => _act('/partner/meta-ads/$level/$id/status', {'status': status});
-
   @override
   Widget build(BuildContext context) {
-    final life = '${c['lifecycle'] ?? ''}';
-    final can = widget.can;
-    final live = c['metaCampaignId'] != null && ['ACTIVE', 'PAUSED'].contains(life);
-    final err = lm(c['lastError']);
+    final c = lm(_d['campaign']);
+    final budget = lm(c['budget']), spend = lm(c['spend']), op = lm(c['operating']), leads = lm(c['leads']);
+    final linked = lm(c['linkedCampaign']);
+    final cur = budget['currency'];
     return AppBackground(
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0, title: Text('${c['name'] ?? tr('الحملة')}')),
+          appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0, title: Text('${c['name'] ?? tr('حملة Meta')}')),
           body: _loading
               ? const Center(child: CircularProgressIndicator())
               : _d['success'] == false
                   ? Center(child: Text('${_d['message']}'))
                   : RefreshIndicator(
                       onRefresh: _load,
-                      child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
+                      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 120), children: [
+                        _note(isDark, tr('كل اللي هنا متزامن من Meta ومينفعش يتعدل من VALUNIVO — التعديل من Ads Manager.')),
                         _box(isDark, [
-                          _head(isDark, tr('الحملة'), Icons.campaign_rounded, pill(tr(_lifecycleAr[life] ?? life), _lifecycleColor(life))),
-                          _line(isDark, tr('الهدف'), tr(_objectives[c['objective']] ?? '${c['objective'] ?? '—'}')),
-                          _line(isDark, tr('رقمها على Meta'), '${c['metaCampaignId'] ?? tr('لسه ما اتنشرتش')}'),
-                          _line(isDark, tr('حالتها على Meta'), '${c['effectiveStatus'] ?? '—'}'),
-                          _line(isDark, tr('الميزانية اليومية'), _money(c['dailyBudget'])),
-                          if ((c['specialAdCategories'] as List? ?? const []).isNotEmpty) _line(isDark, tr('فئة خاصة'), (c['specialAdCategories'] as List).join('، ')),
+                          _head(isDark, tr('الحملة'), Icons.campaign_rounded, _statusPill(c)),
+                          _line(isDark, tr('رقم الحملة على Meta'), '${c['metaCampaignId']}'),
+                          _line(isDark, tr('حساب الإعلانات'), c['adAccount'] == null ? '—' : '${lm(c['adAccount'])['name'] ?? ''} · act_${lm(c['adAccount'])['externalId']}'),
+                          _line(isDark, tr('الصفحات'), (c['pages'] as List? ?? const []).isEmpty ? '—' : (c['pages'] as List).join('، ')),
+                          _line(isDark, tr('الحالة على Meta'), '${lm(c['status'])['effectiveStatus'] ?? '—'}'),
                           _line(isDark, tr('آخر مزامنة'), c['lastSyncedAt'] == null ? '—' : agoAr(c['lastSyncedAt'])),
-                          _line(isDark, tr('ليدز CRM'), '${lm(_d['crm'])['leads'] ?? 0}'),
-                          if (c['externalAccess'] == 'lost') Text(tr('الحملة مش متاحة لشركتك على Meta دلوقتي (اتحذفت أو الصلاحية اتسحبت) — البيانات القديمة محفوظة'), style: TextStyle(color: Ar.red, fontSize: 12)),
-                          if (c['decisionNote'] != null) _line(isDark, tr('ملاحظة الموافقة'), '${c['decisionNote']}'),
-                          if (err.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(color: Ar.red.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-                              child: Text(
-                                [
-                                  '${err['userMessage'] ?? err['message'] ?? ''}',
-                                  if (err['code'] != null) 'code ${err['code']}${err['subcode'] != null ? '/${err['subcode']}' : ''}',
-                                  if (err['field'] != null) '${err['field']}',
-                                ].where((s) => s.isNotEmpty).join(' · '),
-                                style: TextStyle(color: Ar.red, fontSize: 12, fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 12),
-                          Wrap(spacing: 8, runSpacing: 8, children: [
-                            if (['DRAFT', 'REJECTED'].contains(life) || (life == 'ERROR' && c['metaCampaignId'] == null))
-                              if (can['campaign.submit'] == true) dirBtn(isDark, tr('اطلب الموافقة'), Icons.send_rounded, _busy ? null : () => _act('/partner/meta-ads/campaigns/${widget.id}/submit', {}), primary: true),
-                            if (life == 'PENDING_APPROVAL' && can['campaign.approve'] == true) ...[
-                              dirBtn(isDark, tr('موافقة'), Icons.check_rounded, _busy ? null : () => _act('/partner/meta-ads/campaigns/${widget.id}/approve', {}), primary: true),
-                              dirBtn(isDark, tr('رفض'), Icons.close_rounded, _busy ? null : _reject, color: Ar.red),
-                            ],
-                            if ((life == 'APPROVED' || life == 'ERROR') && c['origin'] == 'valunivo' && can['campaign.publish'] == true)
-                              dirBtn(isDark, life == 'ERROR' ? tr('كمّل النشر') : tr('انشر على Meta'), Icons.rocket_launch_rounded,
-                                  _busy ? null : () => _act('/partner/meta-ads/campaigns/${widget.id}/publish', {}), primary: true),
-                            if (live && life == 'ACTIVE' && can['campaign.pause'] == true)
-                              dirBtn(isDark, tr('وقّف'), Icons.pause_rounded, _busy ? null : () => _status('campaigns', widget.id, 'PAUSED')),
-                            if (live && life == 'PAUSED' && can['campaign.edit_live'] == true)
-                              dirBtn(isDark, tr('شغّل'), Icons.play_arrow_rounded, _busy ? null : () => _status('campaigns', widget.id, 'ACTIVE')),
-                            if (live && c['dailyBudget'] != null && can['campaign.edit_live'] == true)
-                              dirBtn(isDark, tr('الميزانية'), Icons.payments_rounded, _busy ? null : () => _budget('campaigns', widget.id, c['dailyBudget'])),
-                          ]),
-                          if (life == 'PUBLISHING') Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('النشر شغال — الحملة مش هتتحسب منشورة غير لما Meta يأكد'), style: TextStyle(color: Ar.amber, fontSize: 12))),
                         ]),
-                        for (final s in ll(_d['adSets']))
+                        _box(isDark, [
+                          _head(isDark, tr('مربوطة بـ'), Icons.link_rounded,
+                              widget.can['campaign.link'] == true && c['current'] != false ? TextButton(onPressed: () => _relink(c), child: Text(tr('غيّر'))) : null),
+                          if (linked.isEmpty) _note(isDark, tr('مش مربوطة — ليدزها مش بتنزل على أي حملة'), color: Ar.amber),
+                          if (linked.isNotEmpty) ...[
+                            _line(isDark, tr('حملة VALUNIVO'), '${linked['name']}${linked['active'] == false ? ' (${tr('موقوفة')})' : ''}'),
+                            _line(isDark, tr('المشروع'), '${lm(linked['project'])['name'] ?? '—'}'),
+                            _line(isDark, tr('القناة'), '${lm(linked['channel'])['name'] ?? '—'}'),
+                          ],
+                        ]),
+                        _box(isDark, [
+                          _head(isDark, tr('الميزانية (من Meta)'), Icons.account_balance_wallet_rounded),
+                          _line(isDark, tr('مستوى الميزانية'), switch ('${budget['level']}') {
+                            'campaign' => tr('على مستوى الحملة'),
+                            'ad_set' => tr('على مستوى مجموعات الإعلانات'),
+                            _ => '—',
+                          }),
+                          _line(isDark, tr('يومية'), _budget(budget['daily'], cur)),
+                          _line(isDark, tr('إجمالية (طول الحملة)'), _budget(budget['lifetime'], cur)),
+                          for (final s in ll(budget['adSets']))
+                            _line(isDark, '${s['name'] ?? s['metaAdsetId']}',
+                                '${tr('يومية')}: ${_budget(s['daily'], cur)} · ${tr('إجمالية')}: ${_budget(s['lifetime'], cur)}'),
+                        ]),
+                        _box(isDark, [
+                          _head(isDark, tr('الصرف (Meta Insights)'), Icons.payments_rounded),
+                          if (ll(spend['byCurrency']).isEmpty) _note(isDark, tr('Meta ما بلّغش عن صرف لسه (— مش صفر)')),
+                          for (final s in ll(spend['byCurrency'])) _line(isDark, '${s['currency'] ?? ''}', '${_n(s['amount'], digits: 2)} · ${s['daysReported']} ${tr('يوم')}'),
+                          _line(isDark, tr('الفترة'), spend['from'] == null ? '—' : '${spend['from']} → ${spend['through']}'),
+                          if (spend['complete'] != true) _note(isDark, tr('الصرف مش مغطي عمر الحملة كله لسه'), color: Ar.amber),
+                        ]),
+                        _box(isDark, [
+                          _head(isDark, tr('التشغيل'), Icons.timelapse_rounded),
+                          _line(isDark, tr('البداية'), c['start'] == null ? '—' : '${whenAr(lm(c['start'])['at'])} · ${tr(_basisAr[lm(c['start'])['basis']] ?? '')}'),
+                          _line(isDark, tr('اتعملت على Meta'), c['createdOnMeta'] == null ? '—' : whenAr(c['createdOnMeta'])),
+                          if (c['scheduledStop'] != null) _line(isDark, tr('ميعاد النهاية على Meta'), whenAr(c['scheduledStop'])),
+                          if (c['stop'] != null)
+                            _line(isDark, tr('وقفت'), '${whenAr(lm(c['stop'])['at'])} · ${tr(_basisAr[lm(c['stop'])['basis']] ?? '')}'
+                                '${lm(c['stop'])['status'] != null ? ' · ${lm(c['stop'])['status']}' : ''}'),
+                          _line(isDark, tr('مدة التشغيل'), op.isEmpty
+                              ? '—'
+                              : '${_n(op['days'], digits: 2)} ${tr('يوم')}${op['approximate'] == true ? ' (${tr('تقريبي')})' : ''}${op['running'] == true ? ' · ${tr('لسه شغالة')}' : ''}'),
+                          for (final (i, r) in ll(c['runs']).indexed)
+                            _line(isDark, '${tr('فترة')} ${i + 1}',
+                                '${whenAr(r['startedAt'])} → ${r['stoppedAt'] == null ? tr('لسه شغالة') : whenAr(r['stoppedAt'])}'),
+                        ]),
+                        _box(isDark, [
+                          _head(isDark, tr('الليدز'), Icons.people_alt_rounded),
+                          _line(isDark, tr('وصلت لشركتك'), '${leads['count'] ?? 0}'),
+                          _line(isDark, tr('آخر ليد'), leads['lastAt'] == null ? '—' : agoAr(leads['lastAt'])),
+                          if ((leads['attributedElsewhere'] ?? 0) != 0) _line(isDark, tr('اتسجلت لجهة تانية'), '${leads['attributedElsewhere']}'),
+                          _line(isDark, tr('اتسحبت لحد'), leads['checkpoint'] == null ? '—' : whenAr(leads['checkpoint'])),
+                        ]),
+                        if (ll(_d['ads']).isNotEmpty)
                           _box(isDark, [
-                            _head(isDark, '${s['name']}', Icons.groups_rounded, Row(mainAxisSize: MainAxisSize.min, children: [
-                              if (s['metaAdsetId'] != null && can['campaign.edit_live'] == true && s['dailyBudget'] != null)
-                                IconButton(tooltip: txs('الميزانية'), icon: const Icon(Icons.payments_rounded), onPressed: _busy ? null : () => _budget('adsets', '${s['id']}', s['dailyBudget'])),
-                              if (s['metaAdsetId'] != null && can['campaign.pause'] == true)
-                                IconButton(
-                                  tooltip: s['metaStatus'] == 'PAUSED' ? txs('شغّل') : txs('وقّف'),
-                                  icon: Icon(s['metaStatus'] == 'PAUSED' ? Icons.play_arrow_rounded : Icons.pause_rounded),
-                                  onPressed: _busy || (s['metaStatus'] == 'PAUSED' && can['campaign.edit_live'] != true)
-                                      ? null
-                                      : () => _status('adsets', '${s['id']}', s['metaStatus'] == 'PAUSED' ? 'ACTIVE' : 'PAUSED'),
-                                ),
-                            ])),
-                            _line(isDark, tr('الميزانية اليومية'), _money(s['dailyBudget'])),
-                            _line(isDark, tr('التحسين'), '${s['optimizationGoal'] ?? '—'}'),
-                            _line(isDark, tr('الاستهداف'), _targeting(lm(s['targeting']))),
-                            _line(isDark, tr('على Meta'), '${s['metaAdsetId'] ?? '—'} · ${s['effectiveStatus'] ?? '—'}'),
-                            for (final a in ll(s['ads'])) ...[
-                              const Divider(),
-                              Text('${a['name']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
-                              if (lm(a['creative']).isNotEmpty) ...[
-                                Text('${lm(a['creative'])['message'] ?? ''}', style: TextStyle(color: JphUi.sub(isDark), fontSize: 13)),
-                                _line(isDark, tr('العنوان'), '${lm(a['creative'])['headline'] ?? '—'}'),
-                                _line(isDark, tr('الزرار'), '${lm(a['creative'])['callToAction'] ?? '—'}'),
-                                _line(isDark, tr('الصورة'), lm(a['creative'])['hasImage'] == true ? tr('موجودة') : tr('لسه')),
-                                if (a['metaAdId'] == null && can['campaign.draft'] == true)
-                                  Align(
-                                    alignment: AlignmentDirectional.centerStart,
-                                    child: TextButton.icon(
-                                      onPressed: _busy ? null : () => _image('${lm(a['creative'])['id']}'),
-                                      icon: const Icon(Icons.image_rounded),
-                                      label: Text(tr('ارفع صورة الإعلان')),
-                                    ),
-                                  ),
-                              ],
-                              _line(isDark, tr('على Meta'), '${a['metaAdId'] ?? '—'} · ${a['effectiveStatus'] ?? '—'}'),
-                            ],
+                            _head(isDark, tr('الإعلانات'), Icons.ad_units_rounded),
+                            for (final a in ll(_d['ads'])) _line(isDark, '${a['name'] ?? a['metaAdId']}', '${a['metaAdId']} · ${a['effectiveStatus'] ?? '—'}'),
                           ]),
                       ]),
                     ),
-        ),
-      ),
-    );
-  }
-
-  String _targeting(Map<String, dynamic> t) {
-    final geo = lm(t['geo_locations']);
-    return [
-      if (geo['countries'] != null) (geo['countries'] as List).join('، '),
-      if (geo['cities'] != null) '${(geo['cities'] as List).length} ${tr('مدينة')}',
-      if (t['age_min'] != null || t['age_max'] != null) '${t['age_min'] ?? 18}–${t['age_max'] ?? 65}',
-    ].join(' · ');
-  }
-}
-
-/// «حملة جديدة»: a campaign with one ad set and one ad, saved as a DRAFT (nothing goes to Meta before approval and publishing)
-class _CampaignBuilderPage extends StatefulWidget {
-  final bool isDark;
-  const _CampaignBuilderPage({required this.isDark});
-
-  @override
-  State<_CampaignBuilderPage> createState() => _CampaignBuilderPageState();
-}
-
-class _CampaignBuilderPageState extends State<_CampaignBuilderPage> {
-  bool get isDark => widget.isDark;
-  List<Map<String, dynamic>> _assets = [], _projects = [], _crm = [];
-  bool _loading = true, _busy = false;
-  String? _account, _page, _instagram, _project, _leadCampaign, _error;
-  String _objective = 'OUTCOME_LEADS', _cta = 'SIGN_UP', _destination = 'ON_AD';
-  bool _housing = true, _startAfter = false;
-  final _name = TextEditingController(), _budget = TextEditingController(text: '300'), _countries = TextEditingController(text: 'EG');
-  final _ageMin = TextEditingController(text: '25'), _ageMax = TextEditingController(text: '60');
-  final _message = TextEditingController(), _headline = TextEditingController(), _link = TextEditingController(), _form = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final a = await lget('/partner/meta-ads/assets');
-    final p = await lget('/partner/meta-ads/projects');
-    final m = await lget('/partner/meta');
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _assets = ll(a['assets']).where((x) => x['usable'] == true).toList();
-      _projects = ll(p['projects']);
-      _crm = ll(m['campaigns']);
-    });
-  }
-
-  List<Map<String, dynamic>> _of(String kind) => _assets.where((a) => a['kind'] == kind).toList();
-
-  Future<void> _save() async {
-    final budget = double.tryParse(_budget.text.trim());
-    final countries = _countries.text.split(RegExp(r'[,،\s]+')).map((s) => s.trim().toUpperCase()).where((s) => s.isNotEmpty).toList();
-    final leadForm = _objective == 'OUTCOME_LEADS' && _destination == 'ON_AD';
-    final whatsapp = _destination == 'WHATSAPP';
-    final body = {
-      'adAccountId': _account, 'pageId': _page, if (_instagram != null) 'instagramId': _instagram,
-      if (_project != null) 'projectId': _project, if (_leadCampaign != null) 'leadCampaignId': _leadCampaign,
-      'campaign': {
-        'name': _name.text.trim(), 'objective': _objective, 'specialAdCategories': _housing ? ['HOUSING'] : <String>[], 'startAfterPublish': _startAfter,
-      },
-      'adSets': [
-        {
-          'name': '${_name.text.trim()} — ${tr('جمهور')} 1',
-          'dailyBudget': budget == null ? null : (budget * 100).round(),
-          'destinationType': _destination,
-          'targeting': {
-            'geo_locations': {'countries': countries},
-            if (!_housing) 'age_min': int.tryParse(_ageMin.text.trim()) ?? 18,
-            if (!_housing) 'age_max': int.tryParse(_ageMax.text.trim()) ?? 65,
-          },
-          'ads': [
-            {
-              'name': '${_name.text.trim()} — ${tr('إعلان')} 1',
-              'creative': {
-                'name': '${_name.text.trim()} — ${tr('تصميم')} 1',
-                'message': _message.text.trim(),
-                if (_headline.text.trim().isNotEmpty) 'headline': _headline.text.trim(),
-                if (!leadForm && !whatsapp && _link.text.trim().isNotEmpty) 'linkUrl': _link.text.trim(),
-                'callToAction': whatsapp ? 'WHATSAPP_MESSAGE' : _cta,
-                if (leadForm) 'leadFormId': _form.text.trim(),
-                if (whatsapp) 'whatsapp': true,
-              },
-            },
-          ],
-        },
-      ],
-    };
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final r = await lpost('/partner/meta-ads/campaigns', body, ok: tr('اتحفظت كمسودة ✅'));
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (r['success'] == false) {
-      final d = lm(r['details']);
-      setState(() => _error = [r['message'], if (d['field'] != null) d['field']].join(' · '));
-      return;
-    }
-    JphUi.toast(context, r);
-    Navigator.pop(context, true);
-  }
-
-  Widget _drop(String label, String? value, List<Map<String, dynamic>> items, ValueChanged<String?> onChanged, {bool optional = false}) =>
-      DropdownButtonFormField<String?>(
-        value: value,
-        isExpanded: true,
-        decoration: JphUi.field(isDark, label),
-        items: [
-          if (optional) DropdownMenuItem<String?>(value: null, child: Text(tr('—'))),
-          for (final a in items) DropdownMenuItem<String?>(value: '${a['id']}', child: Text('${a['name'] ?? a['externalId']}', overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: onChanged,
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    final destinations = switch (_objective) {
-      'OUTCOME_LEADS' => {'ON_AD': 'فورم فيسبوك', 'WEBSITE': 'الموقع'},
-      'OUTCOME_TRAFFIC' => {'WEBSITE': 'الموقع'},
-      'OUTCOME_ENGAGEMENT' => {'WHATSAPP': 'رسايل واتساب', 'ON_POST': 'تفاعل مع البوست'},
-      'OUTCOME_SALES' => {'WEBSITE': 'الموقع', 'WHATSAPP': 'رسايل واتساب'},
-      _ => {'NONE': 'من غير وجهة'},
-    };
-    if (!destinations.containsKey(_destination)) _destination = destinations.keys.first;
-    final gap = const SizedBox(height: 10);
-    return AppBackground(
-      child: Directionality(
-        textDirection: TextDirection.rtl,
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0, title: Text(tr('حملة جديدة'))),
-          body: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
-                  Text(tr('الحملة بتتحفظ مسودة. مفيش حاجة بتروح لـ Meta غير بعد الموافقة والنشر، وبتتعمل موقوفة لحد ما تتأكد.'), style: TextStyle(color: JphUi.sub(isDark), fontSize: 13)),
-                  gap,
-                  _box(isDark, [
-                    _head(isDark, tr('الحملة'), Icons.campaign_rounded),
-                    JphUi.input(isDark: isDark, label: tr('اسم الحملة'), controller: _name),
-                    gap,
-                    DropdownButtonFormField<String>(
-                      value: _objective,
-                      isExpanded: true,
-                      decoration: JphUi.field(isDark, tr('الهدف')),
-                      items: [for (final e in _objectives.entries) DropdownMenuItem(value: e.key, child: Text(tr(e.value)))],
-                      onChanged: (v) => setState(() => _objective = v ?? _objective),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _housing,
-                      onChanged: (v) => setState(() => _housing = v),
-                      title: Text(tr('إعلان عقارات (فئة HOUSING الخاصة)')),
-                      subtitle: Text(tr('Meta بيمنع استهداف السن والنوع والمناطق الضيقة في الفئة دي'), style: const TextStyle(fontSize: 12)),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _startAfter,
-                      onChanged: (v) => setState(() => _startAfter = v),
-                      title: Text(tr('شغّلها أول ما النشر يخلص')),
-                    ),
-                  ]),
-                  _box(isDark, [
-                    _head(isDark, tr('الحساب والصفحة والمشروع'), Icons.account_tree_rounded),
-                    _drop(tr('الحساب الإعلاني'), _account, _of('ad_account'), (v) => setState(() => _account = v)),
-                    gap,
-                    _drop(tr('صفحة العميل'), _page, _of('page'), (v) => setState(() {
-                          _page = v;
-                          _instagram = null;
-                        })),
-                    gap,
-                    _drop(tr('إنستجرام (اختياري)'),
-                        _instagram,
-                        _of('instagram').where((i) => _page == null || i['parentId'] == null || i['parentId'] == _assets.firstWhere((a) => '${a['id']}' == _page, orElse: () => {})['externalId']).toList(),
-                        (v) => setState(() => _instagram = v),
-                        optional: true),
-                    gap,
-                    _drop(tr('المشروع'), _project, _projects, (v) => setState(() => _project = v), optional: true),
-                    gap,
-                    _drop(tr('حملة الـ CRM اللي الليدز تنزل عليها'), _leadCampaign, _crm, (v) => setState(() => _leadCampaign = v), optional: true),
-                  ]),
-                  _box(isDark, [
-                    _head(isDark, tr('الجمهور والميزانية'), Icons.groups_rounded),
-                    DropdownButtonFormField<String>(
-                      value: _destination,
-                      decoration: JphUi.field(isDark, tr('الوجهة')),
-                      items: [for (final e in destinations.entries) DropdownMenuItem(value: e.key, child: Text(tr(e.value)))],
-                      onChanged: (v) => setState(() => _destination = v ?? _destination),
-                    ),
-                    gap,
-                    JphUi.input(isDark: isDark, label: tr('الميزانية اليومية (بعملة الحساب)'), controller: _budget, number: true),
-                    gap,
-                    JphUi.input(isDark: isDark, label: tr('الدول (EG, SA …)'), controller: _countries),
-                    if (!_housing) ...[
-                      gap,
-                      Row(children: [
-                        Expanded(child: JphUi.input(isDark: isDark, label: tr('من سن'), controller: _ageMin, number: true)),
-                        const SizedBox(width: 8),
-                        Expanded(child: JphUi.input(isDark: isDark, label: tr('لحد سن'), controller: _ageMax, number: true)),
-                      ]),
-                    ],
-                  ]),
-                  _box(isDark, [
-                    _head(isDark, tr('الإعلان'), Icons.image_rounded),
-                    TextField(controller: _message, maxLines: 4, decoration: JphUi.field(isDark, tr('نص الإعلان'), multiline: true)),
-                    gap,
-                    JphUi.input(isDark: isDark, label: tr('العنوان'), controller: _headline),
-                    gap,
-                    if (_objective == 'OUTCOME_LEADS' && _destination == 'ON_AD')
-                      JphUi.input(isDark: isDark, label: tr('رقم فورم الليدز على الصفحة'), controller: _form, number: true)
-                    else if (_destination != 'WHATSAPP')
-                      JphUi.input(isDark: isDark, label: tr('رابط الموقع (https)'), controller: _link),
-                    if (_destination != 'WHATSAPP') ...[
-                      gap,
-                      DropdownButtonFormField<String>(
-                        value: _cta,
-                        decoration: JphUi.field(isDark, tr('الزرار')),
-                        items: [for (final c in _ctas.where((c) => c != 'WHATSAPP_MESSAGE')) DropdownMenuItem(value: c, child: Text(c))],
-                        onChanged: (v) => setState(() => _cta = v ?? _cta),
-                      ),
-                    ],
-                    gap,
-                    Text(tr('الصورة بترفعها من صفحة الحملة بعد الحفظ'), style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
-                  ]),
-                  if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, style: TextStyle(color: Ar.red, fontWeight: FontWeight.w700))),
-                  leadBtn(isDark, _busy ? tr('لحظة…') : tr('احفظ كمسودة'), Icons.save_rounded, _busy ? null : _save),
-                ]),
         ),
       ),
     );
