@@ -111,24 +111,6 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
         ]),
       );
 
-  Widget _campaignPicker(String source, Object? current) {
-    final cs = ll(_d['campaigns']);
-    final value = cs.any((c) => c['id'] == current) ? '$current' : null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: DropdownButtonFormField<String?>(
-        initialValue: value,
-        isExpanded: true,
-        decoration: InputDecoration(labelText: tr('الحملة اللي الليدز تنزل عليها'), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
-        items: [
-          DropdownMenuItem<String?>(value: null, child: Text(tr('من غير حملة'))),
-          for (final c in cs) DropdownMenuItem<String?>(value: '${c['id']}', child: Text('${c['name']}', overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: (v) => _patch(source, {'campaignId': v}),
-      ),
-    );
-  }
-
   Widget _status(Map<String, dynamic> x) => Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
         pill(x['active'] == true ? tr('شغال') : tr('موقوف'), x['active'] == true ? Ar.green : Ar.grey),
         Text('${tr('آخر استلام')}: ${_when(x['lastAt'])}', style: TextStyle(color: JphUi.sub(isDark))),
