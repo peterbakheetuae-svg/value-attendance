@@ -20,7 +20,9 @@ DO $$ DECLARE t text; BEGIN
     -- after proposed migration 086 (release branch) is applied: rerun this script so this grant is added too
     'expense_group_categories',
     -- «إنجاز» a repeated lead (merge / remove one of the two copies of the same customer)
-    'leads','lead_actions','lead_checkins','lead_logs','lead_referrals','lead_requests','lead_whatsapp']
+    'leads','lead_actions','lead_checkins','lead_logs','lead_referrals','lead_requests','lead_whatsapp',
+    -- after migration 122 (multi-agency Meta): a project's assigned assets, and the ad sets of an unpublished draft being edited
+    'meta_project_assets','meta_ad_sets']
   LOOP IF to_regclass('public.' || t) IS NOT NULL THEN EXECUTE format('GRANT DELETE ON %I TO valunivo_app', t); END IF; END LOOP;
 END $$;
 ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO valunivo_app;
