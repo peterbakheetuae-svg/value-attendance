@@ -4,7 +4,7 @@ import { harness, type Harness } from './helpers.ts';
 import { FILE_TABLE, FILE_DOMAIN } from '../src/split/file-domains.ts';
 import { DOMAINS, TABLE_DOMAIN } from '../src/db-domains.ts';
 import { placement } from '../src/split/layout.ts';
-import { INLINE_COLUMNS } from '../src/lib/files-backfill.ts';
+import { INLINE_COLUMNS, HTML_IMAGE_CATEGORIES } from '../src/lib/files-backfill.ts';
 import { migrate } from '../src/migrate-core.ts';
 
 /**
@@ -36,7 +36,8 @@ test('every link into file_objects is a mapped (category, table, column); no tab
   for (const [t, cats] of perTable) assert.equal(cats.size, 1, `${t} links ${[...cats]}`);
   // and every uuid column named *_file_id is one of them (a new one cannot be added without a home)
   const cols = (await h.db.query(`SELECT table_name AS t, column_name AS c FROM information_schema.columns
-      WHERE table_schema = 'public' AND column_name LIKE '%\\_file\\_id' AND data_type = 'uuid'`)).rows.map((r) => `${r.t}.${r.c}`);
+      WHERE table_schema = 'public' AND data_type = 'uuid' AND (column_name LIKE '%\\_file\\_id'
+        OR (column_name = 'file_id' AND table_name NOT IN ('file_objects', 'file_purge_log', 'file_backfill')))`)).rows.map((r) => `${r.t}.${r.c}`);
   assert.deepEqual(cols.sort(), want.map((x) => `${x.table}.${x.column}`).sort());
 });
 
@@ -57,6 +58,7 @@ test('each category has ONE database: the owner of its table; the other database
       else assert.ok(p === 'replica' || p === 'absent', `${cat}: ${table} is ${p} in ${d}`);
     }
   }
-  // the old-file backfill knows the same 16 homes
-  assert.deepEqual(INLINE_COLUMNS.map((c) => `${c.category}:${c.table}`).sort(), Object.entries(FILE_TABLE).map(([c, x]) => `${c}:${x.table}`).sort());
+  // the old-file backfill knows the same homes (the 2 HTML image categories have no bytes column: html-backfill.ts)
+  assert.deepEqual(INLINE_COLUMNS.map((c) => `${c.category}:${c.table}`).sort(),
+    Object.entries(FILE_TABLE).filter(([c]) => !HTML_IMAGE_CATEGORIES.includes(c as any)).map(([c, x]) => `${c}:${x.table}`).sort());
 });

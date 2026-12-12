@@ -60,7 +60,7 @@ export async function storeHtmlImage(db: Q, kind: HtmlImageKind, bytes: Buffer, 
   const have = await one(q, `SELECT file_id FROM ${TABLE[kind]} WHERE sha256 = $1`, [sha]);
   if (have) return { id: String(have.file_id), ref: refOf(kind, String(have.file_id)), reused: true };
   const fileId = await storeFile(db, { category: kind, bytes, mime, name: 'image', createdBy: by });
-  const row = await one(q, `INSERT INTO ${TABLE[kind]} (file_id, sha256, mime, size_bytes, created_by, source_file_id)
+  const row = await one(q, `INSERT INTO ${TABLE[kind]} (file_id, sha256, mime, size_bytes, created_by, copied_from)
     VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (sha256) DO NOTHING RETURNING file_id`, [fileId, sha, mime, bytes.length, by, source]);
   // two uploads of the same picture at once: the other one's row wins (this verified object stays unlinked: health shows it)
   const id = row ? String(row.file_id) : String((await one(q, `SELECT file_id FROM ${TABLE[kind]} WHERE sha256 = $1`, [sha])).file_id);
@@ -70,7 +70,7 @@ export async function storeHtmlImage(db: Q, kind: HtmlImageKind, bytes: Buffer, 
 /** the stored copy of a logo whose own file is `sourceId` (developer_image / company_logo), copied once */
 export async function logoRef(db: Q, sourceId: string, sourceCategory: 'developer_image' | 'company_logo', by: string | null): Promise<string | null> {
   if (!(await r2OnlySchemaReady(db))) throw storageUnavailable('storage_schema_missing');
-  const have = await one(db_(db, 'form_image'), `SELECT file_id FROM project_form_images WHERE source_file_id = $1`, [sourceId]);
+  const have = await one(db_(db, 'form_image'), `SELECT file_id FROM project_form_images WHERE copied_from = $1`, [sourceId]);
   if (have) return refOf('form_image', String(have.file_id));
   const bytes = await readFileBytes(db, null, sourceId, sourceCategory);
   return (await storeHtmlImage(db, 'form_image', bytes, by, sourceId)).ref;

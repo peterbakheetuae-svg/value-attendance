@@ -16,12 +16,14 @@ import { FILE_TABLE } from '../split/file-domains.ts';
  *   switchDry   what an approved switch WOULD do: which rows may be linked (verified 'match' and still holding the
  *               same bytes) and which may not, with the reason. Changes nothing.
  *
- * The switch itself (row → <col>_file_id, bytes column → NULL, in one transaction per row, re-checking the SHA-256
- * under the row's lock) and the clean-up of Postgres are NOT here: they need the owner's approval after a clean verify.
+ *   link        THE SWITCH (owner's approval, after a clean verify): each 'match' row → <col>_file_id set and the bytes
+ *               column cleared in ONE statement that re-checks, on the row itself, that it still holds exactly the
+ *               copied bytes (SHA-256 in SQL) and no reference yet; the object is downloaded and compared once more
+ *               right before. Without { apply: true } it only reports what it would link.
  * Runs on the single database before the 4-database split (then file_objects / file_backfill move with their category).
  */
 
-/** the 16 columns of 091 that may still hold bytes: table, bytes column, file id column, primary key, category */
+/** the 17 columns (16 of 091 + the wallet's, 125) that may still hold bytes: table, bytes column, file id column, primary key, category */
 export interface InlineColumn { category: FileCategory; table: string; bytes: string; fileId: string; key: string[]; mime?: string; name?: string }
 export const INLINE_COLUMNS: readonly InlineColumn[] = [
   { category: 'employee_photo', table: 'employees', bytes: 'photo', fileId: 'photo_file_id', key: ['id'] },
@@ -40,7 +42,11 @@ export const INLINE_COLUMNS: readonly InlineColumn[] = [
   { category: 'developer_image', table: 'developer_images', bytes: 'data', fileId: 'data_file_id', key: ['developer_id', 'kind'] },
   { category: 'listing_photo', table: 'brokerage_listing_photos', bytes: 'data', fileId: 'data_file_id', key: ['id'] },
   { category: 'company_logo', table: 'company_assets', bytes: 'data', fileId: 'data_file_id', key: ['key'] },
+  // R2-only (125): the internal wallet's receipts
+  { category: 'wallet_attachment', table: 'wallet_attachments', bytes: 'content', fileId: 'content_file_id', key: ['id'] },
 ];
+/** the categories whose old content is an image embedded in HTML (data: URL), not a bytes column: html-backfill.ts */
+export const HTML_IMAGE_CATEGORIES: readonly FileCategory[] = ['form_image', 'doc_image'];
 
 const ident = (s: string) => `"${s.replace(/"/g, '""')}"`;
 const sha256Hex = (b: Buffer) => createHash('sha256').update(b).digest('hex');
@@ -163,9 +169,49 @@ export async function switchDry(q: Q) {
   return out;
 }
 
-/** the 16 columns here are exactly the categories of file_is_referenced (split/file-domains.ts) */
+/** the columns here + the HTML image categories are exactly the categories of file_is_referenced (split/file-domains.ts) */
 export function columnsMatchRegistry(): boolean {
   const a = INLINE_COLUMNS.map((c) => `${c.category}:${c.table}`).sort().join();
-  const b = Object.entries(FILE_TABLE).map(([k, v]) => `${k}:${v.table}`).sort().join();
+  const b = Object.entries(FILE_TABLE).filter(([k]) => !HTML_IMAGE_CATEGORIES.includes(k as FileCategory)).map(([k, v]) => `${k}:${v.table}`).sort().join();
   return a === b;
+}
+
+/** the SHA-256 of a bytes column as SQL (bytea, or base64 text possibly a data: URL — decoded as decodeInline does) */
+async function shaSql(q: Q, c: InlineColumn): Promise<string> {
+  const t = (await one(q, `SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2`, [c.table, c.bytes]))?.data_type;
+  const col = `x.${ident(c.bytes)}`;
+  return t === 'bytea' ? `encode(sha256(${col}), 'hex')`
+    : `encode(sha256(decode(regexp_replace(regexp_replace(${col}, '^data:[^,]*;base64,', ''), '\\s', '', 'g'), 'base64')), 'hex')`;
+}
+
+type LinkOutcome = 'linked' | 'would_link' | 'r2_mismatch' | 'row_changed' | 'failed';
+/** the approved switch (see the header); refuses a copy whose last verification is not 'match' */
+export async function link(q: Q, opts: { only?: string[]; apply?: boolean } = {}) {
+  await ready(q);
+  const tally: Record<LinkOutcome, number> = { linked: 0, would_link: 0, r2_mismatch: 0, row_changed: 0, failed: 0 };
+  const problems: { table: string; key: unknown; outcome: LinkOutcome; detail?: string }[] = [];
+  for (const c of INLINE_COLUMNS) {
+    if (opts.only && !opts.only.includes(c.table)) continue;
+    const copies = (await q.query(`SELECT row_key, file_id, sha256, size_bytes FROM file_backfill
+        WHERE table_name = $1 AND bytes_column = $2 AND verify_result = 'match' AND linked_at IS NULL ORDER BY copied_at`, [c.table, c.bytes])).rows;
+    const shaOf = await shaSql(q, c);
+    for (const f of copies) {
+      try {
+        let got: Buffer | null = null;
+        try { got = await readFileBytes(q, null, f.file_id, c.category); } catch { got = null; }
+        if (!got || sha256Hex(got) !== f.sha256 || got.length !== f.size_bytes) { tally.r2_mismatch++; problems.push({ table: c.table, key: f.row_key, outcome: 'r2_mismatch' }); continue; }
+        if (!opts.apply) { tally.would_link++; continue; }
+        const u = await q.query(`UPDATE ${ident(c.table)} x SET ${ident(c.fileId)} = $2, ${ident(c.bytes)} = NULL
+            WHERE ${keyMatch(c, 1)} AND x.${ident(c.fileId)} IS NULL AND x.${ident(c.bytes)} IS NOT NULL AND ${shaOf} = $3`,
+          [JSON.stringify(f.row_key), f.file_id, f.sha256]);
+        if (u.rowCount !== 1) { tally.row_changed++; problems.push({ table: c.table, key: f.row_key, outcome: 'row_changed' }); continue; }
+        await q.query(`UPDATE file_backfill SET linked_at = now(), verify_result = 'row_linked' WHERE table_name = $1 AND bytes_column = $2 AND row_key = $3::jsonb`,
+          [c.table, c.bytes, JSON.stringify(f.row_key)]);
+        tally.linked++;
+      } catch (e) {
+        tally.failed++; problems.push({ table: c.table, key: f.row_key, outcome: 'failed', detail: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  }
+  return { tally, problems };
 }

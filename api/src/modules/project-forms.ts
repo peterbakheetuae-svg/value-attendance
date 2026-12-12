@@ -176,7 +176,9 @@ async function unitLogos(db: Q, developerId: string | null, by: string): Promise
     const x = await one(db, `SELECT data_file_id FROM company_assets WHERE key = 'logo'`);
     return x?.data_file_id ? logoRef(db, String(x.data_file_id), 'company_logo', by) : null;
   };
-  return { developer: await developer().catch(() => null), office: await office().catch(() => null) };
+  // a logo whose file is gone prints without it (as before); R2 unavailable is a 503, never a document silently without it
+  const soft = (e: unknown) => { if (e instanceof AppError && e.code === 'service_unavailable') throw e; return null; };
+  return { developer: await developer().catch(soft), office: await office().catch(soft) };
 }
 
 /** The unit's values as of now, the fields this person may not see, and the formatted day. */

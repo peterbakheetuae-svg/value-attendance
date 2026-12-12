@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { createDb, type Db } from '../src/db.ts';
+import { createDb, type Db, type Q } from '../src/db.ts';
 import { migrate } from '../src/migrate-core.ts';
 import { buildRouter } from '../src/app.ts';
 import { createHandler } from '../src/http/router.ts';
@@ -28,11 +28,12 @@ import { MIGRATIONS_DIR } from '../src/migrate-core.ts';
 const PROPOSED_DIR = join(MIGRATIONS_DIR, '..', 'proposed');
 export const EXTRA_MIGRATIONS = (process.env.TEST_EXTRA_MIGRATIONS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 /**
- * R2-only file storage (owner policy 2026-12-12): every test database has the file schema — 091 (applied by the R2
- * release) and the proposed 125 (the references the R2-only code needs) — and an in-memory R2 behind the real signed
- * client (fake-r2.ts), because an upload without R2 is refused (503), never written to Postgres.
+ * R2-only file storage (owner policy 2026-12-12): the default test database has the file schema — 091 (applied by the
+ * R2 release), the proposed 125 (the references the R2-only code needs) and 126 (the database itself refuses file
+ * content in Postgres: the whole suite proves no route writes any) — and an in-memory R2 behind the real signed client
+ * (fake-r2.ts), because an upload without R2 is refused (503), never written to Postgres.
  */
-export const R2_ONLY_MIGRATIONS = ['125_r2_only_refs.sql'];
+export const R2_ONLY_MIGRATIONS = ['125_r2_only_refs.sql', '126_r2_only_enforce.sql'];
 /**
  * Two templates. 'current' (the default): production as it is now — every file of db/migrations, then the R2-only
  * references (125). 'pre' (harness(…, { preRelease: true })): production before the 2026-11-23 release, for the suites
@@ -117,6 +118,21 @@ export const FILE_STORAGE_CHAIN = ['087_brokerage_deals.sql', '088_brokerage_lis
 export async function installFileStorage(h: { db: Db }, chain: string[] = FILE_STORAGE_CHAIN) {
   await migrate(h.db, MIGRATIONS_DIR, { skip: (f) => !chain.includes(f) });
   await applyR2Only(h.db);
+}
+
+/**
+ * Test fixtures only: rows AS PRODUCTION HOLDS THEM from before R2-only (bytes inline, images embedded in HTML) — the
+ * R2-only triggers of 126 are lifted for [fn] on the admin connection, then put back whatever happens. Never in the API.
+ */
+export async function legacyRows<T>(h: { db: Db }, fn: (q: Q) => Promise<T>): Promise<T> {
+  return h.db.tx(async (q) => {
+    const trg = (await q.query(`SELECT g.tgname, c.relname FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+      WHERE NOT g.tgisinternal AND g.tgfoid = to_regproc('r2_only_refuse')`)).rows as { tgname: string; relname: string }[];
+    for (const t of trg) await q.query(`ALTER TABLE "${t.relname}" DISABLE TRIGGER "${t.tgname}"`);
+    const out = await fn(q);
+    for (const t of trg) await q.query(`ALTER TABLE "${t.relname}" ENABLE TRIGGER "${t.tgname}"`);
+    return out;
+  });
 }
 
 export interface Harness {

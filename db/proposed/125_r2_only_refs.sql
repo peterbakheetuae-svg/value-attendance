@@ -2,8 +2,9 @@
 -- PROPOSED: not applied anywhere; production only with the owner's approval. ADDITIVE ONLY: no row is changed, no
 -- column dropped, nothing cleared. Needs 091 (file_objects). Safe to re-run. PostgreSQL 16 and 18.
 --
---   126 (enforcement) forbids new content in every legacy column once the backfill (124) is verified;
---   127 (removal) drops the legacy columns after the owner's approval. Neither is part of this file.
+--   126 (enforcement) forbids new content in every legacy column and embedded images in HTML (after the HTML backfill);
+--   127 (lock) makes every legacy column NULL-only (validated) once the approved backfill switch emptied them.
+--   Neither is part of this file.
 --
 -- What it adds:
 --   1. file categories wallet_attachment (core), form_image (finance: project forms), doc_image (core: app documents);
@@ -62,7 +63,7 @@ CREATE TABLE IF NOT EXISTS project_form_images (
   sha256      text NOT NULL UNIQUE CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   -- a copied logo: the file it was copied from (developer_image / company_logo; another database after the split,
   -- so no foreign key) — the next document reuses the copy without downloading the logo again
-  source_file_id uuid UNIQUE,
+  copied_from uuid UNIQUE,
   mime        text NOT NULL CHECK (mime IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
   size_bytes  integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 2000000),
   created_by  uuid REFERENCES employees(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -73,7 +74,7 @@ CREATE TABLE IF NOT EXISTS app_doc_images (
   sha256      text NOT NULL UNIQUE CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   -- a copied logo: the file it was copied from (developer_image / company_logo; another database after the split,
   -- so no foreign key) — the next document reuses the copy without downloading the logo again
-  source_file_id uuid UNIQUE,
+  copied_from uuid UNIQUE,
   mime        text NOT NULL CHECK (mime IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
   size_bytes  integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 2000000),
   created_by  uuid REFERENCES employees(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -92,8 +93,96 @@ ALTER TABLE wallet_attachments DROP CONSTRAINT IF EXISTS wallet_attachments_mime
 ALTER TABLE wallet_attachments ADD CONSTRAINT wallet_attachments_mime_check
   CHECK (mime IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'));
 
+-- a receipt stays append-only (102), with ONE exception: the approved backfill switch moving its old bytes to R2 —
+-- content → NULL and content_file_id set, every other column unchanged (files-backfill.ts link)
+DROP TRIGGER IF EXISTS wallet_attachments_append_only ON wallet_attachments;
+DROP TRIGGER IF EXISTS wallet_attachments_append_only_delete ON wallet_attachments;
+CREATE TRIGGER wallet_attachments_append_only BEFORE UPDATE ON wallet_attachments FOR EACH ROW
+  WHEN (NOT (OLD.content IS NOT NULL AND NEW.content IS NULL AND OLD.content_file_id IS NULL AND NEW.content_file_id IS NOT NULL
+             AND (NEW.id, NEW.transaction_id, NEW.repayment_id, NEW.shared_expense_id, NEW.uploaded_by, NEW.file_name, NEW.mime, NEW.size_bytes, NEW.created_at)
+                 IS NOT DISTINCT FROM
+                 (OLD.id, OLD.transaction_id, OLD.repayment_id, OLD.shared_expense_id, OLD.uploaded_by, OLD.file_name, OLD.mime, OLD.size_bytes, OLD.created_at)))
+  EXECUTE FUNCTION wallet_append_only();
+CREATE TRIGGER wallet_attachments_append_only_delete BEFORE DELETE ON wallet_attachments FOR EACH ROW EXECUTE FUNCTION wallet_append_only();
+
 -- 3. structured form data ----------------------------------------------------------------------------------------------
 ALTER TABLE employee_documents ADD COLUMN IF NOT EXISTS form_data jsonb;
+
+-- the guards that keep a document / a closed year's record "exactly as recorded" allow exactly ONE more change each:
+-- the approved backfill switch moving the old bytes to R2 (bytes → NULL, the R2 reference set, nothing else changed),
+-- and, for a generated form, 126 moving its JSON from the bytea column to form_data (the same JSON). Nothing else.
+-- employee_documents: 091's guard verbatim, plus those two moves and form_data as permanent as the content
+CREATE OR REPLACE FUNCTION employee_documents_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.employee_id IS NULL THEN RETURN OLD; END IF;  -- abandoned staged upload
+    -- a form (استمارة), deleted through the API by someone allowed to (va.form_delete = that form's id, or '*' for the reset)
+    IF OLD.kind = 'other' AND current_setting('va.form_delete', true) IN (OLD.id::text, '*')
+       AND (OLD.file_name LIKE 'custody-receipt-%' OR OLD.file_name LIKE 'laptop-receipt-%' OR OLD.file_name LIKE 'client-intro-%') THEN
+      RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'Employee documents are never deleted; replace them instead' USING ERRCODE = '42501';
+  END IF;
+  IF NOT (
+       -- R2-only (125): the approved switch — the same document, its bytes now in R2
+       (OLD.content IS NOT NULL AND NEW.content IS NULL AND OLD.content_file_id IS NULL AND NEW.content_file_id IS NOT NULL
+        AND NEW.form_data IS NOT DISTINCT FROM OLD.form_data)
+       -- R2-only (126): a generated form's JSON moved to form_data, unchanged
+    OR (OLD.content IS NOT NULL AND NEW.content IS NULL AND OLD.content_file_id IS NULL AND NEW.content_file_id IS NULL
+        AND OLD.form_data IS NULL AND OLD.mime = 'application/json' AND NEW.form_data = convert_from(OLD.content, 'UTF8')::jsonb))
+     AND (NEW.content IS DISTINCT FROM OLD.content OR NEW.content_file_id IS DISTINCT FROM OLD.content_file_id
+          OR NEW.form_data IS DISTINCT FROM OLD.form_data) THEN
+    RAISE EXCEPTION 'Uploaded documents are preserved exactly as uploaded' USING ERRCODE = '42501';
+  END IF;
+  IF NEW.mime <> OLD.mime OR NEW.kind <> OLD.kind
+     OR NEW.file_name <> OLD.file_name OR NEW.uploaded_by <> OLD.uploaded_by OR NEW.created_at <> OLD.created_at THEN
+    RAISE EXCEPTION 'Uploaded documents are preserved exactly as uploaded' USING ERRCODE = '42501';
+  END IF;
+  IF OLD.employee_id IS NOT NULL AND NEW.employee_id IS DISTINCT FROM OLD.employee_id THEN
+    RAISE EXCEPTION 'A document cannot move to another employee' USING ERRCODE = '42501';
+  END IF;
+  IF OLD.replaced_at IS NOT NULL AND (NEW.replaced_at IS DISTINCT FROM OLD.replaced_at
+       OR (OLD.replaced_by IS NOT NULL AND NEW.replaced_by IS DISTINCT FROM OLD.replaced_by)) THEN
+    RAISE EXCEPTION 'Document history is permanent' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+
+-- a closed year's advance / salary adjustment (083's guard, when installed): its photo may move to R2, nothing else
+DO $do$ BEGIN
+  IF to_regproc('fy_closed_period_guard') IS NOT NULL THEN
+    EXECUTE $fn$
+CREATE OR REPLACE FUNCTION fy_closed_period_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  y_new int := CASE WHEN TG_OP IN ('INSERT','UPDATE') THEN extract(year FROM NEW.period)::int END;
+  y_old int := CASE WHEN TG_OP IN ('UPDATE','DELETE') THEN extract(year FROM OLD.period)::int END;
+  hit int;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    -- only what changes the money matters: the month, the amount, the status (a note / a decision stamp alone is fine)
+    IF (to_jsonb(NEW) - ARRAY['note','reason','decided_at','decided_by','cancelled_at','cancelled_by','included_at','submitted_at','return_reason'])
+       IS NOT DISTINCT FROM (to_jsonb(OLD) - ARRAY['note','reason','decided_at','decided_by','cancelled_at','cancelled_by','included_at','submitted_at','return_reason'])
+       AND NEW.period IS NOT DISTINCT FROM OLD.period THEN
+      RETURN NEW;
+    END IF;
+    -- R2-only (125): the approved switch moving the record's photo to R2 (the same photo; nothing else changes)
+    IF to_jsonb(OLD) ? 'attachment' AND to_jsonb(OLD) ? 'attachment_file_id'
+       AND to_jsonb(OLD) ->> 'attachment' IS NOT NULL AND to_jsonb(NEW) ->> 'attachment' IS NULL
+       AND to_jsonb(OLD) ->> 'attachment_file_id' IS NULL AND to_jsonb(NEW) ->> 'attachment_file_id' IS NOT NULL
+       AND (to_jsonb(NEW) - ARRAY['attachment','attachment_file_id']) IS NOT DISTINCT FROM (to_jsonb(OLD) - ARRAY['attachment','attachment_file_id']) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  SELECT fiscal_year INTO hit FROM fy_closings
+   WHERE status = 'closed' AND fiscal_year IN (y_new, y_old) ORDER BY fiscal_year LIMIT 1;
+  IF hit IS NOT NULL THEN
+    RAISE EXCEPTION 'السنة المالية % مقفولة — مينفعش تضيف أو تعدّل أو تمسح سجل مالي لشهر جواها', hit USING ERRCODE = '42501';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END $$;
+$fn$;
+  END IF;
+END $do$;
 
 -- every reference of every category (091's function plus the three new ones)
 CREATE OR REPLACE FUNCTION file_is_referenced(fid uuid, cat text) RETURNS boolean LANGUAGE plpgsql VOLATILE AS $$

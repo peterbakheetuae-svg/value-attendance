@@ -19,7 +19,7 @@ const u = new URL(ADMIN); u.pathname = '/' + name;
 const db = createDb(u.toString(), 2);
 try {
   await migrate(db, MIGRATIONS_DIR);
-  for (const f of [...PRODUCTION_PROPOSED, '122_archive_instead_of_delete.sql', '123_split_outbox.sql']) await db.query(readFileSync(join(SPLIT_DIR, '..', f), 'utf8'));
+  for (const f of [...PRODUCTION_PROPOSED, '125_r2_only_refs.sql', '122_archive_instead_of_delete.sql', '123_split_outbox.sql']) await db.query(readFileSync(join(SPLIT_DIR, '..', f), 'utf8'));
   const found = audit(await readCatalogue(db));
   for (const f of found) console.log(JSON.stringify({ ...f, accepted: acceptedReason(f) }));
   console.error(`${found.length} findings, ${found.filter((f) => !acceptedReason(f)).length} not accepted`);
