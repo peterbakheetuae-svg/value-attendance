@@ -68,7 +68,7 @@ jobs:
           modes="$INPUT_MODES"
           if [ -z "$modes" ] && [ -f .github/split-drill.trigger ]; then modes="$(head -1 .github/split-drill.trigger)"; fi
           for m in $modes; do
-            case "$m" in schema|prepare|copy|verify|verify-after-switch|orphans|reverse-dry|verify-reverse|migrate) ;;
+            case "$m" in targets|schema|prepare|copy|verify|verify-after-switch|orphans|reverse-dry|verify-reverse|migrate) ;;
               *) echo "::error::mode «$m» is not allowed here (reverse is never run from a workflow)"; exit 1 ;; esac
           done
           if [ "$HAS_SOURCE" != "true" ] || [ -z "$modes" ]; then echo "run=false" >> "$GITHUB_OUTPUT"; echo "Neon: not configured or no modes asked — nothing to do"; exit 0; fi
@@ -96,8 +96,10 @@ jobs:
           SPLIT_URL_FINANCE: ${{ secrets.SPLIT_URL_FINANCE }}
           SPLIT_URL_REALESTATE: ${{ secrets.SPLIT_URL_REALESTATE }}
           SPLIT_CONFIRM: 'yes'
+          SPLIT_PIN_FILE: ${{ github.workspace }}/.github/split-drill.targets.json
           MODES: ${{ steps.plan.outputs.modes }}
         run: |
+          test -f "$SPLIT_PIN_FILE" || { echo "::error::pin file missing"; exit 1; }
           for m in $MODES; do
             echo "== $m"
             npx tsx ../tools/split/split.mts "$m"
