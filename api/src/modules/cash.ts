@@ -10,7 +10,7 @@ import { signedReceipt, tellCompanyPaid } from './company-payouts.ts';
 import { checkClassification, classificationInstalled } from './expense-classes.ts';
 import { onBrokerageReceiptReversed } from './brokerage.ts';
 import { computePayrollMany, loadRules } from './payroll-calc.ts';
-import { fileSchemaInstalled, readFileBytes, storeAttachment, withFile } from '../lib/files.ts';
+import { readFileBytes, storeAttachment, withFile } from '../lib/files.ts';
 import { pinTo } from '../split/outbox.ts';
 
 /**
@@ -586,7 +586,7 @@ export async function recordReceipt(q: Q, a: Actor, x: ReceiptInput): Promise<{ 
     INSERT INTO cash_receipts (kind, amount_egp, cashbox, actual_recipient_id, payer_name, payer_phone, purpose, payment_method,
            external_no, client_ref, notes, attachment, occurred_at, recorded_by, sale_id, installment_id, project_id${deal})
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17${deal ? ',$18,$19' : ''}) RETURNING id, ref_no`,
-    [x.kind, x.amount, x.box, x.recipientId, x.payerName, x.payerPhone, x.purpose, x.method, x.externalNo, x.ref, x.notes, x.att,
+    [x.kind, x.amount, x.box, x.recipientId, x.payerName, x.payerPhone, x.purpose, x.method, x.externalNo, x.ref, x.notes, null /* bytes: R2 only */,
       x.occurred, a.id, x.saleId ?? null, x.installmentId ?? null, x.projectId ?? null,
       ...(deal ? [x.brokerageDealId, x.brokerageSide] : [])], 'attachment', x.attFileId ?? null));
   await audit(q, a.id, 'cash.receipt', 'cash_receipt', row.id, undefined,
@@ -1065,7 +1065,7 @@ export const cashModule: Module = (r, { db, clock }) => {
         INSERT INTO cash_expenses (cashbox, amount_egp, category, reason, beneficiary, notes, attachment, client_ref, occurred_at, recorded_by,
                status, approved_by, approved_at, payment_method, marketing_company_id)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id, ref_no, marketing_company_id, amount_egp`,
-        [box, amount, category, reason, beneficiary, notes, att, ref, occurred, a.id,
+        [box, amount, category, reason, beneficiary, notes, null /* bytes: R2 only */, ref, occurred, a.id,
           status, status === 'posted' ? a.id : null, status === 'posted' ? clock() : null, method, mkId], 'attachment', attFile));
       if (cls && (cls.groupId || cls.categoryId)) {
         await q.query(`UPDATE cash_expenses SET expense_group_id = $2, expense_category_id = $3 WHERE id = $1`, [x.id, cls.groupId, cls.categoryId]);
@@ -1236,11 +1236,10 @@ export const cashModule: Module = (r, { db, clock }) => {
     if (!att) throw invalid('ارفع صورة الإيصال', { field: 'attachment' });
     const fileId = await storeAttachment(db, 'expense_attachment', att, 'receipt', a.id);
     await db.tx(async (q) => {
-      const x = await one(q, `SELECT id, cashbox, recorded_by, attachment IS NOT NULL ${fileId ? 'OR attachment_file_id IS NOT NULL' : ''} AS has FROM cash_expenses WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      const x = await one(q, `SELECT id, cashbox, recorded_by, attachment IS NOT NULL OR attachment_file_id IS NOT NULL AS has FROM cash_expenses WHERE id = $1 FOR UPDATE`, [req.params.id]);
       if (!x) throw notFound();
       if (!canBox(a, x.cashbox) || !canAttachmentUpload(a)) throw forbidden();
-      if (fileId) await q.query(`UPDATE cash_expenses SET attachment = NULL, attachment_file_id = $2 WHERE id = $1`, [x.id, fileId]);
-      else await q.query(`UPDATE cash_expenses SET attachment = $2${(await fileSchemaInstalled(q)) ? ', attachment_file_id = NULL' : ''} WHERE id = $1`, [x.id, att]);
+      await q.query(`UPDATE cash_expenses SET attachment = NULL, attachment_file_id = $2 WHERE id = $1`, [x.id, fileId]);
       await audit(q, a.id, 'cash.expense.attachment', 'cash_expense', x.id, undefined, { replaced: x.has });
     });
     return ok({ ok: true });

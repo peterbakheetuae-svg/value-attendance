@@ -59,7 +59,7 @@ export const financeModule: Module = (r, { db }) => {
         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, employee_id, period, kind, amount_egp, reason, status, created_by, created_at`,
         [employeeId, monthParam(typeof b.month === 'string' ? b.month : null),
         kind, num(b, 'amountEgp', { min: 0.01, max: 10_000_000 }),
-        reqStr(b, 'reason', { min: 3, max: 500 }), a.id, attachment], 'attachment', attFile));
+        reqStr(b, 'reason', { min: 3, max: 500 }), a.id, null /* bytes: R2 only */], 'attachment', attFile));
       await audit(q, a.id, 'finance.adjustment_create', 'salary_adjustment', s.id, undefined, s);
       const emp = await one(q, `SELECT full_name FROM employees WHERE id = $1`, [employeeId]);
       for (const to of await holdersOf(q, 'finance.approve', [a.id, employeeId])) {

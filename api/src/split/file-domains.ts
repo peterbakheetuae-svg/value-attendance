@@ -37,6 +37,10 @@ export const FILE_TABLE: Readonly<Record<string, { table: string; column: string
   developer_image: { table: 'developer_images', column: 'data_file_id' },
   listing_photo: { table: 'brokerage_listing_photos', column: 'data_file_id' },
   company_logo: { table: 'company_assets', column: 'data_file_id' },
+  // 125 (R2-only storage): wallet receipts, project-form images, app-document images
+  wallet_attachment: { table: 'wallet_attachments', column: 'content_file_id' },
+  form_image: { table: 'project_form_images', column: 'file_id' },
+  doc_image: { table: 'app_doc_images', column: 'file_id' },
 };
 
 /** category → the database that holds its file records */

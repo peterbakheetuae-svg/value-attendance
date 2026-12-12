@@ -3,7 +3,7 @@ import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.ts';
 import { imageAttachment, isUuid, monthParam, num, obj, oneOf, str } from '../http/validate.ts';
-import { storeAttachment, fileSchemaInstalled } from '../lib/files.ts';
+import { storeAttachment } from '../lib/files.ts';
 import { audit, authenticate, type Actor } from '../auth/context.ts';
 import { authenticatePartner, canFinance } from '../auth/partner.ts';
 import { local } from '../lib/time.ts';
@@ -177,7 +177,7 @@ export const companyPayoutsModule: Module = (r, { db, clock }) => {
     if (!canBox(a, box)) throw forbidden('محتاج صلاحية الصرف من الخزنة دي');
     const method = oneOf(b, 'paymentMethod', ['cash', 'bank'] as const, true) ?? 'cash';
     const note = (str(b, 'note', { optional: true, max: 500 }) ?? '').trim();
-    // the signed voucher's photo (stored first: R2 when installed, else in the row)
+    // the signed voucher's photo (stored first, in R2 only)
     const att = signedReceipt(b);
     const attFile = await storeAttachment(db, 'expense_attachment', att, 'receipt', a.id);
     const out = await db.tx(async (q) => {
@@ -213,13 +213,12 @@ export const companyPayoutsModule: Module = (r, { db, clock }) => {
       const s = await one(q, `SELECT expense_approval_threshold FROM company_settings LIMIT 1`);
       const needsApproval = box === 'hr' && !canOffice(a) && amount > Number(s?.expense_approval_threshold ?? 1000);
       const status = needsApproval ? 'pending_approval' : 'posted';
-      const fileCol = attFile && (await fileSchemaInstalled(q));
       const x = await one(q, `
         INSERT INTO cash_expenses (cashbox, amount_egp, category, reason, beneficiary, notes, occurred_at, recorded_by, status, payment_method, marketing_company_id, mk_period,
-               approved_by, approved_at, ${fileCol ? 'attachment_file_id' : 'attachment'})
+               approved_by, approved_at, attachment_file_id)
         VALUES ($1,$2,'شركة تسويق',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id, ref_no, marketing_company_id, amount_egp`,
         [box, amount, `${what} — ${c.name}`, c.name, note, clock(), a.id, status, method, c.id, period,
-          status === 'posted' ? a.id : null, status === 'posted' ? clock() : null, fileCol ? attFile : att]);
+          status === 'posted' ? a.id : null, status === 'posted' ? clock() : null, attFile]);
       await audit(q, a.id, 'cash.company_payment', 'cash_expense', x.id, undefined,
         { company: c.id, kind: c.kind, amount, period, cashbox: box, status, by: 'signed_receipt' });
       if (status === 'posted') await tellCompanyPaid(q, x, what);
@@ -279,10 +278,9 @@ export const companyPayoutsModule: Module = (r, { db, clock }) => {
         if (!x || !x.marketing_company_id) throw notFound();
         if (!canBox(a, x.cashbox)) throw forbidden();
         if (!OPEN.includes(x.status)) throw new AppError('conflict', 'الصرف ده اتأكد أو اتلغى', { reason: 'not_open' });
-        const fileCol = attFile && (await fileSchemaInstalled(q));
         await q.query(`UPDATE cash_expenses SET status = 'posted', approved_by = COALESCE(approved_by, $2), approved_at = $3,
-                         ${fileCol ? 'attachment = NULL, attachment_file_id = $4' : 'attachment = $4'} WHERE id = $1`,
-          [x.id, a.id, clock(), fileCol ? attFile : att]);
+                         attachment = NULL, attachment_file_id = $4 WHERE id = $1`,
+          [x.id, a.id, clock(), attFile]);
         // its code (if one was asked for) is no longer of use
         await q.query(`UPDATE action_otps SET used_at = now() WHERE company_id = $1 AND action = $2 AND used_at IS NULL`, [x.marketing_company_id, act(x.id)]);
         await audit(q, a.id, 'cash.company_payment.verified', 'cash_expense', x.id, { status: x.status }, { status: 'posted', by: 'signed_receipt', company: x.marketing_company_id });

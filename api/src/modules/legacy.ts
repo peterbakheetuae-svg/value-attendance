@@ -95,7 +95,7 @@ export const legacyModule: Module = (r, { db, clock }) => {
       const x = await one(q, ...withFile(`INSERT INTO advance_requests (employee_id, kind, period, amount_egp, note, attachment, status, created_by, gm_id,
                                                             gm_approved_by, gm_approved_at, decided_by, decided_at)
                               VALUES ($1,$2,$3,$4,$5,$6,$11,$7,$8,$9,$10,$9,$10) RETURNING id, status`,
-        [employeeId, kind, period, amount, note, attachment, a.id, gmId, gmDone ? a.id : null, gmDone ? clock() : null,
+        [employeeId, kind, period, amount, note, null /* bytes: R2 only */, a.id, gmId, gmDone ? a.id : null, gmDone ? clock() : null,
          gmDone ? 'confirmed' : 'pending'], 'attachment', attFile));
       await audit(q, a.id, 'advance.create', 'advance', x.id, undefined, { employeeId, kind, period, amount, gmId, gmDone });
       const title = kind === 'advance' ? 'طلب سلفة جديد' : 'طلب مصاريف عمل جديد';

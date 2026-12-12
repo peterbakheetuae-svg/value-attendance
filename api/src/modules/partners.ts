@@ -324,7 +324,7 @@ function readCompanyFile(body: unknown, kind: string): { name: string; mime: str
       if (!(await one(q, `SELECT 1 FROM marketing_companies WHERE id = $1`, [req.params.id]))) throw notFound();
       await q.query(...withFile(`INSERT INTO marketing_company_files (company_id, kind, file_name, mime, data, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6)
                      ON CONFLICT (company_id, kind) DO UPDATE SET file_name = EXCLUDED.file_name, mime = EXCLUDED.mime, data = EXCLUDED.data,
-                       uploaded_by = EXCLUDED.uploaded_by, uploaded_at = now()`, [req.params.id, kind, name, mime, data, a.id], 'data', fileId));
+                       uploaded_by = EXCLUDED.uploaded_by, uploaded_at = now()`, [req.params.id, kind, name, mime, null, a.id], 'data', fileId));
       await audit(q, a.id, 'marketing_company.file', 'marketing_company', req.params.id, undefined, { kind, name, bytes: data.length });
     });
     return ok({ ok: true });
@@ -400,7 +400,7 @@ function readCompanyFile(body: unknown, kind: string): { name: string; mime: str
     await db.tx(async (q) => {
       await q.query(...withFile(`INSERT INTO marketing_company_files (company_id, kind, file_name, mime, data, uploaded_by) VALUES ($1,'logo',$2,$3,$4,NULL)
                      ON CONFLICT (company_id, kind) DO UPDATE SET file_name = EXCLUDED.file_name, mime = EXCLUDED.mime, data = EXCLUDED.data,
-                       uploaded_by = NULL, uploaded_at = now()`, [p.companyId, name, mime, data], 'data', fileId));
+                       uploaded_by = NULL, uploaded_at = now()`, [p.companyId, name, mime, null], 'data', fileId));
       await audit(q, null, 'partner.logo', 'marketing_company', p.companyId, undefined, { name, bytes: data.length, user: p.userId });
     });
     return ok({ ok: true });

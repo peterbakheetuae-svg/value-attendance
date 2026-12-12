@@ -301,7 +301,7 @@ export async function addListingPhoto(db: Db, listingId: string,
     if (n >= MAX_PHOTOS) return false;
     const pos = Number((await one(q, `SELECT COALESCE(max(position), -1) + 1 p FROM brokerage_listing_photos WHERE listing_id = $1`, [listingId])).p);
     await q.query(...withFile(`INSERT INTO brokerage_listing_photos (listing_id, mime, data, position, added_by, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [listingId, mime, base64, pos, by, now], 'data', fileId));
+      [listingId, mime, null, pos, by, now], 'data', fileId));
     return true;
   });
 }
@@ -823,7 +823,7 @@ export const brokerageModule: Module = (r, { db, clock }) => {
       if (n >= MAX_PHOTOS) throw new AppError('unprocessable', `أقصى عدد ${MAX_PHOTOS} صور`, { reason: 'too_many_photos' });
       const pos = Number((await one(q, `SELECT COALESCE(max(position), -1) + 1 p FROM brokerage_listing_photos WHERE listing_id = $1`, [l.id])).p);
       const x = await one(q, ...withFile(`INSERT INTO brokerage_listing_photos (listing_id, mime, data, position, added_by, created_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-        [l.id, p.mime, p.data, pos, a.id, clock()], 'data', fileId));
+        [l.id, p.mime, null, pos, a.id, clock()], 'data', fileId));
       await q.query(`UPDATE brokerage_listings SET updated_at = $2 WHERE id = $1`, [l.id, clock()]);
       await audit(q, a.id, 'brokerage.listing.photo', 'brokerage_listing', l.id, undefined, { photoId: x.id, mime: p.mime, bytes: p.data.length });
       return x.id as string;

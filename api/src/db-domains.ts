@@ -38,14 +38,14 @@ const LIST: Record<Domain, string> = {
     kpi_templates kpi_template_items kpi_periods kpi_period_events kpi_m100_owned_definitions
     wallet_transactions wallet_transaction_events wallet_repayments wallet_shared_expenses
     wallet_shared_expense_participants wallet_attachments
-    app_doc_templates app_doc_template_versions app_doc_issues`,
+    app_doc_templates app_doc_template_versions app_doc_issues app_doc_images`,
   finance: `advance_deductions advance_requests cash_adjustments cash_attachments cash_bank_moves cash_expenses cash_receipts
     cash_transfers commission_entitlements commission_requests company_assets company_owner_shares company_owners
     custody_assets custody_items employee_salaries expense_categories expense_group_categories expense_groups
     fixed_expenses fy_closings fy_issues fy_opening_balances fy_reconciliations fy_review_items payouts
     payroll_batch_lines payroll_batches salary_adjustments
     unit_sales sale_installments ex_installments ex_payments ex_commission_transfers brokerage_shares ex_units brokerage_deals
-    project_form_templates project_form_template_versions project_form_documents campaign_spend_reports`,
+    project_form_templates project_form_template_versions project_form_documents project_form_images campaign_spend_reports`,
   crm: `leads lead_actions lead_attachments lead_campaign_owners lead_campaigns lead_cancel_reasons lead_channels lead_checkins
     lead_exports lead_logs lead_quality_events lead_referrals lead_requests lead_routes lead_stages lead_targets
     lead_templates lead_whatsapp deals tasks marketing_companies marketing_company_files meta_data_deletion_requests

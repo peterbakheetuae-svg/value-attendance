@@ -789,7 +789,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const n = await one(q, `SELECT count(*)::int AS n FROM ex_unit_files WHERE unit_id = $1 AND kind = $2`, [u.id, kind]);
       if (n.n >= MAX_PER_KIND) throw invalid(`أقصى ${MAX_PER_KIND} ملفات`, { field: 'data' });
       const f = await one(q, ...withFile(`INSERT INTO ex_unit_files (unit_id, kind, file_name, mime, size_bytes, data, by_id, created_at)
-                              VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [u.id, kind, fileName, mime, buf.length, buf, a.id, clock()], 'data', fileId));
+                              VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [u.id, kind, fileName, mime, buf.length, null, a.id, clock()], 'data', fileId));
       await audit(q, a.id, 'exclusive.unit.file', 'ex_unit', u.id, undefined, { kind, fileName, size: buf.length });
       return f;
     });
@@ -1664,7 +1664,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       if (!(await one(q, `SELECT id FROM developers WHERE id = $1`, [req.params.id]))) throw notFound();
       await q.query(...withFile(`INSERT INTO developer_images (developer_id, kind, mime, data, updated_at, updated_by) VALUES ($1,$2,$3,$4,now(),$5)
                      ON CONFLICT (developer_id, kind) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data, updated_at = now(), updated_by = EXCLUDED.updated_by`,
-        [req.params.id, req.params.kind, mime, data, a.id], 'data', fileId));
+        [req.params.id, req.params.kind, mime, null, a.id], 'data', fileId));
       await audit(q, a.id, `developer.${req.params.kind}`, 'developer', req.params.id, undefined, { mime, bytes: data.length });
     });
     return ok({ saved: true });
@@ -1900,7 +1900,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       if (!p) throw notFound();
       await q.query(...withFile(`INSERT INTO project_images (project_id, mime, data, updated_at, updated_by) VALUES ($1,$2,$3,now(),$4)
                      ON CONFLICT (project_id) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data, updated_at = now(), updated_by = EXCLUDED.updated_by`,
-        [p.id, mime, data, a.id], 'data', fileId));
+        [p.id, mime, null, a.id], 'data', fileId));
       await audit(q, a.id, 'exclusive.project.image', 'commission_project', p.id, undefined, { mime, bytes: data.length });
     });
     return ok({ saved: true });
