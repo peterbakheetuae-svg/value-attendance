@@ -98,3 +98,32 @@ GitHub `split-drill` — وأسرارها غير موجودة، ولا أستط�
 
 ما زال **مشكلة صلاحيات/اعتماد غير محلولة** (رمز `R2_SMOKE_*`: 403 AccessDenied على الرفع والقراءة والحذف في التشغيل
 48891623866). لا يُعدّ محلولاً حتى ينجح الفحص الحقيقي.
+
+## 9. مرحلة «schema prepare» — فحص ما قبل التنفيذ (2026-12-12): **توقّف، لم يُنفّذ**
+
+| الفحص | النتيجة |
+|---|---|
+| 1. المصدر = `br-plain-bar-bh7mlzg8` فقط | نقطة الاتصال `ep-tiny-cloud-bh86tibv` / `neondb`؛ الإنتاج `ep-odd-cloud-bhz3q2he` — مثبَّتان في `.github/split-drill.targets.json`، والأداة ترفض أي رابط آخر قبل الاتصال |
+| 2. الأهداف الأربعة | core `ep-tiny-cloud-bh86tibv`/`split_core`، crm `ep-gentle-union-bgnh3fab`، finance `ep-green-leaf-bg2awob8`، realestate `ep-twilight-mountain-bgpqrr5j` (كلها `neondb` إلا core) — مثبَّتة |
+| 3. لا اعتماد مشترك مع الإنتاج | **فشل**: `neondb_owner` على الفرع `updated_at = 2026-11-27T11:15:02Z` مثل الإنتاج بالضبط — لم تُعَد كلمة مروره بعد التفرّع، فهي كلمة مرور الإنتاج. أي رابط للمصدر أو لـ core يحمل اعتماد الإنتاج |
+| 4. المصدر للقراءة فقط | يُفتح الآن بـ `default_transaction_read_only=on` (المجمّع وpg_dump) ويُتحقق منه قبل أي خطوة؛ جُرّب محلياً وفي CI (PG18) |
+| 5. ما سيُنفَّذ على كل هدف | `schema`: DDL المصدر بلا مالكين ولا صلاحيات (143 جدولاً، الدوال والمشغلات والفهارس والمتسلسلات والعرض وامتداد pgcrypto) + 112 صفاً في `schema_migrations` + `db/roles/valunivo_app_least_privilege.sql`؛ `prepare`: `122_archive_instead_of_delete.sql`، `123_split_outbox.sql`، `split/000_split_layout.sql`، `split/<db>/001_layout.sql` — كلٌّ مرة واحدة ويُسجَّل |
+
+تجربة محلية كاملة بنفس الأداة (مصدر مبني كالإنتاج، أربع قواعد فارغة، ملف تثبيت محلي): `targets` ثم `schema` ثم `prepare`
+نجحت؛ المصدر لم يتغير (بصمة `schema_migrations` قبل = بعد). بصمات الكتالوج المرجعية بعد prepare
+(`tools/split/catalog-fingerprint.sql`) — يجب أن تطابقها أهداف Neon:
+
+| الفئة | core | crm | finance | realestate |
+|---|---|---|---|---|
+| tables | 151 / 3bd478ad | 151 / 3bd478ad | 151 / 3bd478ad | 151 / 3bd478ad |
+| columns | 1814 / 5ecdde82 | = | = | = |
+| indexes | 408 / e64add38 | = | = | = |
+| sequences | 14 / cebe2a8b | = | = | = |
+| views | 1 / 188f9603 | = | = | = |
+| functions (بلا دوال الامتداد) | 86 / b0c4d1a3 | = | = | = |
+| defacl | 2 / 69de9b68 | = | = | = |
+| constraints | 1191 / 961b6c45 | 1181 / 8a592c72 | 1187 / d2ffcbc4 | 1177 / 59eaafe9 |
+| triggers | 606 / f4d90615 | 609 / 082422c3 | 591 / df758e39 | 649 / e4d7703e |
+| grants (valunivo_app) | 166 / d1afb2f1 | 166 / d2b8ef6c | 166 / 781ae4de | 166 / 42bbb126 |
+| placements | 151 / 4c31c920 | 151 / ddf9915b | 151 / 7241e826 | 151 / 4c611d3e |
+| migrations | 116 / ccf48a42 | 116 / 1cb54582 | 116 / 88e5a719 | 116 / aba4e270 |
