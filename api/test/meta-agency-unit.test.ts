@@ -92,6 +92,10 @@ test('duration: the sum of the periods (a running one up to now); stopped time e
   ];
   assert.deepEqual(operatingDuration(runs, NOW), { ms: 3 * 86_400_000, days: 3, approximate: true, running: true });
   assert.deepEqual(operatingDuration([runs[0]], NOW), { ms: 2 * 86_400_000, days: 2, approximate: false, running: false });
+  // review 2026-12-12: first read on 12-02, after Meta's start on 12-01 — pauses before 12-02 were never seen: not exact
+  assert.equal(operatingDuration([runs[0]], NOW, d('2026-12-02T00:00:00Z'))!.approximate, true);
+  // first read within the hour after the start: observed from its start, still exact
+  assert.equal(operatingDuration([runs[0]], NOW, d('2026-12-01T00:30:00Z'))!.approximate, false);
 });
 
 test('budgets: Meta\'s minor unit; currencies without minor units are not divided', () => {

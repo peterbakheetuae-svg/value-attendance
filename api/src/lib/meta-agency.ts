@@ -193,7 +193,9 @@ export function runStep(p: { open: Run | null; anyRun: boolean; effective: strin
  * (e.g. a campaign first seen already paused — Meta does not say when it ran). «approximate» when any boundary is an
  * observation, not Meta's timestamp.
  */
-export function operatingDuration(runs: readonly Run[], now: Date): { ms: number; days: number; approximate: boolean; running: boolean } | null {
+/** a period that began within this much of the first read counts as observed from its start (one sync interval) */
+const UNOBSERVED_SLACK_MS = 60 * 60_000;
+export function operatingDuration(runs: readonly Run[], now: Date, observedSince: Date | null = null): { ms: number; days: number; approximate: boolean; running: boolean } | null {
   if (!runs.length) return null;
   let ms = 0; let approximate = false; let running = false;
   for (const r of runs) {
@@ -201,6 +203,9 @@ export function operatingDuration(runs: readonly Run[], now: Date): { ms: number
     if (!r.stoppedAt) running = true;
     ms += Math.max(0, end.getTime() - r.startedAt.getTime());
     if (r.startBasis === 'observed' || r.stopBasis === 'observed') approximate = true;
+    // review 2026-12-12: Meta's start_time bounds a period exactly, but a period that began before VALUNIVO first read the
+    // campaign may contain pauses nobody observed (Meta keeps no pause history) — its length is then not exact
+    if (observedSince && r.startedAt.getTime() < observedSince.getTime() - UNOBSERVED_SLACK_MS) approximate = true;
   }
   return { ms, days: Math.round((ms / 86_400_000) * 100) / 100, approximate, running };
 }

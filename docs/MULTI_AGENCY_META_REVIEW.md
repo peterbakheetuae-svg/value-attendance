@@ -762,3 +762,69 @@ Observed:
 
 **Status:** the complete business workflow is verified **against a simulated Meta only**. Merge and production readiness
 need (1) an independent review of this change and (2) an authorised test with a real Meta app, business and ad account.
+
+## 23. Third independent review — read-and-sync scope (2026-12-12, base `1626a88`)
+
+Reviewer independent of the 124 implementation.
+
+**Verdict: NO-GO for merge and production.** The mandatory gate fails on real Meta:
+- this environment has no Meta app credentials, test Business, pages or ad account;
+- its network refuses `graph.facebook.com`.
+
+Every Meta result below is still **against the in-memory fake only**.
+
+### 23.1 Reproduced independently (local PostgreSQL 16.15, Meta FAKE)
+
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit -p .` | clean |
+| `npm test` (`TEST_PG_URL` set; without it `backup-restore` fails on an unset URL, an environment issue only) | 1086 tests, **1083 pass, 0 fail**, 3 skipped |
+| least-privilege role (`TEST_APP_ROLE=1`, as in §22.1) | 1085 tests, **1083 pass, 0 fail**, 2 skipped |
+| `test/review/meta-ownership-probes-124.ts` | 13/13 |
+| `test/review/meta-124-migration-check.ts` (fresh, on 123 data, rollback, re-apply) | passed |
+| `flutter analyze` (Flutter 3.38.10, as CI) | 0 errors; Meta screens (`meta_ads_page`, `meta_agencies_office_page`, `leads_integrations`, `partner_profile`): no issues |
+| `flutter test` | 289 pass |
+
+### 23.2 Confirmed defects (fixed in this review, with regression tests)
+
+| ID | Severity | Defect | Fix | Test |
+|---|---|---|---|---|
+| R3-1 | High (lead loss) | `syncCompanyLeads` read an ad's leads with a 10-page cap (1000 leads); a capped read keeps the checkpoint, so the next pass re-read the same window from the same first page — an ad with >1000 leads in its window never received the rest, on every pass | leads are read page by page under the time budget (`eachPage`, cap 500 pages); the checkpoint rule is unchanged (moves only after the last page) | workflow: «an ad with more than 1000 leads…» (1050 leads, fake now pages like Meta); fails on `1626a88` |
+| R3-2 | Medium (misleading report) | a running period starting at Meta's `start_time` was reported **exact** even when VALUNIVO first read the campaign much later — pauses in between were never observed (Meta keeps no pause history) | `operatingDuration(…, observedSince)`: a period starting more than one hour before the record's first read is `approximate`; the import now stamps `created_at` from the app clock | unit (duration); workflow 10/11 now expects `approximate: true` for B (Meta start 12-11, first read 12-12) |
+
+### 23.3 Reviewed, no defect found
+
+- Agency routes: `who` + `agencyCan` on each; company scoping in every query.
+- Office routes: `leads.config` / `canOffice`.
+- Every mapping writer (`partners.ts`, `leads.ts`, associate) goes through `guardMappingWrite` / the DB trigger.
+- Lead checkpoint: it is the pass start time, with 1 h overlap. It is not moved on any error, ads not refreshed, or a partial page.
+- Insights spend:
+  - Meta-reported, per complete day, with `insights_from` / `insights_through`;
+  - a 2-day re-read corrects days that were incomplete in the account's time zone;
+  - kept apart from budgets (minor units).
+- Start is `start_time`, never `created_time`. A stop is Meta's `stop_time` only when the campaign ended by schedule, otherwise «observed». Closed periods are never rewritten.
+
+### 23.4 Open, needs real Meta (not fixed — cannot be verified here)
+
+- **Ad-set-level pause.** A campaign whose ad sets are all paused can still report `effective_status = ACTIVE`; it would be counted as running.
+- **Ads edge filtering.** Whether `/{campaign}/ads` omits archived / deleted ads; leads of such an ad first seen after archiving would not be read.
+- **Leads edge.** Order and `time_created` filtering of `/{ad}/leads`.
+- **Field names and paging.** Everything listed in §22.4: field names, paging, permissions and App Review.
+- **Flutter.** No widget tests yet for the new Meta screens, and no English strings.
+
+### 23.5 Gate
+
+| Condition | Status |
+|---|---|
+| critical / high findings resolved | yes (R3-1, R3-2) |
+| automated tests, least-privilege, migration check | pass (local) |
+| **real Meta integration tests** | **NOT PERFORMED — blocker** |
+| end-to-end with two real Meta identities | **NOT PERFORMED — blocker** |
+| production migration / web / Android / Windows | not started (gate failed) |
+
+**What is needed to proceed:**
+1. A Meta app in development mode with its app ID / secret stored as environment secrets (never in the repo).
+2. Two test Meta users, each with a test Business, an ad account, and a Value test page shared to it.
+3. Leads permissions granted (`leads_retrieval`, `ads_read`, pages permissions).
+4. A session whose network allows `graph.facebook.com` and `www.facebook.com`.
+5. A person to build and stop the test campaigns in Ads Manager.

@@ -171,6 +171,24 @@ async function allOf(path: string, token: string, max = 10): Promise<{ data: any
   return { data, complete: true };
 }
 
+/**
+ * Every page of a Graph edge, handed to `fn` one page at a time; stops (returns false) when `maxPages` pages were read or
+ * the time budget ran out with pages left. True only when the last page was read and handled.
+ */
+const LEAD_PAGE_CAP = 500;
+async function eachPage(path: string, token: string, maxPages: number, budget: Budget, fn: (page: any[]) => Promise<void>): Promise<boolean> {
+  let next: string | null = path;
+  for (let i = 0; next; i++) {
+    if (i >= maxPages || (i > 0 && !budget.left())) return false;
+    const r: any = await graph(next, token);
+    if (!Array.isArray(r?.data)) throw new Error('Meta answered without a list');
+    await fn(r.data);
+    const after = r?.paging?.cursors?.after;
+    next = r?.paging?.next && typeof after === 'string' && after ? `${path}${path.includes('?') ? '&' : '?'}after=${encodeURIComponent(after)}` : null;
+  }
+  return true;
+}
+
 // ------------------------------------------------------------------ how assets relate to a company (124)
 /** the company's office-verified portfolios and the active Value brand pages (relationOf's inputs) */
 export async function relationContext(q: Q, companyId: string) {
@@ -665,8 +683,8 @@ export async function importAccount(db: Db, companyId: string, assetId: string, 
       if (other) await q.query(`UPDATE meta_ad_campaigns SET superseded_at = $2, external_access = 'lost', updated_at = $2 WHERE id = $1`, [other.id, now]);
       const r = await one(q, `INSERT INTO meta_ad_campaigns (company_id, ad_account_id, meta_campaign_id, origin, lifecycle, name, objective,
             special_ad_categories, buying_type, daily_budget, lifetime_budget, bid_strategy, meta_status, effective_status, meta_created_time, meta_updated_time,
-            meta_start_time, meta_stop_time, last_synced_at, created_by_user, external_access)
-          VALUES ($1,$2,$3,'imported',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'ok')
+            meta_start_time, meta_stop_time, last_synced_at, created_by_user, external_access, created_at)
+          VALUES ($1,$2,$3,'imported',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'ok',$18)
           ON CONFLICT (company_id, meta_campaign_id) WHERE meta_campaign_id IS NOT NULL DO UPDATE SET name = EXCLUDED.name, objective = EXCLUDED.objective,
             superseded_at = NULL, superseded_by = NULL,
             special_ad_categories = EXCLUDED.special_ad_categories, daily_budget = EXCLUDED.daily_budget, lifetime_budget = EXCLUDED.lifetime_budget,
@@ -784,16 +802,19 @@ export async function syncCompanyLeads(db: Db, companyId: string, token: string,
           AND a.meta_ad_id IS NOT NULL ORDER BY a.meta_ad_id`, [r.id, companyId])).rows;
       for (const ad of ads) {
         if (!budget.left()) { ok2 = false; break; }
-        const leads = await allOf(`${ad.meta_ad_id}/leads?fields=${LEAD_FIELDS}&limit=100&filtering=${filtering}`, token, 10);
-        if (!leads.complete) ok2 = false;
-        for (const g of leads.data) {
-          if (String(g?.campaign_id ?? '') !== r.meta_campaign_id) continue;
-          try {
-            const out = await takeMetaLead(db, g, now, { source: 'meta_sync', pageId: null });
-            if (out === 'added') added++;
-            else if (out === 'unlinked') { ok2 = false; errors.push('a lead arrived while its campaign was being re-associated'); }
-          } catch (e) { if (e instanceof MetaLeadRejected) rejected.push(e.message); else { ok2 = false; errors.push(String((e as any)?.message ?? e).slice(0, 200)); } }
-        }
+        // page by page under the time budget (review 2026-12-12): a fixed 10-page cap left the checkpoint in place for an ad
+        // with more than 1000 leads in its window, so every pass re-read the same first pages and never reached the rest
+        const done = await eachPage(`${ad.meta_ad_id}/leads?fields=${LEAD_FIELDS}&limit=100&filtering=${filtering}`, token, LEAD_PAGE_CAP, budget, async (page) => {
+          for (const g of page) {
+            if (String(g?.campaign_id ?? '') !== r.meta_campaign_id) continue;
+            try {
+              const out = await takeMetaLead(db, g, now, { source: 'meta_sync', pageId: null });
+              if (out === 'added') added++;
+              else if (out === 'unlinked') { ok2 = false; errors.push('a lead arrived while its campaign was being re-associated'); }
+            } catch (e) { if (e instanceof MetaLeadRejected) rejected.push(e.message); else { ok2 = false; errors.push(String((e as any)?.message ?? e).slice(0, 200)); } }
+          }
+        });
+        if (!done) ok2 = false;
       }
     } catch (e) { ok2 = false; errors.push(safeMetaError(e)); if (isRateLimited(e)) { complete = false; break; } }
     if (ok2) { await db.query(`UPDATE meta_ad_campaigns SET leads_synced_at = $3 WHERE id = $1 AND company_id = $2`, [r.id, companyId, now]); advanced++; }
@@ -972,7 +993,8 @@ export async function campaignSummaries(q: Q, where: string, params: unknown[], 
       scheduledStop: iso(c.meta_stop_time),
       stop: stopped ? { at: iso(stopped.stoppedAt), basis: stopped.stopBasis, status: stopped.stopStatus ?? null } : null,
       runs: myRuns.map((x) => ({ startedAt: iso(x.startedAt), startBasis: x.startBasis, stoppedAt: iso(x.stoppedAt), stopBasis: x.stopBasis, stopStatus: x.stopStatus ?? null })),
-      operating: operatingDuration(myRuns, now),
+      // a period that began before VALUNIVO first read the campaign (created_at) may hide pauses it never saw: approximate
+      operating: operatingDuration(myRuns, now, c.created_at ? new Date(c.created_at) : null),
       leads: { count: lead?.n ?? 0, lastAt: iso(lead?.last), attributedElsewhere: otherLeads, checkpoint: iso(c.leads_synced_at) },
     };
   });

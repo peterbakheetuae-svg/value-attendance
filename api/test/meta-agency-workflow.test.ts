@@ -92,7 +92,13 @@ before(() => {
     if (m) {
       const o = objects.get(m[1]);
       if (!o || !canAccount(tok, o.account)) return err(100, 'Unsupported get request. Object does not exist or cannot be loaded due to missing permissions');
-      if (m[2] === 'leads') return j({ data: [...leads.values()].filter((l) => l.ad_id === m![1]) });
+      if (m[2] === 'leads') {
+        // cursor paging as Meta answers it (limit / after; paging.next only while pages are left)
+        const all = [...leads.values()].filter((l) => l.ad_id === m![1]);
+        const lim = Number(u.searchParams.get('limit') ?? 25); const from = Number(u.searchParams.get('after') ?? 0);
+        const page = all.slice(from, from + lim); const more = from + lim < all.length;
+        return j({ data: page, paging: { cursors: { after: String(from + lim) }, ...(more ? { next: 'https://graph.facebook.com/next' } : {}) } });
+      }
       if (m[2] === 'insights') return j({ data: insights.get(m[1]) ?? [] });
       const kids = [...objects.values()].filter((x) => m![2] === 'adsets' ? x.type === 'adset' && x.parent === m![1]
         : x.type === 'ad' && objects.get(x.parent)?.parent === m![1]);
@@ -404,7 +410,9 @@ test('10/11. a stop gets a reliable record (Meta\'s stop_time when it ended by s
   assert.equal(a.operating.days, 3.08); assert.equal(a.operating.approximate, true, 'the stop is an observation'); assert.equal(a.operating.running, false);
   const b = await summary(B.mgr.t, B.camp);   // ended by its schedule (stop_time passed, still ACTIVE on Meta)
   assert.deepEqual([b.status.running, b.stop.at, b.stop.basis], [false, '2026-12-13T00:00:00.000Z', 'meta_stop_time']);
-  assert.deepEqual([b.operating.days, b.operating.approximate], [2, false]);
+  // Meta's start and stop bound it (2 days), but VALUNIVO first read it on 12-12, a day after its start: a pause before
+  // that would not have been seen, so the length is not exact (review 2026-12-12; it was reported exact before)
+  assert.deepEqual([b.operating.days, b.operating.approximate], [2, true]);
   // time passing while stopped adds nothing
   at('2026-12-14T10:00:00Z'); await sync(A.buyer.t);
   assert.equal((await summary(A.buyer.t, A.camp)).operating.days, 3.08);
@@ -451,6 +459,27 @@ test('14. a failed or partial pass never advances the lead checkpoint, so no lea
   at('2026-12-15T11:15:00Z');
   const s4 = await sync(A.buyer.t);
   assert.equal(s4.leadsRejected, 1); assert.equal(await cp(), '2026-12-15T11:15:00.000Z');
+});
+
+// ================================================================== lead paging (review 2026-12-12)
+test('an ad with more than 1000 leads in its window: every page is read, every lead arrives, the checkpoint moves', async () => {
+  const n0 = Number((await h.db.query(`SELECT count(*) FROM leads WHERE meta_campaign_id = '41001'`)).rows[0].count);
+  const made: string[] = [];
+  for (let i = 0; i < 1050; i++) made.push(metaLead('43001', `0115${String(i).padStart(7, '0')}`, `عميل كثير ${i}`));
+  try {
+  at('2026-12-15T11:20:00Z');
+  const s = await sync(A.buyer.t);
+  assert.equal(s.complete, true, JSON.stringify(s));
+  assert.equal(s.leadsAdded, 1050, 'leads past the 10th page arrive too');
+  const n1 = Number((await h.db.query(`SELECT count(*) FROM leads WHERE meta_campaign_id = '41001'`)).rows[0].count);
+  assert.equal(n1 - n0, 1050);
+  assert.ok(await leadRow(made.at(-1)!), 'the last page\'s lead is in the CRM');
+  const cp = (await h.db.query(`SELECT leads_synced_at FROM meta_ad_campaigns WHERE id = $1`, [A.camp])).rows[0].leads_synced_at.toISOString();
+  assert.equal(cp, '2026-12-15T11:20:00.000Z');
+  // the next pass reads them again (the fake ignores the time filter) and adds none: no duplicates
+  at('2026-12-15T11:25:00Z');
+  assert.equal((await sync(A.buyer.t)).leadsAdded, 0);
+  } finally { for (const id of made) leads.delete(id); }
 });
 
 // ================================================================== association history
