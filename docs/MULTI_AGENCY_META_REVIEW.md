@@ -502,3 +502,171 @@ These tests use a fake Graph API. They prove VALUNIVO's rules. They do **not** s
 - Known merge blockers remaining from this review: **none**, other than the independent re-review of this remediation.
 - **The branch is ready for another independent review.** It is not merged and no PR was opened. Production readiness
   is unchanged (§18): there is still no real Meta verification.
+
+---
+
+## 21. Second independent review — ownership remediation (2026-12-12)
+
+**Scope:** branch `claude/multi-agency-meta` at `7f52ac45fd94a2b79081a34c9b658f6c79e650dc`, checked against origin before
+the review. Chain: `d4a5323` (main, merge-base) → `f675bca` → `fe69aae` → `7f52ac4`. I re-read the code and ran my own
+probes. I did not rely on §20's claims. No implementation file was changed in this review.
+
+**Evidence.**
+- Probes: `api/test/review/meta-ownership-probes.ts`. They sit outside CI's `test/*.test.ts` glob, use the fake Graph only
+  and run against a real PostgreSQL 16.
+- Command: `TEST_PG_URL=postgres://postgres:dev@127.0.0.1:5432/postgres node --import tsx --test test/review/meta-ownership-probes.ts`.
+- Each probe asserts the **correct** behaviour, so a failing probe is a finding.
+- Last three runs: **13 probes, 1–2 pass, 11–12 fail**. The spread comes only from CC-2, a real race: in 4 runs it mapped
+  one Meta campaign twice 3 times. CC-1 and CC-3 are its deterministic versions and fail every time.
+- **No real Meta API call was made.** Whether Meta's `owned_ad_accounts` / `client_ad_accounts` / `business` fields
+  behave as the fake does is still UNVERIFIED.
+
+| Probe | Observed (actual output) | Result |
+|---|---|---|
+| F2-1 client portfolio, A (partner) first, B (member of the client's portfolio) second | B recorded `OWNED business 7900`; **B displaces A** | FAIL |
+| F2-2 same, opposite order | B holds; B `business` | FAIL (same wrong outcome in both orders) |
+| F2-3 role on someone else's personal ad account | B `OWNED personal`, **displaces A's partner access** | FAIL |
+| F2-4 agency's own account vs a member of its portfolio, both orders | A first → A holds; **D first → D holds, the real owner A gets `UNAVAILABLE`** + `ad_account_claim` conflict | FAIL (order-dependent) |
+| F2-5 ambiguous ownership stays pending | D (no proof) recorded `ownership='business'` | FAIL |
+| F2-6 expiry keeps claim; office can release a stale or wrong claim | expiry keeps claim (correct); **no decision exists** to release/reassign an ad-account claim | FAIL |
+| F2-7 revoke releases only that company's claim | correct | PASS |
+| F1-1 legacy picker `PATCH /leads/campaigns/:id/partner` on another agency's unlinked Meta campaign | **200**; C's lead **attributed to A**; C's own link afterwards **409** | FAIL |
+| F1-2 office `PATCH /leads/campaigns/:id` with an agency's Meta id | 200; agency mapping **silently emptied**; **0 conflicts recorded** | FAIL |
+| F1-3 office changes `companyId` of an agency's CRM campaign | 200; agency C's Meta leads **now attributed to A** | FAIL |
+| CC-1 agency link in flight + office save | **both CRM campaigns map 54001** | FAIL |
+| CC-2 two partners, legacy picker, parallel | 2 of 3 last runs: **both 200, both mapped** | FAIL (race) |
+| CC-3 legacy picker while an agency link holds the lock | 200; **mapped twice** | FAIL |
+
+### 21.1 Findings
+
+**R2-1 — HIGH — F-1 bypass through the legacy company picker.**
+- *Where:* `api/src/modules/partners.ts:133–186`, check at `:164`, strip at `:169`. The route is open to partner tokens
+  through `partnerRoute`.
+- *Reproduction:* probe F1-1.
+- *Defect:* the only check is "is the id in another lead campaign". It does not ask who holds the Meta campaign in
+  `meta_ad_campaigns`, takes no `meta_campaign_link:` lock and records no conflict. Any agency can type, or pick from
+  `meta_seen_campaigns`, the id of another agency's imported or published campaign that has no lead link yet.
+- *Impact:* that agency then receives the other agency's leads (`takeMetaLead`, `meta_sync.ts:50`). The real owner's own
+  link then fails with 409, holder = the squatter.
+- *Correction:* route every write of `meta_campaign_ids` through one shared function, like `linkLeadCampaign`. It takes the
+  same advisory lock, refuses an id currently HELD by another company or mapped by another owner (the office included),
+  and records a `lead_mapping` conflict.
+- *Merge:* **blocks merge.**
+
+**R2-2 — HIGH — F-1 bypass through the office CRM routes.**
+- *Where:* `api/src/modules/leads.ts:1037–1051` (`campaignMeta`), used by POST `:1059` and PATCH `:1063–1075`. Also the
+  office branch of the partners route (`partners.ts:164` skips its check for non-partners) and `companyId` changes in PATCH.
+- *Reproduction:* probes F1-2, F1-3.
+- *Defect:* the office silently strips an agency's mapping, or moves future leads by re-assigning the CRM campaign's
+  company. There is no reason, no conflict row and no check of `meta_ad_campaigns`. There is only a generic
+  `lead.campaign.update` audit.
+- *Impact:* an agency's leads move to the office or another company by an ordinary edit. §20 promised "a deliberate,
+  audited, reasoned office decision"; that holds only for the new resolve endpoint.
+- *Correction:* when an id is held by an agency (or mapped by another owner), the office routes must refuse with 409 and
+  point to `POST /integrations/meta/ownership-conflicts/:id/resolve`. Same for `companyId` changes on a campaign that maps
+  agency-held ids.
+- *Merge:* **blocks merge.** It undoes F-1 for every office user with `leads.config`.
+
+**R2-3 — HIGH — no shared DB-level guard: one Meta campaign can map to two CRM owners.**
+- *Where:* the lock is taken only in `linkLeadCampaign`, publish, import and resolve. `campaignMeta` and the partners
+  route take none. No constraint covers `lead_campaigns.meta_campaign_ids`.
+- *Reproduction:* CC-1 and CC-3 (deterministic), CC-2 (race, reproduced).
+- *Impact:* `takeMetaLead` picks an arbitrary row for `$1 = ANY(meta_campaign_ids)`, so attribution is non-deterministic
+  between owners.
+- *Smallest correction:*
+  1. Every writer takes `pg_advisory_xact_lock(hashtextextended('meta_campaign_link:'||id,0))` per id, in sorted order,
+     before reading. That is one helper for 4 call sites.
+  2. Back it with a DB guarantee. Preferred: a tiny table `meta_campaign_mappings(meta_campaign_id text PRIMARY KEY,
+     lead_campaign_id uuid)`, kept by the same helper. Alternative: a trigger on `lead_campaigns` that takes the same lock
+     and refuses overlap.
+- *Merge:* **blocks merge.** The lock alone is not enough while any writer forgets it.
+
+**R2-4 — HIGH — F-2: portfolio membership is still treated as ownership.**
+- *Where:* `api/src/modules/meta_agency.ts:214–217`. `owned_ad_accounts` of **every** business in `me/businesses` →
+  `OWNED/business`. `:223–227`: in `me/adaccounts` a `business` among `me/businesses` → `business`.
+- *Reproduction:* F2-1, F2-2, F2-5.
+- *Defect:* `me/businesses` lists every portfolio the connecting person is a member of, including a client's. Nothing
+  records which portfolio is the agency's own.
+- *Impact:* an agency whose employee was added to a client's portfolio outranks the agency that legitimately manages the
+  client through partner access (rank 2 > 1). It takes the account, the HELD gate and all the client's leads, in either
+  discovery order. §20.5 item 1 calls this a "product decision". This review disagrees: the request says membership must
+  not be treated as proof, and the code currently does.
+- *Correction:*
+  1. Each marketing company registers its own Business Portfolio id(s). Store them in a new additive table, unique across
+     companies, verified by the office (approved_by / approved_at).
+  2. Only `owned_ad_accounts` of a **registered and verified** portfolio of *that* company count as `business`.
+  3. Accounts of any other portfolio the person belongs to count as `unverified` (rank 0). They stay `PENDING` /
+     review-required and are never usable or HELD until the office decides.
+- *Merge:* **blocks merge.**
+
+**R2-5 — HIGH — F-2: `personal` is assigned without proof.**
+- *Where:* `meta_agency.ts:227`, rank at `:73`.
+- *Reproduction:* F2-3.
+- *Defect:* `me/adaccounts` returns every account the person has a **role** on. An account without a business is not
+  necessarily the person's own, and it is never proof that it belongs to the agency. Yet it gets rank 2 and displaces
+  delegated access.
+- *Correction:* treat it as `unverified` (pending review), or rank it no higher than delegated. Never let it displace.
+- *Merge:* **blocks merge.**
+
+**R2-6 — HIGH — F-2: the outcome depends on discovery order between equal ranks.**
+- *Where:* `meta_agency.ts:265–266`. With `mine > holder` the earlier claim wins a tie.
+- *Reproduction:* F2-4. When a member of A's portfolio connects first, the real owner A is locked out (`UNAVAILABLE`),
+  and the office has no tool to give the account back (R2-7).
+- *Correction:* registered portfolios make true ties impossible. Two verified owners of the same portfolio cannot exist
+  if the registration is unique. Every remaining tie must become pending for *both* sides, not first-come.
+- *Merge:* **blocks merge.**
+
+**R2-7 — MEDIUM — no administrative remedy for ad-account claims.**
+- *Where:* `meta_agency.ts:1673–1712`. The resolve endpoint knows only `acknowledged` and `lead_mapping_transferred`.
+- *Reproduction:* F2-6.
+- *Defect:* an `ad_account_claim` / `ad_account_displaced` conflict can only be acknowledged. A wrong holder (R2-4 to R2-6)
+  or a stale holder with an expired token (expiry correctly does not release) keeps the account forever, unless that
+  company itself disconnects.
+- *Correction:* add an audited, reasoned decision `ad_account_reassigned`. It releases the holder (`release_reason` such
+  as `office_decision`), never deletes history, and leaves the claimant to claim on its next discovery.
+- *Merge:* a production blocker. It becomes a merge blocker once R2-4 is fixed, because pending accounts then need a
+  decision path.
+
+**R2-8 — LOW — rollback of 123 discards the ownership audit trail.**
+- *Where:* `docs/MULTI_AGENCY_META.md:196–210`: `DROP TABLE meta_ownership_conflicts` and dropping `released_at` /
+  `release_reason` / `superseded_*`.
+- *Note:* `audit_log` keeps the actions, so history is not lost completely. But the conflict decisions, notes and release
+  reasons are lost.
+- *Correction:* before the DROP, export to a table (e.g. `CREATE TABLE meta_ownership_conflicts_rollback_<date> AS
+  SELECT …`), or say plainly that rollback is a last resort.
+- *Merge:* not blocking.
+
+**Rechecked and found sound (my own reading, plus the probes where named):**
+- Release on revoke touches only the company's own rows (F2-7).
+- Expiry does not release (F2-6, first half).
+- The resolve endpoint: office only (`!a.partner && leads.config`), reasoned (note ≥ 3), takes the link lock, checks HELD,
+  audits with the actor, never deletes.
+- Migration 123 is additive: no row deleted or rewritten; the `CHECK`s accept existing rows.
+- 122's header points to the rollback order.
+- data-reset and the keep-active-employees ops script both include `meta_ownership_conflicts` before its FK parents.
+- The least-privilege role gets the table through the generic grant (verified in the earlier run). The table needs no
+  DELETE grant: rows are only updated.
+- Syncs, insights and lead sync filter on HELD.
+- Superseded records are excluded from the remote list and reconciliation.
+- Tokens are untouched by this change.
+- No binary columns were added.
+
+### 21.2 Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | F-1 resolved? | **NO.** New paths are protected. The legacy partner picker and the office CRM routes still remove, take or redirect another owner's mapping (R2-1, R2-2). |
+| 2 | F-2 resolved? | **NO.** Portfolio membership and personal roles are still treated as ownership, and equal claims are decided by discovery order (R2-4, R2-5, R2-6). Ownership is not explicitly registered or verified. |
+| 3 | Office/agency concurrency | **NOT PROTECTED.** No shared lock or constraint across all writers; double mapping reproduced (R2-3). |
+| 4 | Migration 123 safety | **SAFE TO APPLY** (additive; verified fresh, on 122 data and re-run in §20.4; re-read here). Rollback works but loses ownership history (R2-8, LOW). |
+| 5 | Merge readiness | **NOT READY.** Six HIGH findings (R2-1 to R2-6). |
+| 6 | Production readiness | **NOT READY.** As above, plus R2-7 and the §18 items. There is still no authorized real-Meta test. |
+
+**Final recommendation: NO-GO.**
+
+The smallest path to re-review:
+1. One mapping helper, used by all six writers (link, publish, import, resolve, partners PATCH, leads POST/PATCH). It takes
+   the shared lock and is backed by a unique mapping table.
+2. A registered and verified own-portfolio table. Every other membership or role → `unverified` / pending.
+3. An office reassign decision for ad-account claims.
+4. Turn the probes in `api/test/review/` into CI tests.
