@@ -1,12 +1,16 @@
 name: Database backup to R2 (daily)
-# The plan «خطة تقسيم فاليو نيفو» — «نسخة احتياطية يومية»: every night a full pg_dump of each database, encrypted with
-# BACKUP_ENCRYPTION_KEY, written to the private bucket under backups/<database>/<yyyy>/<mm>/ — never over an existing
-# object, read back and checked. Nothing in this workflow deletes anything.
-# Databases: whichever of these repository secrets are set (none set → the run says so and ends green):
-#   BACKUP_DB_URL_SINGLE (today's single database), BACKUP_DB_URL_CORE, _CRM, _FINANCE, _REALESTATE
-#   — each a READ-ONLY connection string (a role with SELECT only is enough for pg_dump).
-# Storage: R2_BACKUP_ACCOUNT_ID, R2_BACKUP_ACCESS_KEY_ID, R2_BACKUP_SECRET_ACCESS_KEY (a token for the bucket only).
-# Prints keys, sizes and checksums only — never a connection string or a credential.
+# The four databases, each on its own (one failing never stops the others), every night:
+#   1. backup  — a READ-ONLY login per database (pg_read_all_data only), one consistent snapshot: pg_dump --snapshot plus the
+#                exact row count and content digest of every table taken in that same snapshot; AES-256-GCM with
+#                BACKUP_ENCRYPTION_KEY; written once to R2 (never overwritten), read back and checked (SHA-256).
+#   2. restore drill — a fresh branch of the separate restore-drill Neon project (never production), the backup restored
+#                into it, every table and sequence compared with the backup's manifest; the branch is always deleted after.
+# The job fails unless BOTH succeed. Nothing here deletes a backup: retention is the bucket's lifecycle rules
+# (backups/daily/ 35 days, backups/monthly/ 400 days) — docs/db-split/backup-r2.md.
+# Triggers: this schedule, a manual run, and the API's minute heartbeat (POST /backup/sweep dispatches this workflow at
+# 01:17 and 01:47 UTC when BACKUP_DISPATCH_TOKEN is set on the API host) — GitHub alone runs this repository's schedules
+# hours late or not at all. A second run on the same day reuses that day's backup and drills it again.
+# Prints keys, sizes, checksums and counts only — never a connection string, a credential or a row.
 on:
   schedule:
     - cron: '17 1 * * *'     # 03:17 Cairo
@@ -16,9 +20,26 @@ permissions: {}
 jobs:
   backup:
     if: github.repository == 'peterbakheetuae-svg/value-attendance'
+    name: backup + restore drill (${{ matrix.db }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { db: core, url: BACKUP_DB_URL_CORE }
+          - { db: crm, url: BACKUP_DB_URL_CRM }
+          - { db: finance, url: BACKUP_DB_URL_FINANCE }
+          - { db: realestate, url: BACKUP_DB_URL_REALESTATE }
     defaults: { run: { working-directory: api } }
+    env:
+      R2_BACKUP_ACCOUNT_ID: ${{ secrets.R2_BACKUP_ACCOUNT_ID }}
+      R2_BACKUP_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+      R2_BACKUP_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+      R2_BACKUP_BUCKET: ${{ vars.R2_BACKUP_BUCKET || 'valunivo-db-backups' }}
+      R2_JURISDICTION: eu
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -33,18 +54,49 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-18 >/dev/null
           echo "PG_DUMP=/usr/lib/postgresql/18/bin/pg_dump" >> "$GITHUB_ENV"
           echo "PG_RESTORE=/usr/lib/postgresql/18/bin/pg_restore" >> "$GITHUB_ENV"
+          echo "PSQL=/usr/lib/postgresql/18/bin/psql" >> "$GITHUB_ENV"
       - run: npm ci --include=dev
-      - name: Back up every configured database
+      - name: Backup (${{ matrix.db }})
+        id: backup
         env:
-          BACKUP_DB_URL_SINGLE: ${{ secrets.BACKUP_DB_URL_SINGLE }}
-          BACKUP_DB_URL_CORE: ${{ secrets.BACKUP_DB_URL_CORE }}
-          BACKUP_DB_URL_CRM: ${{ secrets.BACKUP_DB_URL_CRM }}
-          BACKUP_DB_URL_FINANCE: ${{ secrets.BACKUP_DB_URL_FINANCE }}
-          BACKUP_DB_URL_REALESTATE: ${{ secrets.BACKUP_DB_URL_REALESTATE }}
-          R2_BACKUP_ACCOUNT_ID: ${{ secrets.R2_BACKUP_ACCOUNT_ID }}
-          R2_BACKUP_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
-          R2_BACKUP_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
-          R2_BACKUP_BUCKET: valunivo-files
-          R2_JURISDICTION: eu
-          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          BACKUP_LABEL: ${{ matrix.db }}
+          BACKUP_DB_URL: ${{ secrets[matrix.url] }}
         run: npx tsx ../tools/split/backup.mts
+      - name: Restore drill — a fresh branch of the restore-drill project (never production)
+        id: branch
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_DRILL_API_KEY }}
+          NEON_PROJECT: ${{ vars.NEON_DRILL_PROJECT_ID || 'quiet-fog-09197150' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NEON_API_KEY" ]; then echo "::error title=Restore drill not configured::NEON_DRILL_API_KEY is not set"; exit 1; fi
+          name="restore-drill-${{ matrix.db }}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          api() { curl -fsS -m 60 -H "Authorization: Bearer $NEON_API_KEY" -H 'Content-Type: application/json' -H 'Accept: application/json' "$@"; }
+          parent=$(api "https://console.neon.tech/api/v2/projects/$NEON_PROJECT/branches" | jq -r '.branches[] | select(.default == true) | .id')
+          out=$(api -X POST "https://console.neon.tech/api/v2/projects/$NEON_PROJECT/branches" \
+            -d "{\"branch\":{\"name\":\"$name\",\"parent_id\":\"$parent\"},\"endpoints\":[{\"type\":\"read_write\"}]}")
+          id=$(jq -r '.branch.id' <<<"$out")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          uri=$(jq -r '.connection_uris[0].connection_uri' <<<"$out")
+          pw=$(jq -r '.connection_uris[0].connection_parameters.password' <<<"$out")
+          echo "::add-mask::$pw"; echo "::add-mask::$uri"
+          # the endpoint takes a moment to accept connections
+          for i in $(seq 1 30); do
+            st=$(api "https://console.neon.tech/api/v2/projects/$NEON_PROJECT/branches/$id" | jq -r '.branch.current_state')
+            [ "$st" = "ready" ] && break; sleep 4
+          done
+          echo "RESTORE_TARGET_URL=$uri" >> "$GITHUB_ENV"
+          echo "isolated branch $name ($id) of the restore-drill project"
+      - name: Restore drill (${{ matrix.db }}) — every table and sequence equal to the backup's manifest
+        env:
+          BACKUP_OBJECT_KEY: ${{ steps.backup.outputs.key }}
+        run: npx tsx ../tools/split/restore-drill.mts
+      - name: Delete the drill branch (always)
+        if: always() && steps.branch.outputs.id != ''
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_DRILL_API_KEY }}
+          NEON_PROJECT: ${{ vars.NEON_DRILL_PROJECT_ID || 'quiet-fog-09197150' }}
+        run: |
+          curl -fsS -m 60 -X DELETE -H "Authorization: Bearer $NEON_API_KEY" -H 'Accept: application/json' \
+            "https://console.neon.tech/api/v2/projects/$NEON_PROJECT/branches/${{ steps.branch.outputs.id }}" >/dev/null
+          echo "drill branch ${{ steps.branch.outputs.id }} deleted"

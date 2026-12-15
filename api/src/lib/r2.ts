@@ -167,11 +167,11 @@ export class R2Client {
   }
 
   /** Writes an object only if the key is free (no overwrite): If-None-Match: * */
-  async put(key: string, data: Uint8Array, contentType: string, sha256: string): Promise<PutResult> {
+  async put(key: string, data: Uint8Array, contentType: string, sha256: string, timeoutMs = 20000): Promise<PutResult> {
     if (!/^[a-f0-9]{64}$/.test(sha256) || sha256hex(data) !== sha256) throw new R2Error('sha256 mismatch before upload', 400);
     const res = await this.send('PUT', key, data, {
       'content-type': contentType, 'content-length': String(data.byteLength), 'if-none-match': '*', 'x-amz-meta-sha256': sha256,
-    });
+    }, timeoutMs);
     if (!res.ok) await R2Client.fail(res, 'put');
     return { etag: res.headers.get('etag') };
   }
@@ -187,8 +187,8 @@ export class R2Client {
   }
 
   /** Reads the whole object (files here are ≤ a few MB) and verifies it against the expected SHA-256. */
-  async get(key: string, expectSha256?: string): Promise<{ data: Uint8Array; contentType: string | null } | null> {
-    const res = await this.send('GET', key, undefined, {}, 30000);
+  async get(key: string, expectSha256?: string, timeoutMs = 30000): Promise<{ data: Uint8Array; contentType: string | null } | null> {
+    const res = await this.send('GET', key, undefined, {}, timeoutMs);
     if (res.status === 404) return null;
     if (!res.ok) await R2Client.fail(res, 'get');
     const data = new Uint8Array(await res.arrayBuffer());

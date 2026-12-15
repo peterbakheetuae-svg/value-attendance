@@ -10,6 +10,7 @@ import { SPLIT_ENABLED } from '../db-split.ts';
 import { drainAll, outboxStatus, verifyReplicas } from '../split/outbox.ts';
 import { notify } from './notify.ts';
 import { metaHeartbeat } from './meta-heartbeat.ts';
+import { maybeDispatchBackup } from './backup-dispatch.ts';
 
 /**
  * Daily backup export, read by a Google Apps Script in the owner's Google Drive.
@@ -58,6 +59,8 @@ export const backupModule: Module = (r, { db, dbs, clock }) => {
     // Meta (2026-12-15): GitHub runs this repository's schedules hours late or not at all, so the heartbeat is the
     // scheduler that keeps the Meta passes going; each pass keeps its own claim, so the GitHub knock can still run too.
     try { await metaHeartbeat(db, clock()); } catch { /* never fails the heartbeat; the next minute tries again */ }
+    // the nightly database backup to R2 (GitHub's own schedule is unreliable): started at 01:17 / 01:47 UTC — backup-dispatch.ts
+    await maybeDispatchBackup(clock()).catch(() => undefined);
     return ok({ ok: true });
   });
 
