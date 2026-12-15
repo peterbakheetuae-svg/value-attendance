@@ -56,6 +56,23 @@ test('the heartbeat needs the token; without it nothing is pulled from Meta', as
   assert.equal(await metaLeadCount(), 0);
 });
 
+test('no linked campaign (production today): the heartbeat runs, calls Meta for no leads, writes no lead; the moment a campaign is linked the next heartbeat pulls — nobody presses anything', async () => {
+  const camp = (await h.db.query(`SELECT id FROM lead_campaigns WHERE name = 'حملة النبض'`)).rows[0].id;
+  await h.db.query(`UPDATE lead_campaigns SET meta_campaign_ids = '{}' WHERE id = $1`, [camp]);
+  const callsBefore = graphCalls;
+  const r = await beat();
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true });
+  assert.equal(await metaLeadCount(), 0, 'nothing linked → no lead');
+  assert.equal(graphCalls, callsBefore, 'nothing linked → Meta is not asked for leads');
+  // the owner links the campaign in the app; the lead pass's 5-minute claim (taken by the beat above) runs out
+  await h.db.query(`UPDATE lead_campaigns SET meta_campaign_ids = '{777}' WHERE id = $1`, [camp]);
+  minutes(6);
+  assert.equal((await beat()).status, 200);
+  assert.equal(await metaLeadCount(), 2, 'first real pass right after linking, by the heartbeat alone');
+  minutes(6); // the next test starts with the lead pass's claim free (its leads are already in: idempotent)
+});
+
 test('the heartbeat pulls the linked campaign\'s leads; the next minutes do not repeat the pass; the same leads never come twice', async () => {
   const r = await beat();
   assert.equal(r.status, 200, JSON.stringify(r.body));
