@@ -1,31 +1,20 @@
 -- 135 — Forms: the confidentiality agreement (إقرار سرية المعلومات, file names 'confidentiality-N.json') can be deleted
 -- like the other forms: through the API by HR / المدير / the owner (va.form_delete = its id) or by the owner's data reset
--- ('*'). 091's guard, verbatim, with that one prefix added; every other document stays undeletable and unchanged.
--- Safe to re-run. PostgreSQL 16, 17 and 18.
--- Rollback: re-run 091's CREATE OR REPLACE FUNCTION employee_documents_guard() (the same function without the prefix).
-
-CREATE OR REPLACE FUNCTION employee_documents_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+-- ('*'). Every other document stays undeletable, and nothing else in the guard changes.
+--
+-- The guard exists in two shapes (091's, and 125's with form_data), so this does not restate it: it takes the function as
+-- it is in this database and adds the one prefix next to 'client-intro-%'. db/proposed/125 carries the same prefix, so
+-- applying 125 afterwards keeps it. Safe to re-run (no change once the prefix is there). PostgreSQL 16, 17 and 18.
+-- Rollback: the same edit backwards — replace " OR OLD.file_name LIKE 'confidentiality-%'" with '' in the function's
+--   definition (pg_get_functiondef) and run it; or re-run the CREATE OR REPLACE of 091 / 125, whichever is installed.
+DO $$
+DECLARE
+  def text := pg_get_functiondef('employee_documents_guard()'::regprocedure);
+  anchor constant text := 'OLD.file_name LIKE ''client-intro-%''';
 BEGIN
-  IF TG_OP = 'DELETE' THEN
-    IF OLD.employee_id IS NULL THEN RETURN OLD; END IF;  -- abandoned staged upload
-    -- a form (استمارة), deleted through the API by someone allowed to (va.form_delete = that form's id, or '*' for the reset)
-    IF OLD.kind = 'other' AND current_setting('va.form_delete', true) IN (OLD.id::text, '*')
-       AND (OLD.file_name LIKE 'custody-receipt-%' OR OLD.file_name LIKE 'laptop-receipt-%' OR OLD.file_name LIKE 'client-intro-%'
-            OR OLD.file_name LIKE 'confidentiality-%') THEN
-      RETURN OLD;
-    END IF;
-    RAISE EXCEPTION 'Employee documents are never deleted; replace them instead' USING ERRCODE = '42501';
+  IF position('confidentiality-%' IN def) > 0 THEN RETURN; END IF;
+  IF position(anchor IN def) = 0 THEN
+    RAISE EXCEPTION '135: employee_documents_guard() has no client-intro rule to extend';
   END IF;
-  IF NEW.content IS DISTINCT FROM OLD.content OR NEW.content_file_id IS DISTINCT FROM OLD.content_file_id OR NEW.mime <> OLD.mime OR NEW.kind <> OLD.kind
-     OR NEW.file_name <> OLD.file_name OR NEW.uploaded_by <> OLD.uploaded_by OR NEW.created_at <> OLD.created_at THEN
-    RAISE EXCEPTION 'Uploaded documents are preserved exactly as uploaded' USING ERRCODE = '42501';
-  END IF;
-  IF OLD.employee_id IS NOT NULL AND NEW.employee_id IS DISTINCT FROM OLD.employee_id THEN
-    RAISE EXCEPTION 'A document cannot move to another employee' USING ERRCODE = '42501';
-  END IF;
-  IF OLD.replaced_at IS NOT NULL AND (NEW.replaced_at IS DISTINCT FROM OLD.replaced_at
-       OR (OLD.replaced_by IS NOT NULL AND NEW.replaced_by IS DISTINCT FROM OLD.replaced_by)) THEN
-    RAISE EXCEPTION 'Document history is permanent' USING ERRCODE = '42501';
-  END IF;
-  RETURN NEW;
+  EXECUTE replace(def, anchor, anchor || ' OR OLD.file_name LIKE ''confidentiality-%''');
 END $$;
