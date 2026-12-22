@@ -4,7 +4,7 @@ name: Meta leads sync (scheduled)
 # Knocks on the API so the linked Meta campaigns' leads are pulled without anyone opening the app (the webhook stays the
 # real-time path; this is the safety net for missed deliveries). The server decides: one run at a time (a 5-minute claim;
 # a run lives at most 30 s), and every Meta lead comes in once (leads.meta_lead_id + a per-lead lock).
-# In the working day the minute heartbeat (Apps Script → /backup/sweep) runs the passes; this is the nightly catch-up only
+# In the working day the minute heartbeat (Apps Script → /backup/sweep) runs the passes; this is the morning catch-up only
 # (2026-12-15: a second daytime schedule woke the crm database for nothing).
 #
 # The run FAILS (red, e-mailed by GitHub) when: the BACKUP_TOKEN secret is missing; the API refuses the token (401/403);
@@ -13,7 +13,7 @@ name: Meta leads sync (scheduled)
 # no linked campaign / ran recently) is green with a notice.
 on:
   schedule:
-    - cron: '40 23 * * *'                 # a nightly catch-up, 01:40 Cairo
+    - cron: '40 7 * * *'                  # a morning catch-up, 09:40 Cairo: never 01:00–09:00 (owner, 2026-12-22)
   workflow_dispatch:
 permissions: {}
 concurrency: { group: meta-sync, cancel-in-progress: false }
@@ -88,7 +88,7 @@ jobs:
           knock /integrations/meta/agency-sync/run || status=1
           # automatic KPIs (only owner-approved formulas; with none approved nothing is written): once an hour (the :07
           # knock), at the nightly catch-up and on a manual dispatch
-          if [ "$(date -u +%M)" -lt 15 ] || [ "${EVENT_SCHEDULE}" = "40 23 * * *" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+          if [ "$(date -u +%M)" -lt 15 ] || [ "${EVENT_SCHEDULE}" = "40 7 * * *" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             knock /kpi/auto/scheduled || status=1
           fi
           exit $status

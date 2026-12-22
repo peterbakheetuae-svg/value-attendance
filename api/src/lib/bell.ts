@@ -23,6 +23,16 @@ export function quiet(now: Date): boolean {
   return l.isoDow === 5 || l.minutes >= 20 * 60 + 45 || l.minutes < 11 * 60 + 30;
 }
 
+/**
+ * 2026-12-22 (owner): from 01:00 to 09:00 in Cairo nothing automatic wakes a database — the heartbeat, Value Aqar's
+ * polling and the open apps' safety looks wait for 09:00. What a person or a client does at night still works at once,
+ * and its ring lets the heartbeat and Value Aqar through while the databases are awake for it anyway.
+ */
+const NIGHT_FROM = 60, NIGHT_TO = 9 * 60;
+export const nightOff = (now: Date): boolean => { const m = local(now).minutes; return m >= NIGHT_FROM && m < NIGHT_TO; };
+/** the bell's answer is the moment it last rang (ms; 0 never, null: it does not answer) */
+export const rangWithin = (bell: string | null, now: Date, minutes: number): boolean => bell !== null && now.getTime() - Number(bell) < minutes * 60_000;
+
 /** the minute heartbeat in the quiet hours: one beat in fifteen reaches the database (only where the bell is on) */
 export const restingBeat = (now: Date): boolean => !!url() && quiet(now) && now.getUTCMinutes() % 15 !== 0;
 
@@ -38,6 +48,7 @@ export function bellFor(employeeId: string, now: Date, hours = 1, allDay = false
   const t = now.getTime();
   let end = (Math.floor(t / (hours * HOUR)) + 1) * hours * HOUR;
   for (let x = (Math.floor(t / HALF) + 1) * HALF; x < end; x += HALF) if (!allDay && !quiet(new Date(x))) { end = x; break; }
+  if (nightOff(new Date(end))) end += (NIGHT_TO - local(new Date(end)).minutes) * 60_000; // never a look in the night
   return { url: `${base}/__bell/${idOf(key, employeeId)}`, seconds: Math.max(1, Math.round((end - t) / 1000)) };
 }
 
@@ -79,6 +90,7 @@ let rest: { bell: string; until: number } | null = null;
 export async function beatRests(now: Date): Promise<{ rests: boolean; bell: string | null; rang: boolean }> {
   const u = at('heartbeat');
   const bell = u ? await readBell(u) : null;
+  if (nightOff(now) && !rangWithin(bell, now, 3)) return { rests: true, bell, rang: false };
   if (bell === null) return { rests: restingBeat(now), bell, rang: false };
   if (!rest) return { rests: restingBeat(now), bell, rang: false };
   const rang = rest.bell !== bell;

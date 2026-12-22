@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { bell, type BellStore } from '../cloudflare-proxy/worker.js';
-import { bellFor, quiet, ring } from '../src/lib/bell.ts';
+import { beatRests, bellFor, nightOff, quiet, ring } from '../src/lib/bell.ts';
 import { notify } from '../src/modules/notify.ts';
 import { harness, cast } from './helpers.ts';
 
@@ -31,11 +31,28 @@ test('the bell is given only when it is set up, in the quiet hours, to the end o
   assert.equal(bellFor(A, new Date('2026-12-15T10:00:00Z')), null, 'working hours: nothing changes');
   const a = bellFor(A, NIGHT)!;
   assert.equal(a.seconds, 50 * 60);
-  assert.equal(bellFor(A, new Date('2026-12-15T21:10:00Z'), 3)!.seconds, 170 * 60, 'a newer app: every third hour, the same moment for all');
+  assert.equal(bellFor(A, new Date('2026-12-15T21:10:00Z'), 3)!.seconds, 590 * 60, 'every third hour would be 02:00: 09:00 instead');
+  assert.equal(bellFor(A, new Date('2026-12-15T18:50:00Z'), 3)!.seconds, 130 * 60, 'a newer app: every third hour, the same moment for all');
   assert.equal(bellFor(A, new Date('2026-12-16T09:10:00Z'), 3)!.seconds, 20 * 60, 'never past 11:30');
   assert.match(a.url, /^https:\/\/mirror\.test\/__bell\/[0-9a-f]{32}$/);
   assert.ok(!a.url.includes(A.slice(0, 8)), 'never the employee id');
   assert.notEqual(a.url, bellFor(B, NIGHT)!.url);
+});
+
+test('01:00–09:00 Cairo: the heartbeat rests on any instance, unless something really happened just now', async () => {
+  const n = (s: string) => nightOff(new Date(s));
+  assert.deepEqual([n('2026-12-15T22:59:00Z'), n('2026-12-15T23:00:00Z'), n('2026-12-16T06:59:00Z'), n('2026-12-16T07:00:00Z')], [false, true, true, false]);
+  assert.deepEqual([n('2027-07-05T22:00:00Z'), n('2027-07-06T06:00:00Z')], [true, false], 'summer time (UTC+3)');
+  const at3 = new Date('2026-12-16T01:00:30Z'); // 03:00 in Cairo, a quarter hour
+  assert.equal((await beatRests(at3)).rests, true, 'no bell set up');
+  on();
+  let said = '0'; globalThis.fetch = (async () => new Response(said)) as typeof fetch;
+  assert.equal((await beatRests(at3)).rests, true);
+  said = String(at3.getTime() - 60_000);
+  assert.equal((await beatRests(at3)).rests, false, 'a lead came a minute ago');
+  said = String(at3.getTime() - 10 * 60_000);
+  assert.equal((await beatRests(at3)).rests, true);
+  assert.equal((await beatRests(new Date('2026-12-16T07:00:30Z'))).rests, false, '09:00: it looks again');
 });
 
 test('the API rings, the Worker keeps it, the app sees it; only the right signature rings', async () => {
