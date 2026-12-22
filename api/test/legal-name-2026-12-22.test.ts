@@ -109,7 +109,7 @@ test('receipts and vouchers of the owners: the payer, the recipient and the draw
 });
 
 test('a lead\'s price quote: the salesperson\'s legal name comes with the lead', async () => {
-  const r = await h.call(c.t.owner, 'POST', '/leads', { fullName: 'عميل عرض السعر', phone: '01033334444', assignedTo: c.ids.e1 });
+  const r = await h.call(c.t.owner, 'POST', '/leads', { fullName: 'عميل عرض السعر', phone: '01033334444', projectLater: true });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   await h.db.query(`UPDATE leads SET assigned_to = $1, assigned_at = now() WHERE phone = '01033334444'`, [c.ids.e1]);
   const l = (await h.call(c.t.owner, 'GET', '/leads?q=01033334444')).body.leads[0];
