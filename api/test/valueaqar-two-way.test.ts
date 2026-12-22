@@ -143,3 +143,16 @@ test('the link switched off → the feed answers nothing', async () => {
   assert.deepEqual(await changes(), { changes: [], more: false });
   await h.db.query(`UPDATE integrations SET active = true WHERE source = 'valueaqar'`);
 });
+
+test('01:00–09:00 Cairo: the polling is answered without a database, and at 09:00 nothing was missed', async () => {
+  const was = h.now.value;
+  try {
+    h.now.value = new Date('2026-12-12T07:00:00Z');
+    const day = await changes();
+    assert.ok(day.changes.length > 0);
+    h.now.value = new Date('2026-12-12T01:00:00Z');
+    assert.deepEqual(await changes(), { changes: [], more: false });
+    h.now.value = new Date('2026-12-12T07:00:00Z');
+    assert.deepEqual(await changes(), day);
+  } finally { h.now.value = was; }
+});
