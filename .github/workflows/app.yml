@@ -102,6 +102,18 @@ jobs:
           open(p, 'w').write(s.replace('</head>', '  <script src="editor/va-editor.js" defer></script>\n</head>', 1))
           PY
           grep -q 'editor/va-editor.js' build/web/index.html
+      - name: PDF viewer / print and the counted upload (pdf.js, self-hosted files; web only)
+        run: |
+          mkdir -p build/web/tools/pdfjs/wasm
+          cp web_tools/va-tools.js build/web/tools/
+          cp web_tools/pdfjs/*.mjs web_tools/pdfjs/LICENSE build/web/tools/pdfjs/
+          cp web_tools/pdfjs/wasm/* build/web/tools/pdfjs/wasm/
+          python3 - <<'PY'
+          p = 'build/web/index.html'; s = open(p).read()
+          assert '</head>' in s and 'va-tools.js' not in s
+          open(p, 'w').write(s.replace('</head>', '  <script src="tools/va-tools.js" defer></script>\n</head>', 1))
+          PY
+          grep -q 'tools/va-tools.js' build/web/index.html
       - name: The start of loading — the orbiting logo until the app's first frame
         run: |
           cp web_legal/privacy.html web_legal/terms.html build/web/   # public pages: Meta (and anyone) reads them without signing in

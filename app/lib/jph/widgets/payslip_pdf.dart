@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import 'package:flutter/widgets.dart' show BuildContext;
+import 'app_pdf_preview.dart';
 import 'doc_logos.dart';
 import '../pages/doc_templates/doc_print.dart';
 
@@ -28,7 +28,7 @@ Future<bool> printPayslipWithTemplate(BuildContext context,
 /// Printable salary slip (بيان راتب) from the monthly attendance report:
 /// a row of descriptions on top and the employee's numbers right under it — twice on one A4 page:
 /// the signed copy, a cut line, and the employee's copy for the salary envelope.
-Future<void> printPayslip({
+Future<void> printPayslip(BuildContext context, {
   required Map<String, dynamic> monthly,
   required String employeeName,
   required String monthLabel,
@@ -160,5 +160,6 @@ Future<void> printPayslip({
     ]),
   ));
 
-  await Printing.layoutPdf(name: 'بيان راتب - $employeeName - $monthLabel', onLayout: (_) async => doc.save());
+  if (!context.mounted) return;
+  await printPdf(context, name: 'بيان راتب - $employeeName - $monthLabel', build: (_) async => doc.save());
 }

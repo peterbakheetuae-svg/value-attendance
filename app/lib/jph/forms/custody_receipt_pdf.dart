@@ -5,6 +5,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'png_image.dart';
+
 /// استمارة استلام عهدة — the printed document.
 ///
 /// The page is the approved original itself (drawn once from the original Word file at 300 dpi and kept with the app
@@ -117,10 +119,11 @@ Future<Uint8List> buildCustodyReceiptPdf(Map<String, dynamic> data, {int version
     );
   }
 
+  final doc = pw.Document(title: '${t.spec['title'] ?? 'استمارة استلام عهدة'}', creator: 'VALUNIVO');
   // one stack per page of the original; every box says its page (a one-page form: all on page 0)
   final pages = [
     for (final bg in t.backgrounds)
-      <pw.Widget>[pw.Positioned(left: 0, top: 0, child: pw.Image(pw.MemoryImage(bg), width: t.width, height: t.height, fit: pw.BoxFit.fill))],
+      <pw.Widget>[pw.Positioned(left: 0, top: 0, child: pngPage(doc.document, bg, t.width, t.height))],
   ];
   void add(List<double> b, pw.Widget w) => pages[_page(b).clamp(0, pages.length - 1)].add(w);
   final text = (t.spec['text'] as Map<String, dynamic>);
@@ -176,7 +179,6 @@ Future<Uint8List> buildCustodyReceiptPdf(Map<String, dynamic> data, {int version
     if (on) add(_box(e.value), tick(_box(e.value)));
   }
 
-  final doc = pw.Document(title: '${t.spec['title'] ?? 'استمارة استلام عهدة'}', creator: 'VALUNIVO');
   for (final children in pages) {
     doc.addPage(pw.Page(
       pageFormat: PdfPageFormat(t.width, t.height, marginAll: 0),

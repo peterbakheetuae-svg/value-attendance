@@ -2,8 +2,8 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
+import '../jph/widgets/app_pdf_preview.dart';
 import '../core/doc_name.dart';
 import '../core/async_view.dart';
 import '../core/format.dart';
@@ -56,7 +56,7 @@ class _ReportsPageState extends State<ReportsPage> {
       title: t('monthly_reports'),
       actions: [
         IconButton(tooltip: t('export_excel'), icon: const Icon(Icons.table_view_rounded), onPressed: _exporting ? null : _xlsx),
-        IconButton(tooltip: t('export_pdf'), icon: const Icon(Icons.picture_as_pdf_rounded), onPressed: _last == null ? null : () => printTeamReport(_last!, _month)),
+        IconButton(tooltip: t('export_pdf'), icon: const Icon(Icons.picture_as_pdf_rounded), onPressed: _last == null ? null : () => printTeamReport(context, _last!, _month)),
       ],
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -367,9 +367,9 @@ Map<String, List<List<String>>> employeeReportSections(Map<String, dynamic> r) {
   };
 }
 
-Future<void> printEmployeeReport(Map<String, dynamic> r, DateTime month, {BuildContext? context}) async {
+Future<void> printEmployeeReport(Map<String, dynamic> r, DateTime month, {required BuildContext context}) async {
   final e = r.obj('employee')!;
-  if (context != null && docTemplatesPrintHere) {
+  if (docTemplatesPrintHere) {
     try {
       final sec = employeeReportSections(r);
       if (await printWithTemplate(context, 'employee_monthly_report', sourceKey: 'monthly_report:${e.s('id')}:${Fmt.month(month)}',
@@ -424,10 +424,11 @@ Future<void> printEmployeeReport(Map<String, dynamic> r, DateTime month, {BuildC
       ]),
     ],
   ));
-  await Printing.layoutPdf(name: 'report-${e.s('code')}-${Fmt.month(month)}.pdf', onLayout: (_) async => doc.save());
+  if (!context.mounted) return;
+  await printPdf(context, name: 'report-${e.s('code')}-${Fmt.month(month)}.pdf', build: (_) async => doc.save());
 }
 
-Future<void> printTeamReport(Map<String, dynamic> d, DateTime month) async {
+Future<void> printTeamReport(BuildContext context, Map<String, dynamic> d, DateTime month) async {
   final theme = await _pdfTheme();
   final doc = pw.Document(theme: theme);
   final reps = d.list('reports');
@@ -453,5 +454,6 @@ Future<void> printTeamReport(Map<String, dynamic> d, DateTime month) async {
       ),
     ],
   ));
-  await Printing.layoutPdf(name: 'monthly-report-${Fmt.month(month)}.pdf', onLayout: (_) async => doc.save());
+  if (!context.mounted) return;
+  await printPdf(context, name: 'monthly-report-${Fmt.month(month)}.pdf', build: (_) async => doc.save());
 }

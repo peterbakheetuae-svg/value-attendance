@@ -534,7 +534,8 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
                                     employeeName: name, monthLabel: '${_monthNameAr(selMonth)} $selYear')) {
                                   return;
                                 }
-                                await printPayslip(monthly: monthly, employeeName: name,
+                                if (!context.mounted) return;
+                                await printPayslip(context, monthly: monthly, employeeName: name,
                                     monthLabel: '${_monthNameAr(selMonth)} $selYear');
                               } catch (e) {
                                 if (context.mounted) {
