@@ -195,6 +195,22 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     _load();
   }
 
+  bool _syncing = false;
+  /// «مزامنة دلوقتي»: what already arrived from Value Aqar and is not in yet (projects, units, pictures)
+  Future<void> _resync() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    final r = await lpost('/integrations/valueaqar/resync', {});
+    if (!mounted) return;
+    setState(() => _syncing = false);
+    JphUi.toast(context, r['success'] == false ? r : {
+      'success': true,
+      'message': '${tr('مشاريع')}: ${r['projects'] ?? 0} · ${tr('وحدات')}: ${r['units'] ?? 0} · ${tr('صور')}: ${r['photos'] ?? 0}'
+          '${(r['left'] ?? 0) == 0 ? '' : ' — ${tr('لسه فيه باقي، دوس تاني')}'}',
+    });
+    _load();
+  }
+
   Future<void> _ignore(Map<String, dynamic> p, bool undo) async {
     final r = await lpost('/integrations/projects/${p['id']}/ignore', {'undo': undo}, ok: undo ? tr('رجع للجديد') : tr('اتجاهل'));
     if (mounted) JphUi.toast(context, r);
@@ -1009,7 +1025,7 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     final ro = _d['partner'] == true;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(tr('الربط'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-      Text(tr('الليدز من فاليو عقار وإعلانات Meta بتنزل لوحدها، والمشاريع الواردة تختار منها اللي تسوقه أو حصري.'), style: TextStyle(color: JphUi.sub(isDark))),
+      Text(tr('الليدز ومشاريع فاليو عقار وإعلانات Meta بتنزل لوحدها.'), style: TextStyle(color: JphUi.sub(isDark))),
       const SizedBox(height: 10),
       if (!ro) _card(tr('فاليو عقار'), Icons.apartment_rounded, Ar.accent, [
         _status(va),
@@ -1021,12 +1037,13 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
         Wrap(spacing: 8, runSpacing: 8, children: [
           filterTabBtn(isDark, va['hasKey'] == true ? tr('مفتاح جديد') : tr('اعمل مفتاح'), Icons.key_rounded, _newKey, primary: va['hasKey'] != true),
           filterTabBtn(isDark, va['active'] == true ? tr('إيقاف') : tr('تشغيل'), Icons.power_settings_new_rounded, () => _patch('valueaqar', {'active': va['active'] != true})),
+          if (va['hasKey'] == true) filterTabBtn(isDark, _syncing ? tr('جاري المزامنة…') : tr('مزامنة دلوقتي'), Icons.sync_rounded, _resync),
         ]),
         const Divider(height: 26),
         ..._routes(),
         const Divider(height: 26),
         Text(tr('المشاريع الواردة'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-        Text(tr('اعتماد المشروع بيستورده بكل وحداته، والوحدات بتفضل متزامنة مع فاليو عقار.'), style: TextStyle(color: JphUi.sub(isDark))),
+        Text(tr('المشروع الجديد بينزل لوحده «تسويق» بوحداته وصورته، وأي تعديل بعد كده بيوصل. اللي في «جديدة» مستني قرارك (زي اسم متكرر).'), style: TextStyle(color: JphUi.sub(isDark))),
         const SizedBox(height: 6),
         filterTabRow([
           for (final (k, l, ic) in [
