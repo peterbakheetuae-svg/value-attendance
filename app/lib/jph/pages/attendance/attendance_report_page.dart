@@ -1,3 +1,4 @@
+import '../../../core/doc_name.dart';
 import '../../widgets/side_sheet.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart' hide Text;
@@ -525,13 +526,15 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
                       onFilter: () => _openFilter(context, appController.isDark),
                       onPrint: isMonthly && monthly.isNotEmpty && ApiService.can('employee.salary_read')
                           ? () async {
+                              // the slip carries the legal name; the screen keeps the display name
+                              final name = docName({...monthly, 'employeeName': selectedEmployeeName}, 'employeeName');
                               try {
                                 // its published template (قوالب مستندات التطبيق → payslip), else the built-in slip as before
                                 if (await printPayslipWithTemplate(context, monthly: monthly, employeeId: selectedUid ?? '',
-                                    employeeName: selectedEmployeeName ?? '', monthLabel: '${_monthNameAr(selMonth)} $selYear')) {
+                                    employeeName: name, monthLabel: '${_monthNameAr(selMonth)} $selYear')) {
                                   return;
                                 }
-                                await printPayslip(monthly: monthly, employeeName: selectedEmployeeName ?? '',
+                                await printPayslip(monthly: monthly, employeeName: name,
                                     monthLabel: '${_monthNameAr(selMonth)} $selYear');
                               } catch (e) {
                                 if (context.mounted) {

@@ -164,6 +164,7 @@ test('generate a booking form: real values, formats, blanks, snapshot, no silent
     plannedInstallments: 8, plannedEveryMonths: 3, depositPaidOn: '2026-11-10' }));
   assert.equal(u.status, 201, JSON.stringify(u.body));
   uid = u.body.unit.id;
+  await h.db.query(`UPDATE employees SET legal_name = 'سيلز بالاسم القانوني' WHERE id = $1`, [c.ids.e1]);   // 138: the document carries it
   const before = await unitSnapshot(uid);
   const list = await h.call(c.t.e1, 'GET', `/project-forms/units/${uid}/documents`);
   assert.equal(list.status, 200, JSON.stringify(list.body));
@@ -178,7 +179,7 @@ test('generate a booking form: real values, formats, blanks, snapshot, no silent
   const html: string = doc.html;
   for (const want of ['عميل الاستمارة', 'B-7', '50,000', arabicWords(50_000), '3,000,000', arabicWords(3_000_000), 'بتحويل بنكي', '10\\11\\2026',
     '42.5', 'تجاري', 'أرضي', '250,000', '200,000', '2,750,000', '01\\12\\2026', 'كل 3 شهور', '29001011234567', 'المعادي', '01011112222', 'برج الاستمارات',
-    'موظف ١']) {
+    'سيلز بالاسم القانوني']) {
     assert.ok(html.includes(want), `has ${want}`);
   }
   assert.ok(arabicWords(50_000) === 'خمسون ألفاً');

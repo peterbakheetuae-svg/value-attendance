@@ -9,6 +9,7 @@ import 'package:printing/printing.dart';
 import 'package:jph_real_estate_hr/jph/widgets/app_pdf_preview.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/doc_name.dart';
 import '../services/app_controller.dart';
 import '../widgets/app_background.dart';
 import '../widgets/jph_form_ui.dart';
@@ -32,8 +33,8 @@ class PaymentVoucher {
         ['إلى', toHr ? 'خزنة المحاسب' : 'خزنة المكتب'],
         ['__amount', ''],
         ['وذلك عن', '${t['reason'] ?? t['label'] ?? ''}'],
-        if (t['executedByName'] != null) ['سلّمها', '${t['executedByName']}'],
-        if (t['receivedByName'] != null) ['استلمها', '${t['receivedByName']}'],
+        if (t['executedByName'] != null) ['سلّمها', docName(t, 'executedByName')],
+        if (t['receivedByName'] != null) ['استلمها', docName(t, 'receivedByName')],
       ],
       'signers': ['المسلِّم', 'المستلم', 'المدير'],
       'fileName': 'إيصال تحويل ${t['refNo'] ?? ''}',
@@ -41,7 +42,8 @@ class PaymentVoucher {
       'docType': 'voucher_transfer', 'docSource': 'transfer:${t['id'] ?? t['refNo'] ?? ''}',
       'docValues': {
         'from_box': toHr ? 'خزنة المكتب' : 'خزنة المحاسب', 'to_box': toHr ? 'خزنة المحاسب' : 'خزنة المكتب',
-        'reason': '${t['reason'] ?? t['label'] ?? ''}', 'executed_by': t['executedByName'], 'received_by': t['receivedByName'],
+        'reason': '${t['reason'] ?? t['label'] ?? ''}', 'executed_by': t['executedByName'] == null ? null : docName(t, 'executedByName'),
+        'received_by': t['receivedByName'] == null ? null : docName(t, 'receivedByName'),
       },
     };
   }
@@ -59,15 +61,15 @@ class PaymentVoucher {
     return {
       'voucherTitle': 'إيصال صرف $kind', 'refNo': e['refNo'], 'occurredAt': e['at'], 'amount': amount.abs(),
       'rows': [
-        ['صرفنا للسيد / ة', '${e['toName'] ?? ''}'],
+        ['صرفنا للسيد / ة', docName(e, 'toName')],
         ['__amount', ''],
         ['وذلك عن', '$kind${month.isNotEmpty ? ' — شهر $month' : ''}$extra'],
         ['طريقة الصرف', 'نقداً — من خزنة المحاسب'],
       ],
       'signers': ['المستلم', 'المحاسب', 'المدير'],
-      'fileName': 'إيصال صرف $kind - ${e['toName'] ?? ''}',
+      'fileName': 'إيصال صرف $kind - ${docName(e, 'toName')}',
       'docType': 'voucher_payout', 'docSource': 'payout:${e['id'] ?? e['refNo'] ?? ''}',
-      'docValues': {'payout_kind': kind, 'recipient_name': '${e['toName'] ?? ''}', 'purpose': '$kind${month.isNotEmpty ? ' — شهر $month' : ''}$extra'},
+      'docValues': {'payout_kind': kind, 'recipient_name': docName(e, 'toName'), 'purpose': '$kind${month.isNotEmpty ? ' — شهر $month' : ''}$extra'},
     };
   }
 
@@ -82,17 +84,17 @@ class PaymentVoucher {
     return {
       'voucherTitle': 'إيصال استلام نقدية', 'refNo': r['receiptNo'] ?? r['refNo'], 'occurredAt': r['occurredAt'], 'amount': amount.abs(),
       'rows': [
-        ['استلمنا من السيد / ة', '${r['payerName'] ?? ''}'],
+        ['استلمنا من السيد / ة', docName(r, 'payerName')],
         if ('${r['payerPhone'] ?? ''}'.trim().isNotEmpty) ['موبايل', '${r['payerPhone']}'],
         ['__amount', ''],
         ['وذلك عن', [kind, purpose].where((x) => x.isNotEmpty).join(' — ')],
         ['طريقة الدفع', method],
-        if (r['actualRecipientName'] != null) ['استلمها', '${r['actualRecipientName']}'],
+        if (r['actualRecipientName'] != null) ['استلمها', docName(r, 'actualRecipientName')],
       ],
       'signers': ['الدافع', 'المستلم', 'المحاسب'],
-      'fileName': 'إيصال استلام ${r['receiptNo'] ?? ''} - ${r['payerName'] ?? ''}',
+      'fileName': 'إيصال استلام ${r['receiptNo'] ?? ''} - ${docName(r, 'payerName')}',
       'docType': 'voucher_receipt', 'docSource': 'receipt:${r['id'] ?? r['receiptNo'] ?? ''}',
-      'docValues': {'payer_name': '${r['payerName'] ?? ''}', 'purpose': [kind, purpose].where((x) => x.isNotEmpty).join(' — '), 'payment_method': method},
+      'docValues': {'payer_name': docName(r, 'payerName'), 'purpose': [kind, purpose].where((x) => x.isNotEmpty).join(' — '), 'payment_method': method},
     };
   }
 
@@ -142,7 +144,7 @@ class PaymentVoucher {
       source: 'expense:${x['id'] ?? x['refNo'] ?? x['beneficiary'] ?? ''}',
       values: {
         ...common,
-        'beneficiary': '${x['beneficiary'] ?? ''}', 'category': '${x['category'] ?? ''}', 'reason': '${x['reason'] ?? ''}',
+        'beneficiary': docName(x, 'beneficiary'), 'category': '${x['category'] ?? ''}', 'reason': docName(x, 'reason'),
         'payment_method': x['paymentMethod'] == 'bank' ? 'تحويل بنكي' : 'نقداً', 'cashbox': x['cashbox'] == 'hr' ? 'خزنة المحاسب' : 'خزنة المكتب',
         'notes': '${x['notes'] ?? ''}'.trim(),
       },
@@ -210,9 +212,9 @@ class PaymentVoucher {
               for (final r0 in rows)
                 r0[0] == '__amount' ? row('مبلغ وقدره', '${_group(amount)} جنيه (${arabicWords(amount)} جنيهاً مصرياً فقط لا غير)') : row(r0[0], r0[1])
             else ...[
-              row('صرفنا للسيد / ة', '${x['beneficiary'] ?? ''}'),
+              row('صرفنا للسيد / ة', docName(x, 'beneficiary')),
               row('مبلغ وقدره', '${_group(amount)} جنيه (${arabicWords(amount)} جنيهاً مصرياً فقط لا غير)'),
-              row('وذلك عن', '${x['category'] ?? ''} — ${x['reason'] ?? ''}'),
+              row('وذلك عن', '${x['category'] ?? ''} — ${docName(x, 'reason')}'),
               row('طريقة الصرف', '$method — من $box'),
               if ('${x['notes'] ?? ''}'.trim().isNotEmpty) row('ملاحظات', '${x['notes']}'),
             ],
@@ -334,7 +336,7 @@ class _PaymentVoucherPageState extends State<PaymentVoucherPage> {
                   canDebug: false,
                   allowSharing: true,
                   allowPrinting: true,
-                  pdfFileName: '${expense['fileName'] ?? 'إيصال صرف ${expense['refNo'] ?? ''} - ${expense['beneficiary'] ?? ''}'}.pdf',
+                  pdfFileName: '${expense['fileName'] ?? 'إيصال صرف ${expense['refNo'] ?? ''} - ${docName(expense, 'beneficiary')}'}.pdf',
                   dynamicLayout: false,
                   actionBarTheme: PdfActionBarTheme(backgroundColor: JphUi.primary(isDark), iconColor: Colors.white),
                 ),

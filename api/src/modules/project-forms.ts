@@ -1,5 +1,6 @@
 import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
+import { docNameSql } from '../lib/doc-name.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.ts';
 import { isUuid, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, can, has, type Actor } from '../auth/context.ts';
@@ -146,7 +147,7 @@ function shapeTemplate(t: any, full = false) {
 async function loadUnitRow(q: Q, unitId: string) {
   if (!isUuid(unitId)) throw notFound();
   const u = await one(q, `
-    SELECT u.*, p.name AS project_name, p.owner_name, p.kind AS project_kind, p.developer_id, d.name AS developer_name, s.full_name AS sales_name,
+    SELECT u.*, p.name AS project_name, p.owner_name, p.kind AS project_kind, p.developer_id, d.name AS developer_name, ${docNameSql('s')} AS sales_name,
            (SELECT x.payment_method FROM ex_payments x WHERE x.unit_id = u.id AND x.kind = 'reservation' ORDER BY x.created_at LIMIT 1) AS deposit_method,
            COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.ex_unit_id = u.id AND x.ex_kind = 'refund' AND x.status = 'posted'), 0) AS refunded,
            (SELECT CASE WHEN count(DISTINCT x.payment_method) = 1 THEN min(x.payment_method) ELSE 'mixed' END

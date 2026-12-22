@@ -411,6 +411,16 @@ class JphUi {
     );
   }
 
+  /// ذكر / أنثى on the employee's page: '' = not chosen; tapping the chosen one clears it. [onChanged] null = shown only.
+  static Widget gender(bool isDark, String value, ValueChanged<String>? onChanged) {
+    const keys = ['male', 'female'];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: tabs(isDark, const [('ذكر', Icons.male_rounded), ('أنثى', Icons.female_rounded)], keys.indexOf(value),
+          (i) => onChanged?.call(keys[i] == value ? '' : keys[i])),
+    );
+  }
+
   /// The section bar of «الخزينة» (owner 2026-12-15): when the names fit they share the width; when they don't, the bar
   /// scrolls sideways — as many whole names as the screen holds (2, 3, 4 …), the next one peeking at the edge.
   static Widget segmented(bool isDark, List<String> labels, int index, ValueChanged<int> onTap) {

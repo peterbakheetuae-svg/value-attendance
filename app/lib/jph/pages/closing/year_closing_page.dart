@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/doc_name.dart';
 import '../../../core/save_file.dart';
 import '../../services/api_service.dart';
 import '../../services/app_controller.dart';
@@ -1642,15 +1643,15 @@ class _ReportExport {
     add('المستحقات', 'منها متأخر', _m(_m(f['receivables'])['installments'])['overdue']);
     add('الالتزامات', 'عمولات موظفين مستحقة', _m(f['payables'])['employeeCommissions']);
     add('الموظفين', 'سلف لسه هتتخصم', _m(_m(f['employees'])['advancesOutstanding'])['total']);
-    for (final x in _l(_m(_m(f['employees'])['advancesOutstanding'])['byEmployee'])) add('سلف', '${x['name']}', x['amount']);
-    for (final x in _l(_m(_m(f['employees'])['commissionsUnpaid'])['byEmployee'])) add('عمولات مستحقة', '${x['name']}', x['amount']);
+    for (final x in _l(_m(_m(f['employees'])['advancesOutstanding'])['byEmployee'])) add('سلف', docName(x), x['amount']);
+    for (final x in _l(_m(_m(f['employees'])['commissionsUnpaid'])['byEmployee'])) add('عمولات مستحقة', docName(x), x['amount']);
     final p = _m(f['partners']);
     for (final x in _l(p['list'])) {
-      add('الشركاء', '${x['name']} — أول السنة', x['opening']);
-      add('الشركاء', '${x['name']} — ضخ', x['contributions']);
-      add('الشركاء', '${x['name']} — مسحوبات', x['withdrawals']);
-      add('الشركاء', '${x['name']} — نصيب الربح', x['allocated']);
-      add('الشركاء', '${x['name']} — آخر السنة', x['closing']);
+      add('الشركاء', '${docName(x)} — أول السنة', x['opening']);
+      add('الشركاء', '${docName(x)} — ضخ', x['contributions']);
+      add('الشركاء', '${docName(x)} — مسحوبات', x['withdrawals']);
+      add('الشركاء', '${docName(x)} — نصيب الربح', x['allocated']);
+      add('الشركاء', '${docName(x)} — آخر السنة', x['closing']);
     }
     for (final c in _l(_m(f['assets'])['custody'])) {
       out.add(['العهد', '${c['type']}', 'معاهم ${c['held']} • اتسلّم ${c['assigned']} • رجع ${c['returned']} • مفقود ${c['lost']}']);
@@ -1665,7 +1666,10 @@ class _ReportExport {
       out.add(['التسويات', '#${r['refNo']} ${_recTypes[r['type']] ?? r['type']} — ${r['reason']}',
         '${r['redacted'] == true ? 'محجوب' : r['amount']} • ${(_recStatus[r['status']] ?? ('${r['status']}', Ar.grey)).$1}']);
     }
-    for (final o in _l(_m(d['snapshot'])['openingBalances'])) out.add(['الأرصدة المرحّلة', '${o['label']}', '${o['carryBalance']}']);
+    for (final o in _l(_m(d['snapshot'])['openingBalances'])) {
+      final partner = o['entityType'] == 'partner' ? _l(p['list']).where((x) => x['id'] == o['entityId']).firstOrNull : null;
+      out.add(['الأرصدة المرحّلة', partner == null ? '${o['label']}' : 'شريك: ${docName(partner)}', '${o['carryBalance']}']);
+    }
     if (d['snapshot'] != null) out.add(['التقفيل', 'بصمة اللقطة', '${_m(d['snapshot'])['hash']}']);
     for (final x in (d['limitations'] as List? ?? const [])) out.add(['حدود النظام', '$x', '']);
     return out;

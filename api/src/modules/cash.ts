@@ -2,6 +2,7 @@ import { salesMoneyOverview } from './exclusive.ts';
 import { ok, type Module } from '../ctx.ts';
 import { local } from '../lib/time.ts';
 import { one, type Q } from '../db.ts';
+import { docNameSql } from '../lib/doc-name.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.ts';
 import { imageAttachment, isUuid, monthParam, num, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, has, type Actor, can, notSettled } from '../auth/context.ts';
@@ -560,7 +561,7 @@ export async function ownerBalancesAt(q: Q, a: Actor, ids: string[], to: string 
   const profits = net === null ? null : await ownerProfits(q, ids, (await profitParts(q, null, to)).months);
   const before = to ? ` AND %s < (($2::date + 1) AT TIME ZONE 'Africa/Cairo')` : '';
   const cut = (col: string) => before.replace('%s', col);
-  const rows = (await q.query(`SELECT e.id, e.full_name, COALESCE(o.pct, 0) AS pct,
+  const rows = (await q.query(`SELECT e.id, e.full_name, ${docNameSql('e')} AS doc_name, COALESCE(o.pct, 0) AS pct,
       COALESCE((SELECT sum(r.amount_egp) FROM cash_receipts r WHERE r.kind = 'injection' AND r.status = 'posted' AND r.recorded_by = e.id${cut('r.occurred_at')}), 0) AS injected,
       COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.owner_draw_id = e.id AND x.status = 'posted'${cut('COALESCE(x.approved_at, x.occurred_at)')}), 0) AS drawn,
       COALESCE((SELECT sum(x.amount_egp) FROM cash_expenses x WHERE x.owner_draw_id = e.id AND x.status = 'pending_approval'${cut('x.occurred_at')}), 0) AS pending
@@ -571,7 +572,7 @@ export async function ownerBalancesAt(q: Q, a: Actor, ids: string[], to: string 
     owners: rows.map((x) => {
       const injected = r2(Number(x.injected)), withdrawn = r2(Number(x.drawn)), pending = r2(Number(x.pending)), pct = Number(x.pct);
       const profit = net === null || !profits ? null : profits.get(x.id as string) ?? 0;
-      return { id: x.id as string, name: x.full_name as string, pct, injected, profit, withdrawn, pending,
+      return { id: x.id as string, name: x.full_name as string, nameOnDocs: x.doc_name as string, pct, injected, profit, withdrawn, pending,
         book: profit === null ? null : r2(injected + profit - withdrawn), balance: profit === null ? null : r2(injected + profit - withdrawn - pending) };
     }),
   };
@@ -727,6 +728,8 @@ export function shapeReceipt(x: any) {
   return {
     id: x.id, refNo: Number(x.ref_no), receiptNo: `R-${String(x.ref_no).padStart(6, '0')}`, kind: x.kind, kindAr: RECEIPT_KIND_AR[x.kind],
     amount: Number(x.amount_egp), cashbox: x.cashbox, actualRecipientId: x.actual_recipient_id, actualRecipientName: x.recipient_name,
+    // on the printed receipt (الاسم القانوني); an owner's injection is paid by whoever recorded it
+    actualRecipientNameOnDocs: x.recipient_doc_name, ...(x.kind === 'injection' ? { payerNameOnDocs: x.recorded_by_doc_name } : {}),
     payerName: x.payer_name, payerPhone: x.payer_phone, purpose: x.purpose, paymentMethod: x.payment_method, externalNo: x.external_no,
     saleId: x.sale_id, installmentId: x.installment_id, notes: x.notes, hasAttachment: x.has_attachment === true || !!x.attachment_file_id,
     occurredAt: x.occurred_at, recordedBy: x.recorded_by, recordedByName: x.recorded_by_name, status: x.status,
@@ -735,7 +738,10 @@ export function shapeReceipt(x: any) {
 }
 
 function shapeExpense(x: any) {
+  // an owner's draw is paid to the owner who asked for it: his legal name on the voucher (the stored text stays)
+  const drawName = x.owner_draw_id ? x.recorded_by_doc_name : null;
   return {
+    ...(drawName ? { beneficiaryOnDocs: drawName, reasonOnDocs: String(x.reason ?? '').replace(x.beneficiary, () => drawName) } : {}),
     id: x.id, refNo: Number(x.ref_no), cashbox: x.cashbox, amount: Number(x.amount_egp), category: x.category, reason: x.reason,
     beneficiary: x.beneficiary, notes: x.notes, hasAttachment: x.has_attachment === true || !!x.attachment_file_id, occurredAt: x.occurred_at,
     recordedBy: x.recorded_by, recordedByName: x.recorded_by_name, status: x.status, approvedAt: x.approved_at,
@@ -772,6 +778,7 @@ function shapeTransfer(x: any, a: Actor, desk: boolean) {
     amountExecuted: x.amount_executed == null ? null : Number(x.amount_executed), reason: x.reason, status: x.status,
     requestedByName: x.requested_by_name, requestedAt: x.requested_at, decidedByName: x.decided_by_name, decidedAt: x.decided_at,
     rejectReason: x.reject_reason, executedByName: x.executed_by_name, executedAt: x.executed_at,
+    executedByNameOnDocs: x.executed_by_doc_name, receivedByNameOnDocs: x.received_by_doc_name,
     receivedByName: x.received_by_name, receivedAt: x.received_at, hasAttachment: x.has_attachment === true,
     // in = the money comes INTO the viewer's box (green), out = it leaves it (red)
     flow: incoming ? 'in' : 'out',
@@ -787,10 +794,11 @@ function shapeTransfer(x: any, a: Actor, desk: boolean) {
   };
 }
 
-export const RECEIPT_SELECT = `SELECT r.*, (r.attachment IS NOT NULL) AS has_attachment, rc.full_name AS recipient_name, rb.full_name AS recorded_by_name
+export const RECEIPT_SELECT = `SELECT r.*, (r.attachment IS NOT NULL) AS has_attachment, rc.full_name AS recipient_name, rb.full_name AS recorded_by_name,
+  ${docNameSql('rc')} AS recipient_doc_name, ${docNameSql('rb')} AS recorded_by_doc_name
   FROM cash_receipts r JOIN employees rc ON rc.id = r.actual_recipient_id JOIN employees rb ON rb.id = r.recorded_by`;
 const EXPENSE_SELECT_BASE = `SELECT x.*, (x.attachment IS NOT NULL) AS has_attachment, rb.full_name AS recorded_by_name,
-  ap.full_name AS approved_by_name, rv.full_name AS reviewed_by_name
+  ap.full_name AS approved_by_name, rv.full_name AS reviewed_by_name, ${docNameSql('rb')} AS recorded_by_doc_name
   FROM cash_expenses x JOIN employees rb ON rb.id = x.recorded_by
   LEFT JOIN employees ap ON ap.id = x.approved_by LEFT JOIN employees rv ON rv.id = x.reviewed_by`;
 /** with the group / category names once 086 runs (before it, exactly the old select) */
@@ -821,7 +829,7 @@ async function expenseListSelect(q: Q) {
   return (await expenseSelect(q)).replace('SELECT x.*,', `SELECT ${await colsWithoutAttachment(q, 'cash_expenses', 'x')},`);
 }
 const TRANSFER_SELECT = `SELECT t.*, rq.full_name AS requested_by_name, dc.full_name AS decided_by_name,
-  ex.full_name AS executed_by_name, rc.full_name AS received_by_name,
+  ex.full_name AS executed_by_name, rc.full_name AS received_by_name, ${docNameSql('ex')} AS executed_by_doc_name, ${docNameSql('rc')} AS received_by_doc_name,
   EXISTS (SELECT 1 FROM cash_attachments ca WHERE ca.entity = 'transfer' AND ca.entity_id = t.id) AS has_attachment
   FROM cash_transfers t JOIN employees rq ON rq.id = t.requested_by
   LEFT JOIN employees dc ON dc.id = t.decided_by LEFT JOIN employees ex ON ex.id = t.executed_by LEFT JOIN employees rc ON rc.id = t.received_by`;
@@ -1019,6 +1027,7 @@ export const cashModule: Module = (r, { db, clock }) => {
     if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) { vals.push(to); where.push(`l.at < (($${vals.length}::date + 1) AT TIME ZONE 'Africa/Cairo')`); }
     const rows = await db.query(`SELECT l.*, e.full_name AS by_name, pe.full_name AS to_name, p.kind AS payout_kind, p.period AS payout_period,
           t.direction AS transfer_direction, ex.full_name AS executed_by_name, rc.full_name AS received_by_name,
+          ${docNameSql('pe')} AS to_doc_name, ${docNameSql('ex')} AS executed_by_doc_name, ${docNameSql('rc')} AS received_by_doc_name,
           (ca.entity_id IS NOT NULL) AS has_attachment
         FROM cash_ledger l LEFT JOIN employees e ON e.id = l.by_id
         LEFT JOIN payouts p ON l.source = 'payouts' AND p.id = l.source_id LEFT JOIN employees pe ON pe.id = p.employee_id
@@ -1038,8 +1047,9 @@ export const cashModule: Module = (r, { db, clock }) => {
         amount: Number(x.amount), at: x.at, type: x.type, refNo: x.ref_no == null ? null : Number(x.ref_no),
         sourceId: x.source_id, source: x.source, label: x.label, byName: x.by_name, cashbox: x.cashbox,
         // صرف سلفة / قبض …: who got it
-        toName: x.to_name ?? null, payoutKind: x.payout_kind ?? null, period: x.payout_period ?? null,
+        toName: x.to_name ?? null, toNameOnDocs: x.to_doc_name ?? null, payoutKind: x.payout_kind ?? null, period: x.payout_period ?? null,
         direction: x.transfer_direction ?? null, executedByName: x.executed_by_name ?? null, receivedByName: x.received_by_name ?? null,
+        executedByNameOnDocs: x.executed_by_doc_name ?? null, receivedByNameOnDocs: x.received_by_doc_name ?? null,
         hasAttachment: x.has_attachment === true,
       })),
     });

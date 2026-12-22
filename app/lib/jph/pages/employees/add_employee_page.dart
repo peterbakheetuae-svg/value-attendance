@@ -41,6 +41,8 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
 
   // تحكمات النماذج
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _legalNameController = TextEditingController();
+  String _gender = '';
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _nationalIdController = TextEditingController();
@@ -345,6 +347,8 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
         'uid': newUid, // إضافة UID المولد
         'documents': {'acknowledgment': docIds['acknowledgment'], 'jobDescription': docIds['job_description'], 'nationalId': docIds['national_id']},
         'name': _nameController.text.trim(),
+        if (_legalNameController.text.trim().isNotEmpty) 'legalName': _legalNameController.text.trim(),
+        if (_gender.isNotEmpty) 'gender': _gender,
         'phone': _phoneController.text.trim(),
         'email': _emailController.text.trim().isEmpty ? '' : _emailController.text.trim(),
         'nationalIdNo': _nationalIdController.text.trim(),
@@ -574,6 +578,14 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
                               isEditable: true,
                               isDark: isDark,
                             ),
+                            _buildInfoField(
+                              label: 'الاسم القانوني',
+                              value: _legalNameController,
+                              icon: Icons.assignment_ind_rounded,
+                              isEditable: true,
+                              isDark: isDark,
+                            ),
+                            JphUi.gender(isDark, _gender, (v) => setState(() => _gender = v)),
                             _buildInfoField(
                               label: 'رقم الهاتف *',
                               value: _phoneController,

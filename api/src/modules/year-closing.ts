@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
+import { docNameSql } from '../lib/doc-name.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.ts';
 import { isUuid, num, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, can, has, isOwner, type Actor } from '../auth/context.ts';
@@ -141,6 +142,8 @@ function canonical(v: unknown): unknown {
   }
   return v;
 }
+/** the name the printed yearly report carries — only when it differs, so the figures' hash of a year approved before 138 stays */
+const onDocs = (name: string, doc: string | null | undefined) => (doc && doc !== name ? { nameOnDocs: doc } : {});
 export const hashOf = (v: unknown) => createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
 
 function yearParam(s: string): number {
@@ -212,18 +215,18 @@ export async function yearFigures(q: Q, a: Actor, y: number) {
 
   // ------------------------------------------------ employees: advances still to be deducted, commissions not paid at 31/12
   const adv = await q.query(`
-    SELECT ar.employee_id, e.full_name, sum(GREATEST(ar.amount_egp - COALESCE(d.done, 0), 0)) AS left
+    SELECT ar.employee_id, e.full_name, max(${docNameSql('e')}) AS doc_name, sum(GREATEST(ar.amount_egp - COALESCE(d.done, 0), 0)) AS left
       FROM advance_requests ar JOIN employees e ON e.id = ar.employee_id
       LEFT JOIN LATERAL (SELECT sum(x.amount_egp) AS done FROM advance_deductions x WHERE x.advance_id = ar.id AND x.status = 'active' AND x.period <= $1::date) d ON true
      WHERE ar.kind = 'advance' AND ar.status = 'confirmed' AND ar.period <= $1::date
        AND EXISTS (SELECT 1 FROM advance_deductions y WHERE y.advance_id = ar.id AND y.status = 'active')
-     GROUP BY 1, 2 HAVING sum(GREATEST(ar.amount_egp - COALESCE(d.done, 0), 0)) > 0 ORDER BY 3 DESC`, [`${y}-12-01`]);
+     GROUP BY 1, 2 HAVING sum(GREATEST(ar.amount_egp - COALESCE(d.done, 0), 0)) > 0 ORDER BY 4 DESC`, [`${y}-12-01`]);
   const com = await q.query(`
-    SELECT ce.employee_id, e.full_name, sum(ce.amount_egp) AS due, count(*)::int AS n
+    SELECT ce.employee_id, e.full_name, max(${docNameSql('e')}) AS doc_name, sum(ce.amount_egp) AS due, count(*)::int AS n
       FROM commission_entitlements ce JOIN employees e ON e.id = ce.employee_id
      WHERE ce.status = 'active' AND ce.period < $1::date
        AND NOT EXISTS (SELECT 1 FROM payouts p WHERE p.commission_entitlement_id = ce.id AND p.status = 'received' AND p.received_at < ${at('$1')})
-     GROUP BY 1, 2 ORDER BY 3 DESC`, [e]);
+     GROUP BY 1, 2 ORDER BY 4 DESC`, [e]);
   const adj = await q.query(`SELECT kind, COALESCE(sum(amount_egp), 0) AS s, count(*)::int AS n FROM salary_adjustments
                               WHERE status = 'approved' AND period >= $1::date AND period < $2::date GROUP BY kind`, [s, e]);
   const ded = await one(q, `SELECT COALESCE(sum(amount_egp), 0) AS s, count(*)::int AS n FROM advance_deductions WHERE status = 'active' AND period >= $1::date AND period < $2::date`, [s, e]);
@@ -231,10 +234,10 @@ export async function yearFigures(q: Q, a: Actor, y: number) {
                                AND (status = 'pending' OR (status = 'received' AND received_at >= ${at('$1')}))`, [e]);
   const employees = {
     paid: ov.expenses?.payroll ?? null,
-    advancesOutstanding: { total: r2(adv.rows.reduce((t, x) => t + N(x.left), 0)), byEmployee: adv.rows.map((x) => ({ id: x.employee_id, name: x.full_name, amount: r2(N(x.left)) })) },
+    advancesOutstanding: { total: r2(adv.rows.reduce((t, x) => t + N(x.left), 0)), byEmployee: adv.rows.map((x) => ({ id: x.employee_id, name: x.full_name, ...onDocs(x.full_name, x.doc_name), amount: r2(N(x.left)) })) },
     advanceRepayments: { total: r2(N(ded?.s)), count: N(ded?.n) },
     adjustments: { deductions: r2(N(adj.rows.find((x) => x.kind === 'deduction')?.s)), bonuses: r2(N(adj.rows.find((x) => x.kind === 'bonus')?.s)) },
-    commissionsUnpaid: { total: r2(com.rows.reduce((t, x) => t + N(x.due), 0)), byEmployee: com.rows.map((x) => ({ id: x.employee_id, name: x.full_name, amount: r2(N(x.due)), count: x.n })) },
+    commissionsUnpaid: { total: r2(com.rows.reduce((t, x) => t + N(x.due), 0)), byEmployee: com.rows.map((x) => ({ id: x.employee_id, name: x.full_name, ...onDocs(x.full_name, x.doc_name), amount: r2(N(x.due)), count: x.n })) },
     payoutsNotReceived: { total: r2(N(pend?.s)), count: N(pend?.n) },
     salariesUnpaid: { available: false },
   };
@@ -263,7 +266,7 @@ export async function yearFigures(q: Q, a: Actor, y: number) {
       const c = carried.get(`partner:${x.id}`);
       const withdrawals = r2(x.withdrawn - p0.withdrawn);
       const allocated = x.profit === null || p0.profit === null ? null : r2(x.profit - p0.profit);
-      return { id: x.id, name: x.name, pct: x.pct, opening: p0.book, openingSource: c !== undefined ? 'closing' : 'history', carriedOpening: c ?? null,
+      return { id: x.id, name: x.name, ...onDocs(x.name, x.nameOnDocs), pct: x.pct, opening: p0.book, openingSource: c !== undefined ? 'closing' : 'history', carriedOpening: c ?? null,
         contributions: r2(x.injected - p0.injected), withdrawals, pendingWithdrawals: x.pending, allocated,
         // information only (never carried on its own: it is already inside the balance)
         outstandingDistribution: allocated === null ? null : r2(Math.max(allocated - withdrawals, 0)),

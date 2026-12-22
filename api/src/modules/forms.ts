@@ -1,5 +1,6 @@
 import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
+import { docNameSql } from '../lib/doc-name.ts';
 import { r2OnlySchemaReady, storageUnavailable } from '../lib/files.ts';
 import { forbidden, invalid, notFound } from '../http/errors.ts';
 import { obj, str, isUuid } from '../http/validate.ts';
@@ -66,11 +67,11 @@ function parseLaptop(b: Record<string, unknown>) {
   const acc = Array.isArray(b.accessories) ? b.accessories.map(String) : [];
   if (acc.some((x) => !(LAPTOP_ACCESSORIES as readonly string[]).includes(x))) throw invalid('Unknown accessory', { field: 'accessories' });
   const data = {
-    employeeName: text(b, 'employeeName', 80, true),
+    employeeName: text(b, 'employeeName', 120, true),
     employeeCode: text(b, 'employeeCode', 20),
     jobTitle: text(b, 'jobTitle', 60),
     department: text(b, 'department', 60),
-    directManager: text(b, 'directManager', 60),
+    directManager: text(b, 'directManager', 120),
     receiptDate: isoDate(b, 'receiptDate'),
     // ثانيًا: بيانات كمبيوتر محمول
     brand: text(b, 'brand', 60, true),
@@ -79,7 +80,7 @@ function parseLaptop(b: Record<string, unknown>) {
     conditionOther: text(b, 'conditionOther', 40),
     accessories: [...new Set(acc)],
     accessoriesOther: text(b, 'accessoriesOther', 60),
-    signEmployeeName: text(b, 'signEmployeeName', 80),
+    signEmployeeName: text(b, 'signEmployeeName', 120),
     signDate: isoDate(b, 'signDate'),
     custodianName: text(b, 'custodianName', 60),
     hrName: text(b, 'hrName', 60),
@@ -97,11 +98,11 @@ function parseData(b: Record<string, unknown>) {
   if (acc.some((x) => !(ACCESSORIES as readonly string[]).includes(x))) throw invalid('Unknown accessory', { field: 'accessories' });
   const data = {
     // أولًا: بيانات الموظف
-    employeeName: text(b, 'employeeName', 80, true),
+    employeeName: text(b, 'employeeName', 120, true),
     employeeCode: text(b, 'employeeCode', 20),
     jobTitle: text(b, 'jobTitle', 60),
     department: text(b, 'department', 60),
-    directManager: text(b, 'directManager', 60),
+    directManager: text(b, 'directManager', 120),
     receiptDate: isoDate(b, 'receiptDate'),
     // ثانيًا: بيانات الهاتف المحمول
     phoneBrand: text(b, 'phoneBrand', 60, true),
@@ -112,7 +113,7 @@ function parseData(b: Record<string, unknown>) {
     accessories: [...new Set(acc)],
     accessoriesOther: text(b, 'accessoriesOther', 60),
     // سادسًا: الإقرار والتوقيعات (signatures themselves are signed by hand on the paper)
-    signEmployeeName: text(b, 'signEmployeeName', 80),
+    signEmployeeName: text(b, 'signEmployeeName', 120),
     signDate: isoDate(b, 'signDate'),
     custodianName: text(b, 'custodianName', 60),
     hrName: text(b, 'hrName', 60),
@@ -125,13 +126,13 @@ function parseData(b: Record<string, unknown>) {
 
 async function prefill(q: Q, employeeId: string) {
   return one(q, `
-    SELECT e.full_name AS "employeeName", e.code AS "employeeCode", e.job_title AS "jobTitle",
+    SELECT ${docNameSql('e')} AS "employeeName", e.code AS "employeeCode", e.job_title AS "jobTitle",
            COALESCE(d.name_ar, '') AS "department",
            COALESCE(
-             (SELECT m.full_name FROM employees m WHERE m.id = e.sales_manager_id AND m.status = 'active' AND ${notSettled('m')} AND m.id <> e.id),
-             (SELECT m.full_name FROM teams t JOIN employees m ON m.id = t.manager_id
+             (SELECT ${docNameSql('m')} FROM employees m WHERE m.id = e.sales_manager_id AND m.status = 'active' AND ${notSettled('m')} AND m.id <> e.id),
+             (SELECT ${docNameSql('m')} FROM teams t JOIN employees m ON m.id = t.manager_id
                WHERE t.id = e.team_id AND t.active AND m.status = 'active' AND ${notSettled('m')} AND m.id <> e.id),
-             (SELECT g.full_name FROM employees g WHERE g.id = e.general_manager_id AND g.status = 'active' AND ${notSettled('g')} AND g.id <> e.id),
+             (SELECT ${docNameSql('g')} FROM employees g WHERE g.id = e.general_manager_id AND g.status = 'active' AND ${notSettled('g')} AND g.id <> e.id),
              '') AS "directManager"
       FROM employees e LEFT JOIN departments d ON d.id = e.department_id
      WHERE e.id = $1`, [employeeId]);
@@ -280,12 +281,14 @@ export const formsModule: Module = (r, { db }) => {
       propertyTypes: types,
       propertyOther: text(d, 'propertyOther', 80),
       salesName: '',
+      salesNameOnDocs: '',
     };
     if (types.includes('other') && !data.propertyOther) throw invalid('Write the other type', { field: 'propertyOther' });
     const row = await db.tx(async (q) => {
-      const emp = await one(q, `SELECT id, full_name FROM employees WHERE id = $1 AND status = 'active'`, [salesId]);
+      const emp = await one(q, `SELECT e.id, e.full_name, ${docNameSql('e')} AS doc_name FROM employees e WHERE e.id = $1 AND e.status = 'active'`, [salesId]);
       if (!emp) throw invalid('Choose the sales person', { field: 'salesEmployeeId' });
       data.salesName = emp.full_name; // always the sales person's name from the system
+      data.salesNameOnDocs = emp.doc_name; // what the printed form carries (kept with the record)
       await q.query(`SELECT pg_advisory_xact_lock(hashtext('forms:client_intro'))`);
       const number = await nextNumber(q, CLIENT_PREFIX);
       const body = { template: 'client_intro', templateVersion: 1, number, data, createdBy: a.id, createdAt: new Date().toISOString() };
@@ -321,7 +324,7 @@ export const formsModule: Module = (r, { db }) => {
     if (!canManage(a)) throw forbidden();
     if (!isUuid(req.params.employeeId)) throw notFound();
     const p = await one(db, `
-      SELECT e.full_name AS "employeeName", e.code AS "employeeCode", e.job_title AS "jobTitle",
+      SELECT ${docNameSql('e')} AS "employeeName", e.code AS "employeeCode", e.job_title AS "jobTitle",
              COALESCE(d.name_ar, '') AS "department", to_char(e.joining_date, 'YYYY-MM-DD') AS "startDate"
         FROM employees e LEFT JOIN departments d ON d.id = e.department_id
        WHERE e.id = $1`, [req.params.employeeId]);
@@ -340,13 +343,13 @@ export const formsModule: Module = (r, { db }) => {
     if (nationalId && !/^\d{14}$/.test(nationalId)) throw invalid('The national ID is 14 digits', { field: 'nationalId' });
     // أولاً: بيانات الموظف · بيانات التوقيع والاعتماد — exactly the original's fields
     const data = {
-      employeeName: text(d, 'employeeName', 80, true),
+      employeeName: text(d, 'employeeName', 120, true),
       nationalId,
       jobTitle: text(d, 'jobTitle', 60),
       department: text(d, 'department', 60),
       startDate: typeof d.startDate === 'string' && d.startDate.trim() ? isoDate(d, 'startDate') : '',
       employeeCode: text(d, 'employeeCode', 20),
-      signEmployeeName: text(d, 'signEmployeeName', 80),
+      signEmployeeName: text(d, 'signEmployeeName', 120),
       signDate: isoDate(d, 'signDate'),
       officialName: text(d, 'officialName', 80),
       officialTitle: text(d, 'officialTitle', 60),
