@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:jph_real_estate_hr/jph/widgets/app_pdf_preview.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/doc_name.dart';
 import '../pages/cash/cash_page.dart' show cashList;
 import '../services/api_service.dart';
 import '../services/app_controller.dart';
@@ -74,7 +75,7 @@ Future<void> _print(BuildContext context, Map<String, dynamic> f) async {
       builder: (_) => Scaffold(
         appBar: AppBar(title: Text('استمارة تعارف رقم ${f['number'] ?? ''}')),
         body: AppPdfPreview(
-          build: (_) => buildCustodyReceiptPdf(data, version: (f['templateVersion'] as num?)?.toInt() ?? 1, template: 'client_intro'),
+          build: (_) => buildCustodyReceiptPdf({...data, 'salesName': docName(data, 'salesName')}, version: (f['templateVersion'] as num?)?.toInt() ?? 1, template: 'client_intro'),
           initialPageFormat: PdfPageFormat.a4,
           canChangePageFormat: false,
           canChangeOrientation: false,

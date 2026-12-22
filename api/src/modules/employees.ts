@@ -1,8 +1,8 @@
 import { ok, type Module } from '../ctx.ts';
 import { mailEnabled, passwordResetMail, sendMail } from '../lib/mail.ts';
-import { one, type Q } from '../db.ts';
+import { hasColumn, one, type Q } from '../db.ts';
 import { local } from '../lib/time.ts';
-import { forbidden, invalid, notFound, unprocessable } from '../http/errors.ts';
+import { AppError, forbidden, invalid, notFound, unprocessable } from '../http/errors.ts';
 import { bool, date, num, obj, oneOf, reqStr, str, uuid, isUuid } from '../http/validate.ts';
 import { assertCanRead, audit, authenticate, can, has, isOwner, readableIds, requireCan, requirePerm, SETTLED, type Actor } from '../auth/context.ts';
 import { hashPassword, passwordPolicyError, tempPassword, tempPin, PIN_RE, PIN_ROLES } from '../auth/password.ts';
@@ -35,7 +35,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIME_OK = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 
 const PROFILE_COLS = `
-  e.id, e.code, e.full_name, e.phone, e.email, e.address, e.job_title,
+  e.id, e.code, e.full_name, to_jsonb(e) ->> 'legal_name' AS legal_name, to_jsonb(e) ->> 'gender' AS gender, e.phone, e.email, e.address, e.job_title,
   e.department_id, d.name_ar AS department_name, e.team_id, t.name AS team_name,
   e.sales_manager_id, m.full_name AS sales_manager_name, e.general_manager_id, gm.full_name AS general_manager_name,
   e.attendance_exempt, to_char(e.work_start, 'HH24:MI') AS work_start, to_char(e.work_end, 'HH24:MI') AS work_end, e.role_key, r.name_ar AS role_name_ar, r.name_en AS role_name_en,
@@ -58,6 +58,15 @@ const PROFILE_FROM = `
   LEFT JOIN employees m ON m.id = e.sales_manager_id
   LEFT JOIN employees gm ON gm.id = e.general_manager_id
   LEFT JOIN work_schedules ws ON ws.id = e.schedule_id`;
+
+/** «الاسم القانوني» and ذكر / أنثى (138), both optional: undefined = not sent, null = cleared */
+function legalFields(b: Record<string, unknown>) {
+  return {
+    legalName: 'legalName' in b ? str(b, 'legalName', { optional: true, min: 2, max: 120 }) || null : undefined,
+    gender: 'gender' in b ? (b.gender === null || b.gender === '' ? null : oneOf(b, 'gender', ['male', 'female'] as const)!) : undefined,
+  };
+}
+const legalNotInstalled = () => new AppError('unprocessable', 'الاسم القانوني والنوع محتاجين تحديث 138 للقاعدة', { reason: 'migration_138_missing' });
 
 function assertAssignableRole(a: Actor, role: string) {
   if (PRIVILEGED.has(role) && !has(a, 'roles.manage')) throw forbidden('Only the owner can assign this role');
@@ -258,6 +267,8 @@ export const employeesModule: Module = (r, { db, clock }) => {
       ecPhone: str(b, 'emergencyContactPhone', { optional: true, pattern: PHONE }) ?? null,
       notes: str(b, 'notes', { optional: true, max: 2000 }) ?? null,
     };
+    const { legalName = null, gender = null } = legalFields(b);
+    if ((legalName || gender) && !(await hasColumn(db, 'employees', 'legal_name'))) throw legalNotInstalled();
     const salary = num(b, 'baseSalary', { optional: true, min: 0, max: 10_000_000 });
     if (salary !== undefined && !has(a, 'employee.salary_manage')) throw forbidden('You cannot set salary information');
     const exempt = b.attendanceExempt === undefined ? role === 'owner' : bool(b, 'attendanceExempt')!;
@@ -303,6 +314,7 @@ export const employeesModule: Module = (r, { db, clock }) => {
          role, f.joiningDate, f.scheduleId, f.ecName, f.ecPhone, f.notes, hash, !usePin,
          JSON.stringify(b.legacyFields === undefined ? {} : legacyFields(b.legacyFields)), pos.positionKey,
          f.generalManagerId, exempt, hours.start, hours.end, deviceLock, selfieReq]);
+      if (legalName || gender) await q.query(`UPDATE employees SET legal_name = $2, gender = $3 WHERE id = $1`, [e.id, legalName, gender]);
       if (salary !== undefined) await initialSalary(q, { employeeId: e.id, salary, by: a.id });   // finance (a command)
       for (const [k, docId] of Object.entries(docIds)) {
         const d = await one(q, `UPDATE employee_documents SET employee_id = $1, staged_by = NULL
@@ -311,7 +323,7 @@ export const employeesModule: Module = (r, { db, clock }) => {
       }
       const year = Number((clock().toISOString()).slice(0, 4));
       await q.query(`INSERT INTO leave_balances (employee_id, year, updated_by) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [e.id, year, a.id]);
-      await audit(q, a.id, 'employee.create', 'employee', e.id, undefined, { ...f, role, position: pos.positionKey, salarySet: salary !== undefined, documents: docIds });
+      await audit(q, a.id, 'employee.create', 'employee', e.id, undefined, { ...f, legalName, gender, role, position: pos.positionKey, salarySet: salary !== undefined, documents: docIds });
       return e;
     });
     // the temporary password is shown exactly once; the employee must change it at first sign-in
@@ -336,6 +348,11 @@ export const employeesModule: Module = (r, { db, clock }) => {
     const put = (col: string, v: unknown) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
     const opt = (k: string) => k in b;
     if (opt('fullName')) put('full_name', reqStr(b, 'fullName', { min: 2, max: 120 }));
+    const legal = legalFields(b);
+    if ('legal_name' in before) {
+      if (legal.legalName !== undefined) put('legal_name', legal.legalName);
+      if (legal.gender !== undefined) put('gender', legal.gender);
+    } else if (legal.legalName || legal.gender) throw legalNotInstalled();
     if (opt('phone')) put('phone', str(b, 'phone', { optional: true, pattern: PHONE }) ?? null);
     if (opt('email')) put('email', str(b, 'email', { optional: true, pattern: EMAIL, max: 160 })?.toLowerCase() ?? null);
     if (opt('address')) put('address', str(b, 'address', { optional: true, max: 300 }) ?? null);

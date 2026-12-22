@@ -9,6 +9,7 @@ import 'package:printing/printing.dart';
 import 'package:jph_real_estate_hr/jph/widgets/app_pdf_preview.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/doc_name.dart';
 import '../../services/app_controller.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/doc_logos.dart';
@@ -67,7 +68,7 @@ Future<bool> printLeadQuoteWithTemplate(BuildContext context, Quote q) async {
             if ('${u['floor'] ?? ''}'.isNotEmpty) 'دور ${u['floor']}',
             if (u['area'] != null) '${u['area']} م²',
           ].join(' — '),
-          'sales_name': '${lm(q.lead['assignedTo'])['name'] ?? ''}',
+          'sales_name': docName(lm(q.lead['assignedTo'])),
           'price': _group(q.price),
           'discount_line': q.discountPct > 0 ? '${q.discountPct}% — السعر بعد الخصم ${_group(q.net)} جنيه' : '',
           'down_line': '${q.downPct}% = ${_group(q.downAmount)} جنيه',
@@ -215,7 +216,7 @@ Future<Uint8List> buildQuotePdf(Quote q) async {
           ],
         ),
       pw.SizedBox(height: 16),
-      pw.Text('السيلز: ${lm(q.lead['assignedTo'])['name'] ?? ''}', textDirection: pw.TextDirection.rtl, style: t),
+      pw.Text('السيلز: ${docName(lm(q.lead['assignedTo']))}', textDirection: pw.TextDirection.rtl, style: t),
     ],
   ));
   return doc.save();

@@ -1487,6 +1487,8 @@ class JphRouter {
       'id': e['id'],
       'uid': _s(e['code'], ''),
       'name': _s(e['full_name'], ''),
+      // only when this person may see them (a team card has neither): the page then shows and saves them
+      if (e.containsKey('legal_name')) ...{'legalName': _s(e['legal_name'], ''), 'gender': _s(e['gender'], '')},
       'role': roleAr[role] ?? role,
       'roleKey': role,
       'position': _s(e['position_name_ar'], roleAr[role] ?? role),
@@ -1553,6 +1555,9 @@ class JphRouter {
   static Map<String, dynamic> _orgFields(Map<String, dynamic> p) {
     String? idOrNull(Object? v) => (v == null || v.toString().isEmpty) ? null : v.toString();
     return {
+      // الاسم القانوني / ذكر · أنثى: empty = cleared
+      for (final k in const ['legalName', 'gender'])
+        if (p.containsKey(k)) k: idOrNull('${p[k] ?? ''}'.trim()),
       if (p.containsKey('salesManagerId')) 'salesManagerId': idOrNull(p['salesManagerId']),
       if (p.containsKey('generalManagerId')) 'generalManagerId': idOrNull(p['generalManagerId']),
       if (p.containsKey('attendanceExempt') && _has('employee.attendance_exempt')) 'attendanceExempt': p['attendanceExempt'] == true,
@@ -1874,12 +1879,16 @@ class JphRouter {
     final sm = ((att['summary'] as Map?) ?? {}).cast<String, dynamic>();
     final days = _list(att['days']);
     Map<String, dynamic> pay = {};
+    Object? nameOnDocs;
     try {
-      pay = (((await _api.get('/payroll/employee/$id', {'month': month}))['payroll']) as Map).cast<String, dynamic>();
+      final r = await _api.get('/payroll/employee/$id', {'month': month});
+      nameOnDocs = r['employeeNameOnDocs'];
+      pay = (r['payroll'] as Map).cast<String, dynamic>();
     } catch (_) {/* no salary rights: attendance figures only */}
     num amt(String k) => (((pay[k] as Map?)?['amount']) as num?) ?? 0;
     // each box counts exactly the days its filter opens (attendance_expandable_cards.dart dayMatches)
     return _ok({'report': {
+      'employeeNameOnDocs': nameOnDocs, // الاسم القانوني — on the printed payslip only
       'workDays': sm['attendedDays'] ?? 0, // present + missions
       'holidayAttend': sm['unpaidAbsenceDays'] ?? 0, // the «بدون راتب» box
       'holidays': days.where((d) => d['status'] == 'holiday' || d['status'] == 'weekend' ||

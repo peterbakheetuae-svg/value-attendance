@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart' show BuildContext;
 
+import '../../core/doc_name.dart';
 import '../pages/doc_templates/doc_print.dart';
 
 /// The saved custody receipts (عهدة موبايل / كمبيوتر محمول) and client introduction forms (استمارة تعارف) for their
@@ -38,7 +39,7 @@ Map<String, dynamic> clientIntroTemplateValues(Map<String, dynamic> form) {
   final d = ((form['data'] as Map?) ?? const {}).cast<String, dynamic>();
   final types = ((d['propertyTypes'] as List?) ?? const []).map((e) => '$e').toSet();
   return {
-    'date': _s(d['date']), 'sales_name': _s(d['salesName']), 'client_name': _s(d['clientName']), 'phone': _s(d['phone']),
+    'date': _s(d['date']), 'sales_name': docName(d, 'salesName'), 'client_name': _s(d['clientName']), 'phone': _s(d['phone']),
     'whatsapp': _s(d['whatsapp']), 'job': _s(d['job']), 'residence': _s(d['residence']),
     for (final t in const ['residential', 'commercial', 'administrative', 'medical', 'operational', 'other']) 'pt_$t': _tick(types.contains(t)),
     'property_other': _s(d['propertyOther']),

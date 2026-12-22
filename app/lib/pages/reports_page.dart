@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
+import '../core/doc_name.dart';
 import '../core/async_view.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
@@ -372,8 +373,8 @@ Future<void> printEmployeeReport(Map<String, dynamic> r, DateTime month, {BuildC
     try {
       final sec = employeeReportSections(r);
       if (await printWithTemplate(context, 'employee_monthly_report', sourceKey: 'monthly_report:${e.s('id')}:${Fmt.month(month)}',
-          title: '${t('monthly_report')} — ${e.s('fullName')}', values: {
-            'app_name': t('app_name'), 'employee_name': e.s('fullName'), 'month': Fmt.monthLabel(month),
+          title: '${t('monthly_report')} — ${docName(e, 'fullName')}', values: {
+            'app_name': t('app_name'), 'employee_name': docName(e, 'fullName'), 'month': Fmt.monthLabel(month),
             'incomplete_note': r['complete'] == true ? '' : t('period_incomplete'),
             'employee_code': e.s('code'), 'job_title': e.s('jobTitle'), 'team': e['teamName']?.toString() ?? '—',
             ...sec,
@@ -387,7 +388,7 @@ Future<void> printEmployeeReport(Map<String, dynamic> r, DateTime month, {BuildC
     pageFormat: PdfPageFormat.a4,
     textDirection: I18n.isRtl ? pw.TextDirection.rtl : pw.TextDirection.ltr,
     build: (_) => [
-      _pdfHeader('${t('monthly_report')} — ${e.s('fullName')}', month, r['complete'] == true),
+      _pdfHeader('${t('monthly_report')} — ${docName(e, 'fullName')}', month, r['complete'] == true),
       _kv(t('employee_code'), e.s('code')), _kv(t('job_title'), e.s('jobTitle')), _kv(t('team'), e['teamName']?.toString() ?? '—'),
       _section(t('attendance'), [
         _kv(t('working_days'), '${a['workingDays']}'), _kv(t('days_attended'), '${a['attendedDays']}'),
@@ -438,7 +439,7 @@ Future<void> printTeamReport(Map<String, dynamic> d, DateTime month) async {
       pw.TableHelper.fromTextArray(
         headers: [t('full_name'), t('days_attended'), t('absence_days'), t('late_arrivals'), t('attendance_percent'), t('weighted_score'), t('manager_score'), t('overall_performance')],
         data: [for (final r in reps) [
-          r.obj('employee')!.s('fullName'),
+          docName(r.obj('employee'), 'fullName'),
           '${r.obj('attendance')!['attendedDays']}/${r.obj('attendance')!['workingDays']}',
           '${r.obj('attendance')!['absenceDays']}', '${r.obj('attendance')!['lateArrivals']}',
           Fmt.percent(r.obj('attendance')!['attendancePercent']),

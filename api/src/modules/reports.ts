@@ -5,13 +5,14 @@ import { monthParam, isUuid } from '../http/validate.ts';
 import { assertCanRead, authenticate, has, readableIds, requireCan, teamMemberIds, type Actor } from '../auth/context.ts';
 import { addMonths, local, nowKey } from '../lib/time.ts';
 import { workbook, XLSX_MIME, type Cell } from '../lib/xlsx.ts';
+import { docNameSql } from '../lib/doc-name.ts';
 import { arrearsBefore, computePayroll, loadRules } from './payroll-calc.ts';
 import { computeMonth, type MonthSummary } from './attendance-calc.ts';
 import { ensurePeriod, loadPeriod } from './kpi.ts';
 import { overall } from './evaluations.ts';
 
 export interface EmployeeMonthly {
-  employee: { id: string; code: string; fullName: string; jobTitle: string; departmentName: string | null; teamName: string | null; salesManagerName: string | null };
+  employee: { id: string; code: string; fullName: string; fullNameOnDocs: string; jobTitle: string; departmentName: string | null; teamName: string | null; salesManagerName: string | null };
   period: string; complete: boolean;
   attendance: MonthSummary;
   requests: { total: number; approved: number; rejected: number; pending: number; cancelled: number; hourlyPermissions: number; absenceRequests: number };
@@ -31,7 +32,7 @@ function attendanceStatus(a: MonthSummary): string {
 
 export async function employeeMonthly(q: Q, employeeId: string, period: string, today: string, opts: { kpi: boolean; evaluation: boolean }): Promise<EmployeeMonthly> {
   const e = await one(q, `
-    SELECT e.id, e.code, e.full_name, e.job_title, d.name_ar AS department_name, t.name AS team_name, m.full_name AS manager_name
+    SELECT e.id, e.code, e.full_name, ${docNameSql('e')} AS doc_name, e.job_title, d.name_ar AS department_name, t.name AS team_name, m.full_name AS manager_name
       FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN teams t ON t.id = e.team_id
       LEFT JOIN employees m ON m.id = e.sales_manager_id WHERE e.id = $1`, [employeeId]);
   if (!e) throw notFound();
@@ -93,7 +94,7 @@ export async function employeeMonthly(q: Q, employeeId: string, period: string, 
   if (evalScore !== null) { components.push('evaluation'); parts.push(evalScore); }
 
   return {
-    employee: { id: e.id, code: e.code, fullName: e.full_name, jobTitle: e.job_title, departmentName: e.department_name, teamName: e.team_name, salesManagerName: e.manager_name },
+    employee: { id: e.id, code: e.code, fullName: e.full_name, fullNameOnDocs: e.doc_name, jobTitle: e.job_title, departmentName: e.department_name, teamName: e.team_name, salesManagerName: e.manager_name },
     period, complete: att.complete, attendance: att,
     requests: { total: rq.total, approved: rq.approved, rejected: rq.rejected, pending: rq.pending, cancelled: rq.cancelled, hourlyPermissions: rq.hourly, absenceRequests: rq.absence },
     kpi, evaluation,
@@ -133,14 +134,14 @@ async function payrollRows(q: Q, a: Actor, ids: string[], period: string, today:
   const rules = await loadRules(q);
   const out = [];
   for (const id of ids) {
-    const e = await one(q, `SELECT e.id, e.code, e.full_name, e.job_title, s.base_salary FROM employees e
+    const e = await one(q, `SELECT e.id, e.code, e.full_name, ${docNameSql('e')} AS doc_name, e.job_title, s.base_salary FROM employees e
                              LEFT JOIN employee_salaries s ON s.employee_id = e.id WHERE e.id = $1`, [id]);
     const { summary } = await computeMonth(q, id, period, today);
     const adj = await one(q, `SELECT COALESCE(sum(amount_egp) FILTER (WHERE kind = 'deduction'),0) AS deductions,
                                      COALESCE(sum(amount_egp) FILTER (WHERE kind = 'bonus'),0) AS bonuses
                                 FROM salary_adjustments WHERE employee_id = $1 AND period = $2 AND status = 'approved'`, [id, period]);
     out.push({
-      employee: { id: e.id, code: e.code, fullName: e.full_name, jobTitle: e.job_title },
+      employee: { id: e.id, code: e.code, fullName: e.full_name, fullNameOnDocs: e.doc_name, jobTitle: e.job_title },
       attendance: {
         workingDays: summary.workingDays, attendedDays: summary.attendedDays, approvedAbsenceDays: summary.approvedAbsenceDays,
         unpaidAbsenceDays: summary.unpaidAbsenceDays, unapprovedAbsenceDays: summary.unapprovedAbsenceDays,
@@ -199,7 +200,9 @@ export const reportsModule: Module = (r, { db, clock }) => {
     const rules = await loadRules(db);
     const payroll = await computePayroll(db, req.params.id, period, nowKey(clock()), rules);
     // المتأخرات = still owed from earlier months only (0 when nothing is)
-    return ok({ period, currency: 'EGP', payroll: payroll && { ...payroll, arrears: await arrearsBefore(db, req.params.id, period, today(), rules) } });
+    // the name the printed payslip carries (الاسم القانوني)
+    const name = await one(db, `SELECT ${docNameSql('e')} AS n FROM employees e WHERE e.id = $1`, [req.params.id]);
+    return ok({ period, currency: 'EGP', employeeNameOnDocs: name?.n ?? null, payroll: payroll && { ...payroll, arrears: await arrearsBefore(db, req.params.id, period, today(), rules) } });
   });
 
   /**
@@ -257,7 +260,7 @@ export const reportsModule: Module = (r, { db, clock }) => {
     for (const id of list) {
       const m = await employeeMonthly(db, id, period, today(), { kpi: true, evaluation: true });
       const at = m.attendance;
-      rows.push([m.employee.code, m.employee.fullName, m.employee.jobTitle, m.employee.teamName, at.workingDays, at.attendedDays,
+      rows.push([m.employee.code, m.employee.fullNameOnDocs, m.employee.jobTitle, m.employee.teamName, at.workingDays, at.attendedDays,
         at.absenceDays, at.approvedAbsenceDays, at.unapprovedAbsenceDays, at.lateArrivals, at.earlyDepartures,
         Math.round(at.workedMinutes / 6) / 10, Math.round(at.overtimeMinutes / 6) / 10, at.hourlyPermissions, at.attendancePercent,
         m.requests.total, m.requests.approved, m.requests.rejected, m.requests.pending,
@@ -292,7 +295,7 @@ export const reportsModule: Module = (r, { db, clock }) => {
       'دقائق التأخير', 'دقائق الانصراف المبكر', 'دقائق إضافية', 'دقائق الأذونات',
       ...(canSalary ? ['المرتب الأساسي (EGP)', 'أجر اليوم', 'خصم تأخير', 'خصم انصراف بدري', 'خصم غياب', 'خصم بدون مرتب'] : []),
       'خصومات إدارية (EGP)', 'مكافآت (EGP)', ...(canSalary ? ['عمولات صفقات (EGP)', 'إجمالي الخصومات', 'الصافي (EGP)'] : [])];
-    const rows = data.map((d) => [d.employee.code, d.employee.fullName, d.attendance.workingDays, d.attendance.attendedDays,
+    const rows = data.map((d) => [d.employee.code, d.employee.fullNameOnDocs, d.attendance.workingDays, d.attendance.attendedDays,
       d.attendance.approvedAbsenceDays, d.attendance.unpaidAbsenceDays, d.attendance.unapprovedAbsenceDays,
       d.attendance.lateMinutes, d.attendance.earlyMinutes, d.attendance.overtimeMinutes, d.attendance.hourlyPermissionMinutes,
       ...(canSalary && d.payroll ? [d.money.baseSalary ?? null, d.payroll.dayWage, d.payroll.late.amount, d.payroll.early.amount,
