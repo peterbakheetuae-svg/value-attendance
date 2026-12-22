@@ -61,7 +61,12 @@ void main() {
 
   test('confidentiality v1: blank and filled samples are the four pages of the original', () async {
     final out = Directory('build/form-samples')..createSync(recursive: true);
+    final sw = Stopwatch()..start();
     final blank = await buildCustodyReceiptPdf({}, loader: _file, template: 'confidentiality');
+    // the pages go in as they are (png_image.dart): decoding them took seconds and froze the app
+    expect(sw.elapsedMilliseconds, lessThan(3000));
+    expect('/Indexed'.allMatches(String.fromCharCodes(blank)).length, 4);
+    expect(blank.length, lessThan(1500000));
     File('${out.path}/confidentiality_blank.pdf').writeAsBytesSync(blank);
     final filled = await buildCustodyReceiptPdf({
       'employeeName': 'أحمد محمد عبد الرحمن', 'nationalId': '29001011234567', 'jobTitle': 'مستشار عقاري', 'department': 'المبيعات',

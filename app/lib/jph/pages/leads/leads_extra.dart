@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:geolocator/geolocator.dart';
 
+import '../../widgets/app_pdf_preview.dart';
 import '../../../core/save_file.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
@@ -324,6 +325,8 @@ class _LeadExtraState extends State<LeadExtra> {
             child: ListTile(
               leading: Icon('${f['mime']}'.startsWith('image/') ? Icons.image_rounded : '${f['mime']}'.contains('pdf') ? Icons.picture_as_pdf_rounded : Icons.insert_drive_file_rounded,
                   color: Ar.accent),
+              // a PDF opens in the app; the arrow still saves it
+              onTap: '${f['mime']}'.contains('pdf') && ((f['size'] as num?) ?? 0) <= 3000000 ? () => _openPdf(f) : null,
               title: Text('${f['fileName']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
               subtitle: Text('${((f['size'] as num? ?? 0) / 1024).toStringAsFixed(0)} KB — ${f['byName'] ?? ''} — ${whenAr(f['at'])}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -356,6 +359,14 @@ class _LeadExtraState extends State<LeadExtra> {
     final r = await lpost('/leads/${widget.lead['id']}/attachments', {'fileName': x.name, 'mime': mime, 'data': base64Encode(x.bytes)}, ok: tr('اترفع الملف ✅'));
     if (mounted) JphUi.toast(context, r);
     _load();
+  }
+
+  Future<void> _openPdf(Map<String, dynamic> f) async {
+    final r = await lget('/leads/attachments/${f['id']}');
+    if (!mounted) return;
+    if (r['success'] != true) return JphUi.toast(context, r);
+    final bytes = base64Decode('${r['data']}');
+    await openPdf(context, name: '${r['fileName']}', build: (_) async => bytes);
   }
 
   Future<void> _download(Map<String, dynamic> f) async {

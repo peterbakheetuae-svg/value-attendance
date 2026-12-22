@@ -4,8 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/api.dart';
 import '../../../core/save_file.dart';
 import '../../services/api_service.dart';
+import '../../services/jph_bridge.dart';
+import '../../widgets/app_pdf_preview.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
@@ -115,14 +118,54 @@ Widget unitFilesField(BuildContext context, bool isDark, StateSetter set, String
 Future<Map<String, dynamic>> _call(String action, String path, [Map<String, dynamic>? body]) =>
     ApiService.post({'action': action, 'path': path, if (body != null) 'body': body, 'ok': 'تم ✅'});
 
-/// Uploads the picked files of a saved unit; returns how many failed.
-Future<int> uploadUnitFiles(String unitId, String kind, List<PickedUnitFile> files) async {
+/// what the upload window shows: file [file] of [files], the bytes of it sent so far
+typedef UploadStep = ({int file, int files, String name, int sent, int total});
+
+/// Uploads the picked files of a saved unit, with a window that counts them (the part sent of each file, in % and size);
+/// returns how many failed. Each file is sent once: a slow line only makes the bar slow.
+Future<int> uploadUnitFiles(BuildContext context, String unitId, String kind, List<PickedUnitFile> files) async {
+  if (files.isEmpty) return 0;
+  final step = ValueNotifier<UploadStep>((file: 1, files: files.length, name: files.first.name, sent: 0, total: files.first.bytes.length));
+  final nav = Navigator.of(context, rootNavigator: true);
+  final window = DialogRoute<void>(context: context, barrierDismissible: false, builder: (_) => PopScope(canPop: false, child: UploadWindow(step)));
+  nav.push(window);
   var failed = 0;
-  for (final f in files) {
-    final r = await _call('cash_post', '/exclusive/units/$unitId/files', {'kind': kind, 'fileName': f.name, 'data': base64Encode(f.bytes)});
-    if (r['success'] != true) failed++;
+  for (final (i, f) in files.indexed) {
+    void show(int sent, int whole) => step.value = (file: i + 1, files: files.length, name: f.name,
+        // (the file travels as text, a third bigger: counted in the file's own size)
+        sent: whole == 0 ? 0 : (f.bytes.length * sent / whole).round(), total: f.bytes.length);
+    show(0, 1);
+    try {
+      await JphBridge.api.upload('/exclusive/units/$unitId/files', {'kind': kind, 'fileName': f.name, 'data': base64Encode(f.bytes)}, onProgress: show);
+    } on ApiException catch (_) {
+      failed++;
+    }
   }
+  if (window.isActive) nav.removeRoute(window);
   return failed;
+}
+
+class UploadWindow extends StatelessWidget {
+  final ValueListenable<UploadStep> step;
+  const UploadWindow(this.step, {super.key});
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('بيترفع الملف'),
+        content: ValueListenableBuilder<UploadStep>(
+          valueListenable: step,
+          builder: (_, s, _) {
+            final part = s.total == 0 ? 0.0 : (s.sent / s.total).clamp(0.0, 1.0);
+            return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(s.files > 1 ? '${s.name} (${s.file} من ${s.files})' : s.name, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 12),
+              ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: part >= 1 ? null : part, minHeight: 12)),
+              const SizedBox(height: 8),
+              Text(part >= 1 ? 'وصل — بيتحفظ...' : '${(part * 100).floor()}% — ${_size(s.sent)} من ${_size(s.total)}', textAlign: TextAlign.center),
+            ]);
+          },
+        ),
+      );
 }
 
 /// The unit page's «المستندات»: the uploaded papers (open / delete) and an upload button per kind.
@@ -149,7 +192,7 @@ class _UnitFilesSectionState extends State<UnitFilesSection> {
     final f = await pickUnitFile(context, isDark);
     if (f == null || !mounted) return;
     setState(() => _busy = true);
-    final failed = await uploadUnitFiles(widget.unitId, kind, [f]);
+    final failed = await uploadUnitFiles(context, widget.unitId, kind, [f]);
     if (!mounted) return;
     setState(() => _busy = false);
     JphUi.toast(context, failed == 0 ? {'success': true, 'message': 'اترفع ✅'} : {'success': false, 'message': 'الرفع ماتمّش — جرّب تاني'});
@@ -179,7 +222,7 @@ class _UnitFilesSectionState extends State<UnitFilesSection> {
         ),
       );
     } else {
-      await _save(r, bytes);
+      await openPdf(context, name: '${r['fileName']}', build: (_) async => bytes);
     }
   }
 

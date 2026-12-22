@@ -9,6 +9,7 @@ import { applyProjectShares, legacyShares, readPartner, readShares, sharesOf, un
 import { holdersOf, notify } from './notify.ts';
 import { leadForReservation, leadFromUnit } from './leads.ts';
 import { readFileBytes, storeFile, withFile } from '../lib/files.ts';
+import { sha256Hex } from '../lib/r2.ts';
 import { sideRead, foreign, pinTo } from '../split/outbox.ts';
 import { defineCommand } from '../split/commands.ts';
 import { provisionNewProject } from './project-forms.ts';
@@ -784,12 +785,25 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       : sig.subarray(1, 4).toString('latin1') === 'PNG' ? 'image/png'
       : sig.subarray(0, 4).toString('latin1') === 'RIFF' && sig.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : null;
     if (!mime) throw invalid('ارفع صورة (JPG / PNG) أو ملف PDF', { field: 'data' });
+    // the same file again within 10 minutes (an app that did not wait for the answer sends it once more): the one already
+    // saved is the answer, not a second copy
+    const sha = sha256Hex(buf);
+    const same = (q: Q) => one(q, `SELECT f.id, f.file_name, f.mime FROM ex_unit_files f JOIN file_objects o ON o.id = f.data_file_id
+        WHERE f.unit_id = $1 AND f.kind = $2 AND f.by_id = $3 AND o.sha256 = $4 AND o.created_at > now() - interval '10 minutes' LIMIT 1`, [u.id, kind, a.id, sha]);
+    const saved = (f: any) => ok({ file: { id: f.id, kind, fileName: f.file_name, mime: f.mime }, duplicate: true });
+    const before = await same(db);
+    if (before) return saved(before);
     // the limit is checked again in the transaction; checked here too so nothing is stored for an upload that is refused
     if ((await one(db, `SELECT count(*)::int AS n FROM ex_unit_files WHERE unit_id = $1 AND kind = $2`, [u.id, kind])).n >= MAX_PER_KIND) {
       throw invalid(`أقصى ${MAX_PER_KIND} ملفات`, { field: 'data' });
     }
     const fileId = await storeFile(db, { category: 'unit_file', bytes: buf, mime, name: fileName, createdBy: a.id });
     const x = await db.tx(async (q) => {
+      // two copies on their way at once: the second waits here, then finds the first (its own stored bytes stay unlinked)
+      await pinTo(q, 'realestate');
+      await q.query(`SELECT pg_advisory_xact_lock(hashtext('unit_file:' || $1::text))`, [u.id]);
+      const twin = await same(q);
+      if (twin) return { twin };
       const n = await one(q, `SELECT count(*)::int AS n FROM ex_unit_files WHERE unit_id = $1 AND kind = $2`, [u.id, kind]);
       if (n.n >= MAX_PER_KIND) throw invalid(`أقصى ${MAX_PER_KIND} ملفات`, { field: 'data' });
       const f = await one(q, ...withFile(`INSERT INTO ex_unit_files (unit_id, kind, file_name, mime, size_bytes, data, by_id, created_at)
@@ -797,6 +811,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       await audit(q, a.id, 'exclusive.unit.file', 'ex_unit', u.id, undefined, { kind, fileName, size: buf.length });
       return f;
     });
+    if (x.twin) return saved(x.twin);
     return ok({ file: { id: x.id, kind, fileName, mime } }, 201);
   });
 

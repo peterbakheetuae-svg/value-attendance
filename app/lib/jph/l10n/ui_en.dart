@@ -1019,6 +1019,8 @@ const Map<String, String> uiEn = {
   'الرقم هيتشال من البرنامج. الليدز ورسايلهم فاضلين زي ما هم، بس الرقم مش هيستقبل تاني لحد ما يتضاف من جديد.': 'The number is removed from the app. Its leads and their messages stay as they are, but it receives nothing until it is added again.',
   'الرقم السري الجديد': 'New password',
   'الاسم القانوني': 'Legal name',
+  'بيترفع الملف': 'Uploading the file',
+  'وصل — بيتحفظ...': 'Sent — saving...',
   'ذكر': 'Male',
   'أنثى': 'Female',
   'الرقم القومي': 'National ID',
