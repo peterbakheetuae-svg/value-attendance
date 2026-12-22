@@ -93,11 +93,17 @@ interface Event { id: number; kind: 'replica' | 'notify' | 'command'; payload: a
 
 const ident = (s: string) => '"' + s.replace(/"/g, '""') + '"';
 
-/** primary-key columns and writable columns of a table, per database (cached for the life of the process) */
-const shapeCache = new WeakMap<Db, Map<string, Promise<{ pk: string[]; cols: string[] } | null>>>();
+/**
+ * primary-key columns and writable columns of a table, per database. Cached for a minute, not for the life of the process:
+ * a migration that adds a column (138) runs while instances are up, and a relay that kept the old list would write the
+ * copies without it — silently, until that row changes again.
+ */
+const SHAPE_MS = 60_000;
+const shapeCache = new WeakMap<Db, Map<string, { at: number; s: Promise<{ pk: string[]; cols: string[] } | null> }>>();
 function shape(db: Db, q: Q, table: string) {
   let m = shapeCache.get(db); if (!m) { m = new Map(); shapeCache.set(db, m); }
-  let s = m.get(table);
+  const hit = m.get(table);
+  let s = hit && Date.now() - hit.at < SHAPE_MS ? hit.s : undefined;
   if (!s) {
     s = (async () => {
       const r = await q.query<{ pk: string[] | null; cols: string[] | null }>(`
@@ -113,7 +119,7 @@ function shape(db: Db, q: Q, table: string) {
       return row?.pk?.length && row.cols?.length ? { pk: row.pk, cols: row.cols } : null;
     })();
     s.catch(() => m!.delete(table));
-    m.set(table, s);
+    m.set(table, { at: Date.now(), s });
   }
   return s;
 }

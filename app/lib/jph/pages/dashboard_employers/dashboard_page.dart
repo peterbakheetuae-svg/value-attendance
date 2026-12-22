@@ -76,6 +76,9 @@ class _DashboardPageState extends State<DashboardPage>
   late CameraService _cameraService;
   late AudioPlayer _audioPlayer;
   bool _cameraInUse = false;
+
+  /// what the fingerprint circle shows during and after a punch (null = the plain button)
+  final _punch = ValueNotifier<PunchStatus?>(null);
   DashMode mode = DashMode.check;
   DashboardState state = DashboardState.empty();
   Map<String, dynamic> sheetData = {};
@@ -211,6 +214,7 @@ class _DashboardPageState extends State<DashboardPage>
     _updateTimer?.cancel();
     _workTick.dispose();
     _forceCloseCamera();
+    _punch.dispose();
     _audioPlayer.dispose();
     _loadingAnimationController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -663,7 +667,12 @@ class _DashboardPageState extends State<DashboardPage>
     return "$h:$m:$s";
   }
 
-  void setTab(DashMode m) => setState(() => mode = m);
+  void setTab(DashMode m) {
+    // the circle is busy with a punch: its result belongs to this tab
+    if (_punch.value?.phase == PunchPhase.scanning) return;
+    _punch.value = null;
+    setState(() => mode = m);
+  }
 
   /// a swipe on the attendance box: the next / previous tab, the way the finger went (like the bar above)
   void _swipeTabs(DragEndDetails d) {
@@ -675,7 +684,15 @@ class _DashboardPageState extends State<DashboardPage>
     if (i >= 0 && i < order.length) setTab(order[i]);
   }
 
-  Future<void> onFingerSuccess() async {
+  /// the green circle for a moment, then the button is itself again
+  void _punchDone(PunchStatus done) {
+    _punch.value = done;
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted && _punch.value == done) _punch.value = null;
+    });
+  }
+
+  Future<void> onFingerSuccess({bool sendAnyway = false}) async {
     final currentContext = context;
     final config = _getFingerConfig(currentContext);
 
@@ -707,9 +724,15 @@ class _DashboardPageState extends State<DashboardPage>
       try {
         Map<String, dynamic> res;
         // the location check first (several readings, settled, judged against the office — LocationGate)
-        if (!PlatformInfo.isWindows) {
-          final gate = await LocationGate.run(currentContext);
-          if (!gate.go || !mounted) return;
+        final checkingOut = checkedIn;
+        _punch.value = PunchStatus.scanning(checkingOut ? 'جاري تسجيل الانصراف' : 'جاري تسجيل الحضور');
+        if (!PlatformInfo.isWindows && !sendAnyway) {
+          final gate = await LocationGate.run();
+          if (!mounted) return;
+          if (!gate.go) {
+            _punch.value = LocationGate.failure(context, gate.report!, sendAnyway: () => onFingerSuccess(sendAnyway: true));
+            return;
+          }
         }
         if (sheetData['selfieRequired'] == true) {
           final capture = await _cameraService.captureWithLocation(currentContext);
@@ -727,17 +750,20 @@ class _DashboardPageState extends State<DashboardPage>
           res = await DashboardApi.checkIn(widget.uid, widget.name, image: '', location: loc);
         }
         if (!mounted) return;
+        // the result shows in the circle itself
+        if (res["success"] == true) {
+          _punchDone(PunchStatus.success(checkingOut ? 'تم تسجيل الانصراف' : 'تم تسجيل الحضور', subtitle: res["message"]?.toString()));
+        } else {
+          _punch.value = PunchStatus.error('${res["message"] ?? 'حصل خطأ'}');
+        }
         await Future.wait([loadToday(), _loadAdditionalData()]);
-        if (!mounted) return;
-        ScaffoldMessenger.of(currentContext).showSnackBar(SnackBar(
-          content: Text(res["message"] ?? (res["success"] == true ? 'تم' : 'حصل خطأ')),
-          backgroundColor: res["success"] == true ? Ar.green : Ar.red,
-        ));
       } catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(currentContext).showSnackBar(SnackBar(content: Text('$e'), backgroundColor: Ar.red));
+        // (a refresh that failed after the punch never hides its result)
+        if (mounted && _punch.value?.phase == PunchPhase.scanning) _punch.value = PunchStatus.error('$e');
       } finally {
         _cameraInUse = false;
+        // cancelled on the way (e.g. the selfie): the plain button again
+        if (mounted && _punch.value?.phase == PunchPhase.scanning) _punch.value = null;
       }
     }
   }
@@ -1719,6 +1745,7 @@ class _DashboardPageState extends State<DashboardPage>
                                   ),
                                   config: _getFingerConfig(context),
                                   onSuccess: onFingerSuccess,
+                                  status: _punch,
                                 ),
                               ],
                             ),

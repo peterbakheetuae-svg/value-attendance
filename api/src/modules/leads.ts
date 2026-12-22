@@ -1,5 +1,6 @@
 import { ok, type Module } from '../ctx.ts';
 import { hasColumn, hasTable, one, type Q } from '../db.ts';
+import { docNameSql } from '../lib/doc-name.ts';
 import { leadWhatsApp } from './whatsapp.ts';
 import { AppError } from '../http/errors.ts';
 import { conflict, forbidden, invalid, notFound } from '../http/errors.ts';
@@ -141,7 +142,7 @@ export async function log(q: Q, leadId: string, kind: string, by: string | null,
 }
 
 export const LIST_SELECT = `
-  SELECT l.*, s.full_name AS assigned_name, cr.full_name AS created_name, lb.full_name AS last_by_name,
+  SELECT l.*, s.full_name AS assigned_name, ${docNameSql('s')} AS assigned_doc_name, cr.full_name AS created_name, lb.full_name AS last_by_name,
          p.name AS project_name, ch.name AS channel_name, cp.name AS campaign_name, rs.name AS cancel_reason_name,
          d.full_name AS duplicate_of_name, dso.full_name AS duplicate_of_owner, stg.name_ar AS stage_name, stg.delay_minutes AS stage_delay
     FROM leads l
@@ -169,7 +170,7 @@ export function shape(l: any, now: Date, pendingMin: number, seesDup = false) {
     nextAt: iso(l.next_at), overdue: !!(open && next && next.getTime() + (Number(l.stage_delay) || 0) * 60_000 < now.getTime()),
     pending: !!(open && l.assigned_to && assignedAt && !acted && now.getTime() - assignedAt.getTime() >= pendingMin * 60_000),
     lastActionAt: iso(l.last_action_at), lastActionByName: l.last_by_name ?? null, lastComment: l.last_comment, noAnswerCount: l.no_answer_count,
-    assignedTo: l.assigned_to ? { id: l.assigned_to, name: l.assigned_name } : null, assignedAt: iso(l.assigned_at),
+    assignedTo: l.assigned_to ? { id: l.assigned_to, name: l.assigned_name, nameOnDocs: l.assigned_doc_name ?? l.assigned_name } : null, assignedAt: iso(l.assigned_at),
     project: l.project_id ? { id: l.project_id, name: l.project_name } : null,
     // «هيتحدد بعد المكالمة» (108) — told apart from a lead that simply has no project (a form, a marketing company …)
     projectPending: l.project_pending === true,

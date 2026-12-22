@@ -44,6 +44,9 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
 
   // تحكمات النماذج
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _legalNameController = TextEditingController();
+  String _gender = '';
+  bool get _hasLegal => _employeeData.containsKey('legalName');
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _nationalIdController = TextEditingController();
@@ -163,6 +166,8 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
 
   void _initializeControllers() {
     _nameController.text = _employeeData['name']?.toString() ?? '';
+    _legalNameController.text = _employeeData['legalName']?.toString() ?? '';
+    _gender = _employeeData['gender']?.toString() ?? '';
     _phoneController.text = _employeeData['phone']?.toString() ?? '';
     _emailController.text = _employeeData['email']?.toString() ?? '';
     _nationalIdController.text = _employeeData['nationalIdNo']?.toString() ?? '';
@@ -333,6 +338,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         'workStart': _noAttendance || _workStart == null ? '' : _hhmm(_workStart!),
         'workEnd': _noAttendance || _workEnd == null ? '' : _hhmm(_workEnd!),
         'name': _nameController.text.trim(),
+        if (_hasLegal) ...{'legalName': _legalNameController.text.trim(), 'gender': _gender},
         'phone': _phoneController.text.trim(),
         'email': _emailController.text.trim(),
         'nationalIdNo': _nationalIdController.text.trim(),
@@ -669,6 +675,16 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                               icon: Icons.person,
                               isEditable: _isEditing && canToggleEdit,
                             ),
+                            // what every printed document carries; empty: the documents print the name above
+                            if (_hasLegal) ...[
+                              _buildInfoField(
+                                label: 'الاسم القانوني',
+                                value: _legalNameController,
+                                icon: Icons.assignment_ind_rounded,
+                                isEditable: _isEditing && canToggleEdit,
+                              ),
+                              JphUi.gender(isDark, _gender, _isEditing && canToggleEdit ? (v) => setState(() => _gender = v) : null),
+                            ],
                             _buildInfoField(
                               label: 'رقم الهاتف',
                               value: _phoneController,

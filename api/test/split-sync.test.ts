@@ -44,6 +44,22 @@ test('an employee added / renamed on core appears in the copy of every other dat
   assert.ok((await verifyReplicas(dbs)).every((r) => r.same), 'every copy equals its owner');
 });
 
+test('138: the legal name and the gender reach every copy — also when the columns are added while the relay is running', async () => {
+  const id = (await hs.core.db.query(`SELECT id FROM employees WHERE code = 'SPL1'`)).rows[0].id;
+  const at = async (d: Domain) => Object.values((await hs[d].db.query(`SELECT legal_name, gender FROM employees WHERE id = $1`, [id])).rows[0]);
+  for (const d of DOMAINS) await hs[d].db.query(`ALTER TABLE employees DROP COLUMN legal_name, DROP COLUMN gender`);
+  const real = Date.now; let ahead = 120_000;   // past the columns the relay remembered from the tests above
+  Date.now = () => real() + ahead;
+  try {
+    await db.query(`UPDATE employees SET phone = '0100' WHERE id = $1`, [id]);   // the relay learns the table without them
+    const M138 = readFileSync(new URL('../../db/migrations/138_employee_legal_name.sql', import.meta.url), 'utf8');
+    for (const d of DOMAINS) await hs[d].db.query(M138);
+    ahead += 61_000;
+    await db.query(`UPDATE employees SET legal_name = 'أحمد علي حسن', gender = 'male' WHERE id = $1`, [id]);
+  } finally { Date.now = real; }
+  for (const d of DOMAINS) assert.deepEqual(await at(d), ['أحمد علي حسن', 'male'], d);
+});
+
 test('a permission removed on core is removed from the copies (composite key)', async () => {
   const id = (await hs.core.db.query(`SELECT id FROM employees WHERE code = 'SPL1'`)).rows[0].id;
   const perm = (await hs.core.db.query(`SELECT key FROM permissions ORDER BY key LIMIT 1`)).rows[0].key;

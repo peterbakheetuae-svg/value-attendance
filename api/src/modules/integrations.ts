@@ -1,4 +1,4 @@
-import { valueAqarAnswered, valueAqarBell, valueAqarStillNothing } from '../lib/bell.ts';
+import { nightOff, rangWithin, valueAqarAnswered, valueAqarBell, valueAqarStillNothing } from '../lib/bell.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { ok, type Module } from '../ctx.ts';
 import { hasColumn, hasTable, one, type Q } from '../db.ts';
@@ -1058,6 +1058,9 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     const after = Math.max(0, Math.floor(Number(req.query.get('after') ?? 0)) || 0);
     const bell = await valueAqarBell();   // read before the database, so a change made meanwhile rings after it
     if (key && valueAqarStillNothing(sha(key), after, bell, clock())) return ok({ changes: [], more: false });
+    // 01:00–09:00: no database for the polling itself (its cursor stays, so nothing is missed at 09:00); a change made
+    // meanwhile rang, and the next polls (every 30 minutes at night) read it
+    if (nightOff(clock()) && !rangWithin(bell, clock(), 45)) return ok({ changes: [], more: false });
     const it = await row('valueaqar');
     if (!it?.key_hash || !key || sha(key) !== it.key_hash) throw new AppError('unauthenticated', 'Wrong key');
     if (!it.active || !(await vaTwoWayInstalled(db))) return ok({ changes: [], more: false });

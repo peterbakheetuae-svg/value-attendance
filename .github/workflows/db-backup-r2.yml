@@ -1,5 +1,5 @@
 name: Database backup to R2 (daily)
-# The plan «خطة تقسيم فاليو نيفو» — «نسخة احتياطية يومية»: every night a full pg_dump of each database, encrypted with
+# The plan «خطة تقسيم فاليو نيفو» — «نسخة احتياطية يومية»: every day a full pg_dump of each database, encrypted with
 # BACKUP_ENCRYPTION_KEY, written to the private bucket under backups/<database>/<yyyy>/<mm>/ — never over an existing
 # object, read back and checked. Nothing in this workflow deletes anything.
 # Databases: whichever of these repository secrets are set (none set → the run says so and ends green):
@@ -9,7 +9,9 @@ name: Database backup to R2 (daily)
 # Prints keys, sizes and checksums only — never a connection string or a credential.
 on:
   schedule:
-    - cron: '17 1 * * *'     # 03:17 Cairo
+    # 09:17 Cairo (10:17 in summer): nothing automatic wakes a database 01:00–09:00 (owner, 2026-12-22). GitHub starts
+    # it hours late, never early, so a time before 01:00 would land in the night.
+    - cron: '17 7 * * *'
   workflow_dispatch:
 concurrency: { group: db-backup-r2, cancel-in-progress: false }
 permissions: {}
