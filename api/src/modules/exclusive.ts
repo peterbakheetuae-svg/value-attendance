@@ -320,6 +320,16 @@ function shapePayment(x: any) {
     unitNo: x.unit_no, clientName: x.client_name, projectName: x.project_name, salesName: x.sales_name };
 }
 
+/** a project with reservations, money or commission requests on it is never archived nor merged away (its accounts) */
+// split: a check of finance's money from the project's (realestate) transaction — read there, before deciding
+export const projectInUse = async (q: Q, id: string) => ((await sideRead(q, `
+    SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1 AND u.status <> 'cancelled')
+        OR EXISTS (SELECT 1 FROM cash_receipts r LEFT JOIN ex_units u ON u.id = r.ex_unit_id WHERE r.project_id = $1 OR u.project_id = $1)
+        OR EXISTS (SELECT 1 FROM cash_expenses x LEFT JOIN ex_units u ON u.id = x.ex_unit_id WHERE x.ex_project_id = $1 OR u.project_id = $1)
+        OR EXISTS (SELECT 1 FROM ex_commission_transfers t WHERE t.project_id = $1)
+        OR EXISTS (SELECT 1 FROM commission_requests c WHERE c.project_id = $1)
+        OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [id])).rows[0])?.used === true;
+
 /** The developer a project belongs to: an existing one (developerId) or a new name (developerName) — created once. */
 export async function resolveDeveloper(q: Q, a: Actor, b: Record<string, unknown>) {
   if (typeof b.developerId === 'string' && isUuid(b.developerId)) {
@@ -467,16 +477,6 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     return ok({ project: shapeProject(p) });
   });
 
-  /** a project with reservations, money or commission requests on it is never archived nor merged away (its accounts) */
-  // split: a check of finance's money from the project's (realestate) transaction — read there, before deciding
-  const inUse = async (q: Q, id: string) => ((await sideRead(q, `
-      SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1 AND u.status <> 'cancelled')
-          OR EXISTS (SELECT 1 FROM cash_receipts r LEFT JOIN ex_units u ON u.id = r.ex_unit_id WHERE r.project_id = $1 OR u.project_id = $1)
-          OR EXISTS (SELECT 1 FROM cash_expenses x LEFT JOIN ex_units u ON u.id = x.ex_unit_id WHERE x.ex_project_id = $1 OR u.project_id = $1)
-          OR EXISTS (SELECT 1 FROM ex_commission_transfers t WHERE t.project_id = $1)
-          OR EXISTS (SELECT 1 FROM commission_requests c WHERE c.project_id = $1)
-          OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [id])).rows[0])?.used === true;
-
   /**
    * «أرشفة» (the owner's «حذف», 2026-12-11): the project leaves every list and picker and stays in the records; undo:
    * true brings it back. Never for a project with reservations or money on it.
@@ -493,7 +493,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       // 118: a merged project is gone (its contents are in the other one) — never archived nor brought back
       if (o.status === 'merged') throw notFound();
       // 2026-12-11 (owner): «حذف» refuses a project that has reservations — any, a cancelled one too — or money on it
-      if (!undo && o.status !== 'archived' && (await inUse(q, o.id)
+      if (!undo && o.status !== 'archived' && (await projectInUse(q, o.id)
           || (await one(q, `SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1) AS x`, [o.id]))?.x)) {
         throw new AppError('conflict', 'المشروع ده عليه حجوزات — مايتحذفش', { reason: 'project_in_use' });
       }
@@ -527,7 +527,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       if (!t || t.status === 'archived' || t.status === 'merged') throw invalid('اختار المشروع اللي هيتدمج فيه', { field: 'intoId' });
       if (s0.status === 'merged') throw conflict('المشروع ده اتدمج قبل كده');
       if (s0.status === 'archived') throw conflict('المشروع ده محذوف (في المؤرشفة) — رجّعه الأول');
-      if (await inUse(q, s0.id)) throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتدمجش', { reason: 'project_in_use' });
+      if (await projectInUse(q, s0.id)) throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتدمجش', { reason: 'project_in_use' });
       const counts = { unitsMoved: 0, unitsJoined: 0, unitsKept: 0, leads: 0, campaigns: 0, requests: 0, deals: 0, routes: 0, valueAqar: 0 };
       const inv = (await q.query(`SELECT * FROM ex_inventory WHERE project_id = $1 ORDER BY created_at, id`, [s0.id])).rows;
       for (const u of inv) {

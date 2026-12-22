@@ -9,7 +9,7 @@ import type { Req } from '../http/router.ts';
 import { holdersOf, notify } from './notify.ts';
 import { assignable, duplicateWatchers, findDuplicate, phoneNorm, readLead, type NewLead } from './leads.ts';
 import { deliverLead, onlineAmong, ROUTE_MODES, valueAqarRoute, type RouteMode } from './lead_routing.ts';
-import { canSetup, resolveDeveloper } from './exclusive.ts';
+import { canSetup, projectInUse, resolveDeveloper } from './exclusive.ts';
 import { addListingPhoto, FIN_KEYS, listingFields, listingsInstalled, MAX_PHOTOS } from './brokerage.ts';
 import { sendActionCode, takeActionCode } from '../auth/action_otp.ts';
 import { seal, unseal } from '../lib/secretbox.ts';
@@ -20,6 +20,7 @@ import { agencyInstalled, companyOAuthCallback, companyPageTokens, forgetCompany
 import { parseCompanyActor } from '../lib/meta-agency.ts';
 import { metaAppSecrets, metaSignatureOk } from '../lib/meta-signature.ts';
 import { atDomain, pinTo } from '../split/outbox.ts';
+import { storeFile, withFile } from '../lib/files.ts';
 import {
   META_SCOPES, META_SCOPES_INSIGHTS, META_SCOPES_REQUIRED, STATE_ACTION, grantedScopes, insightsGranted, callbackPage, codeExchangeUrl, dialogUrl, graphBase, longLivedUrl, metaFetch, missingScopes,
   metaConnectionState, metaUserHash, newState, nonceHash, oauthConfig, parseSignedRequest, safeMetaError, tokenFrom, tokenIsOurs, verifyState,
@@ -141,7 +142,19 @@ export function vaListingDraft(d: Record<string, any>, extId: string, kind: stri
     code,
   };
 }
-/** the photo addresses Value Aqar sent (https only, at most MAX_PHOTOS) */
+/**
+ * Where Value Aqar keeps its photos (its two storages: before and after its move of 2026-12): nothing is ever fetched from
+ * any other address. ponytail: fixed names — add the new one here if the site moves its storage again.
+ */
+const VA_STORAGE = new Set(['lhdwawmqcqnfyhyyurcj.supabase.co', 'c--ef917441-63dd-4583-a283-155951003137-prod.lovable.cloud']);
+const vaHost = (u: string) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.port && !x.username ? x.hostname : ''; } catch { return ''; } };
+const vaSite = (u: string) => /^(?:[a-z0-9-]+\.)*valueaqar\.com$/.test(vaHost(u));
+/** the photo on a project's public page there (og:image); the site's own default picture is not one ('' then) */
+export function vaPagePhoto(html: string): string {
+  const u = (/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i.exec(html)?.[1] ?? '').replaceAll('&amp;', '&');
+  return VA_STORAGE.has(vaHost(u)) ? u : '';
+}
+/** the photo addresses Value Aqar sent (its own addresses only, at most MAX_PHOTOS) */
 export function vaPhotoUrls(d: Record<string, any>): string[] {
   const out: string[] = [];
   const take = (v: unknown) => {
@@ -150,9 +163,7 @@ export function vaPhotoUrls(d: Record<string, any>): string[] {
     else if (v && typeof v === 'object') take((v as any).url ?? (v as any).src ?? (v as any).path);
   };
   for (const k of ['cover_image', 'image', 'image_url', 'main_image', 'images', 'photos', 'gallery', 'media', 'image_urls']) take(d?.[k]);
-  return [...new Set(out)].filter((u) => {
-    try { const h = new URL(u).hostname; return !/^(localhost|[\d.]+|\[.*\])$/i.test(h) && !h.endsWith('.local') && !h.endsWith('.internal'); } catch { return false; }
-  }).slice(0, MAX_PHOTOS);
+  return [...new Set(out)].filter((u) => vaSite(u) || VA_STORAGE.has(vaHost(u))).slice(0, MAX_PHOTOS);
 }
 /**
  * A Value Aqar unit's number (owner 2026-12-11: «رقم الوحدة» — never the listing code VA-80): its unit_no when it has one;
@@ -913,43 +924,62 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     return `${base} - ${externalId}`.slice(0, 60);
   }
 
-  /** units of an adopted project → its inventory (new ones added, changed ones updated, deleted ones switched off) */
-  async function syncUnits(q: Q, pp: any) {
+  /**
+   * Units of an adopted project → its inventory. A person's «اعتماد» (no `only`) writes every unit as Value Aqar has it. An
+   * event (`only`: its unit, and what we had of it before) writes only what CHANGED there, so what the office edited here
+   * stays, and the same event twice changes nothing; units of the project not in the inventory yet come in with it (one
+   * missed earlier). A unit reserved / contracted here keeps its data: only «محجوزة / مباعة على فاليو عقار» follows.
+   */
+  async function syncUnits(q: Q, pp: any, only?: { ext: string; before: any }) {
     if (!pp.project_id) return 0;
-    const units = (await q.query(`SELECT * FROM partner_units WHERE source = $1 AND external_project_id = $2`, [pp.source, pp.external_id])).rows;
+    const units = (await q.query(`SELECT * FROM partner_units u WHERE u.source = $1 AND u.external_project_id = $2 ${only ? `AND (u.external_id = $3
+        OR (NOT u.deleted AND NOT EXISTS (SELECT 1 FROM ex_inventory i WHERE i.external_ref = u.source || ':' || u.external_id)))` : ''}`,
+      only ? [pp.source, pp.external_id, only.ext] : [pp.source, pp.external_id])).rows;
     const twoWay = await vaTwoWayInstalled(q);
     if (twoWay) await fromValueAqar(q);
+    // 116: reserved / sold on Value Aqar stays on, marked «محجوزة / مباعة على فاليو عقار» (before 116: switched off)
+    const off = twoWay ? /^(hidden|inactive|unavailable)$/i : /^(sold|reserved|hidden|inactive)$/i;
+    const fields = (d: any, deleted: boolean): Record<string, unknown> => ({
+      unit_type: pick(d, ['unit_type', 'type', 'property_type', 'category']).slice(0, 60), floor: pick(d, ['floor', 'floor_no', 'level']).slice(0, 60),
+      net_area_m2: numOf(pick(d, ['net_area_m2', 'net_area'])), area_m2: numOf(pick(d, ['area_m2', 'area', 'size', 'bua', 'gross_area', 'built_up_area'])),
+      meter_price: numOf(pick(d, ['meter_price', 'price_per_meter', 'price_per_m2'])), unit_price: numOf(pick(d, ['unit_price', 'price', 'total_price'])),
+      activity: pick(d, ['activity', 'usage']).slice(0, 200), active: !deleted && !off.test(pick(d, ['status', 'availability'])),
+    });
     let n = 0;
     for (const u of units) {
       const d = u.data ?? {};
       const unitNo = vaUnitNo(d, `${u.external_id}`);
-      const area = numOf(pick(d, ['area_m2', 'area', 'size', 'bua', 'gross_area', 'built_up_area']));
-      const net = numOf(pick(d, ['net_area_m2', 'net_area']));
-      const price = numOf(pick(d, ['unit_price', 'price', 'total_price']));
-      const meter = numOf(pick(d, ['meter_price', 'price_per_meter', 'price_per_m2']));
+      const now = fields(d, u.deleted);
       const ref = `${pp.source}:${u.external_id}`;
-      const vals = [unitNo, pick(d, ['unit_type', 'type', 'property_type', 'category']).slice(0, 60), pick(d, ['floor', 'floor_no', 'level']).slice(0, 60),
-        net, area, meter, price, pick(d, ['activity', 'usage']).slice(0, 200),
-        // 116: reserved / sold on Value Aqar stays on, marked «محجوزة / مباعة على فاليو عقار» (before 116: switched off)
-        !u.deleted && !(twoWay ? /^(hidden|inactive|unavailable)$/i : /^(sold|reserved|hidden|inactive)$/i).test(pick(d, ['status', 'availability']))];
-      let old = await one(q, `SELECT id FROM ex_inventory WHERE external_ref = $1`, [ref]);
+      let old = await one(q, `SELECT id, project_id, unit_no FROM ex_inventory WHERE external_ref = $1`, [ref]);
+      let linked = false;
       // a unit added here and sent to Value Aqar comes back with this id: link it, never a second one
       if (!old && twoWay && typeof d.valunivo_id === 'string' && isUuid(d.valunivo_id)) {
-        old = await one(q, `UPDATE ex_inventory SET external_ref = $2 WHERE id = $1 AND project_id = $3 AND external_ref IS NULL RETURNING id`, [d.valunivo_id, ref, pp.project_id]);
+        old = await one(q, `UPDATE ex_inventory SET external_ref = $2 WHERE id = $1 AND project_id = $3 AND external_ref IS NULL RETURNING id, project_id, unit_no`, [d.valunivo_id, ref, pp.project_id]);
+        linked = !!old;
       }
       if (old && twoWay) await q.query(`UPDATE ex_inventory SET external_state = $2 WHERE id = $1`, [old.id, vaStateOf(d)]);
       if (old) {
-        vals[0] = await freeUnitNo(q, pp.project_id, unitNo, d, u.external_id, old.id);
-        await q.query(`UPDATE ex_inventory SET unit_no = $2, unit_type = $3, floor = $4, net_area_m2 = $5, area_m2 = $6, meter_price = $7, unit_price = $8,
-                         activity = $9, active = $10 WHERE id = $1`, [old.id, ...vals]);
+        const was = only && only.ext === u.external_id && only.before ? only.before : null;
+        const before = was ? fields(was.data ?? {}, was.deleted) : null;
+        // an event about a unit just linked, or of which we had nothing before: the office's own row stays
+        const set: Record<string, unknown> = !only ? { ...now } : before && !linked ? Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k])) : {};
+        if (!only || (before && !linked && unitNo !== vaUnitNo(was.data ?? {}, `${u.external_id}`))) set.unit_no = await freeUnitNo(q, pp.project_id, unitNo, d, u.external_id, old.id);
+        if (Object.keys(set).length && !(await one(q, `SELECT 1 FROM ex_units x WHERE x.status <> 'cancelled' AND (x.inventory_id = $1
+            OR (x.inventory_id IS NULL AND x.project_id = $2 AND lower(trim(x.unit_no)) = lower(trim($3)))) LIMIT 1`, [old.id, old.project_id, old.unit_no]))) {
+          const keys = Object.keys(set);
+          await q.query(`UPDATE ex_inventory SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [old.id, ...keys.map((k) => set[k])]);
+        }
       } else if (!u.deleted) {
         // the same unit number typed by hand already → link it instead of a second one
         const same = await one(q, `SELECT id FROM ex_inventory WHERE project_id = $1 AND lower(trim(unit_no)) = lower(trim($2)) AND external_ref IS NULL`, [pp.project_id, unitNo]);
-        if (same) await q.query(`UPDATE ex_inventory SET external_ref = $2 WHERE id = $1`, [same.id, ref]);
-        else {
-          vals[0] = await freeUnitNo(q, pp.project_id, unitNo, d, u.external_id, null);
+        if (same) {
+          await q.query(`UPDATE ex_inventory SET external_ref = $2 WHERE id = $1`, [same.id, ref]);
+          if (twoWay) await q.query(`UPDATE ex_inventory SET external_state = $2 WHERE id = $1`, [same.id, vaStateOf(d)]);
+        } else {
+          const no = await freeUnitNo(q, pp.project_id, unitNo, d, u.external_id, null);
           const x = await one(q, `INSERT INTO ex_inventory (project_id, unit_no, unit_type, floor, net_area_m2, area_m2, meter_price, unit_price, activity, active, notes, external_ref)
-              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'من فاليو عقار',$11) RETURNING id`, [pp.project_id, ...vals, ref]);
+              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'من فاليو عقار',$11) RETURNING id`, [pp.project_id, no, ...Object.values(now), ref]);
           if (twoWay) await q.query(`UPDATE ex_inventory SET external_state = $2 WHERE id = $1`, [x.id, vaStateOf(d)]);
         }
       }
@@ -957,6 +987,118 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     }
     return n;
   }
+
+  /** a Value Aqar project as one of ours, with the office's usual percentages — editable later from the project */
+  async function makeProject(q: Q, pp: any, as: 'marketing' | 'exclusive', by: string): Promise<string> {
+    const name = (pp.name || `مشروع ${pp.external_id}`).slice(0, 120);
+    const dev = await resolveDeveloper(q, { id: by } as any, { developerName: String(pp.developer || 'فاليو عقار').trim().slice(0, 120) });
+    const p = as === 'marketing'
+      ? await one(q, `INSERT INTO commission_projects (name, total_pct, sales_pct, manager_pct, company_pct, created_by, kind, marketing_pct, developer_id)
+          VALUES ($1,3,0.2,0.1,2.7,$2,'marketing',0,$3) RETURNING id`, [name, by, dev?.id ?? null])
+      : await one(q, `INSERT INTO commission_projects (name, total_pct, sales_pct, manager_pct, company_pct, created_by, kind,
+          owner_name, owner_phone, contract_pct, installment_pct, marketing_pct, developer_id)
+          VALUES ($1,5,0.2,0.1,4.7,$2,'exclusive',$3,$4,3,0.5,0,$5) RETURNING id`,
+        [name, by, (dev?.owner_name || dev?.name || 'فاليو عقار').slice(0, 120), (dev?.phone || '-').slice(0, 30), dev?.id ?? null]);
+    return p.id;
+  }
+
+  /**
+   * Owner 2026-12-22: a project / mall of Value Aqar comes in by itself, as «تسويق» (a person may change the kind and the
+   * percentages after). `pp`: its row, locked by this transaction. One the office ignored stays out; one whose name is
+   * already ours joins that project — unless that one is archived or is another Value Aqar project: it waits for a person.
+   * One that was removed there and is back takes its own project again. Returns the adopted row, or null (it waits).
+   */
+  async function autoAdopt(q: Q, pp: any): Promise<any | null> {
+    if (pp.status === 'adopted') return pp;
+    if (pp.status !== 'new' || String(pp.name ?? '').trim().length < 2) return null;
+    let pid: string | null = pp.project_id ?? null;
+    if (pid) await q.query(`UPDATE commission_projects SET status = 'active', updated_at = now() WHERE id = $1 AND status = 'archived'`, [pid]);
+    else {
+      const same = await one(q, `SELECT p.id, p.status, EXISTS (SELECT 1 FROM partner_projects o WHERE o.project_id = p.id) AS taken
+          FROM commission_projects p WHERE lower(trim(p.name)) = lower(trim($1))`, [pp.name.slice(0, 120)]);
+      if (same && (same.taken || same.status === 'archived' || same.status === 'merged')) return null;
+      // whose name it is written under (the column wants a person): who last adopted one, else a manager
+      const by = same ? null : (await one(q, `SELECT pr.adopted_by AS id FROM partner_projects pr JOIN employees e ON e.id = pr.adopted_by
+          WHERE e.status = 'active' ORDER BY pr.updated_at DESC LIMIT 1`))?.id ?? (await duplicateWatchers(q))[0];
+      if (!same && !by) return null;
+      pid = same?.id ?? await makeProject(q, pp, 'marketing', by);
+    }
+    await q.query(`UPDATE partner_projects SET status = 'adopted', project_id = $2, updated_at = $3 WHERE id = $1`, [pp.id, pid, clock()]);
+    await audit(q, null, 'integration.auto_adopt', 'partner_project', pp.id, undefined, { projectId: pid });
+    return { ...pp, status: 'adopted', project_id: pid };
+  }
+
+  /**
+   * An adopted project's picture from Value Aqar: the one it sent, else the one on the project's public page there (its
+   * address comes with every project; Value Aqar sends no photo of a project). A picture put here by hand is never replaced
+   * (updated_by: a person; NULL: from Value Aqar), nor the same picture stored again. Best effort: false when nothing changed.
+   */
+  const photoTried = new Map<string, number>();
+  async function projectPhoto(ext: string, onlyMissing = false): Promise<boolean> {
+    try {
+      const pp = await one(db, `SELECT p.id, pp.data FROM partner_projects pp JOIN commission_projects p ON p.id = pp.project_id
+          WHERE pp.source = 'valueaqar' AND pp.external_id = $1 AND pp.status = 'adopted'`, [ext]);
+      if (!pp) return false;
+      const cur = await one(db, `SELECT * FROM project_images WHERE project_id = $1`, [pp.id]);
+      if (cur && (onlyMissing || cur.updated_by)) return false;
+      const d = pp.data ?? {};
+      let url = vaPhotoUrls(d)[0] ?? '';
+      if (!url && typeof d.url === 'string' && vaSite(d.url)) {
+        const page = await fetch(d.url, { signal: AbortSignal.timeout(8000), redirect: 'error' });
+        if (page.ok) url = vaPagePhoto(await page.text());
+      }
+      const p = url ? await fetchPhoto(url) : null;
+      if (!p) return false;
+      const bytes = Buffer.from(p.data, 'base64');
+      if (cur?.data_file_id && (await one(atDomain(db, 'realestate'), `SELECT sha256 FROM file_objects WHERE id = $1`, [cur.data_file_id]))?.sha256
+        === createHash('sha256').update(bytes).digest('hex')) return false;
+      const fileId = await storeFile(db, { category: 'project_image', bytes, mime: p.mime, name: 'project', createdBy: null });
+      return await db.tx(async (q) => {
+        const x = await one(q, ...withFile(`INSERT INTO project_images (project_id, mime, data, updated_at, updated_by) VALUES ($1,$2,$3,now(),NULL)
+            ON CONFLICT (project_id) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data, updated_at = now()
+            WHERE project_images.updated_by IS NULL RETURNING project_id`, [pp.id, p.mime, null], 'data', fileId));
+        if (x) await audit(q, null, 'integration.project_photo', 'commission_project', pp.id, undefined, { mime: p.mime, bytes: bytes.length });
+        return !!x;
+      });
+    } catch (e: any) { console.error(`[valueaqar] photo of project ${ext}: ${e?.code ?? e?.message ?? e}`); return false; }
+  }
+  /** with a unit's event: only a project that has no picture, once in ten minutes (a mall's units arrive by the hundred) */
+  async function missingPhoto(ext: string): Promise<boolean> {
+    const t = Date.now();
+    if (t - (photoTried.get(ext) ?? 0) < 600_000) return false;
+    photoTried.set(ext, t);
+    return projectPhoto(ext, true);
+  }
+
+  /**
+   * «مزامنة دلوقتي»: what already waits here comes in — projects not adopted yet, units stored but not in the inventory,
+   * pictures. By a person's click only (never a timer). `left`: projects not reached in the time; the next click goes on.
+   */
+  r.post('/integrations/valueaqar/resync', async (req) => {
+    const a = await admin(req);
+    if (!canSetup(a)) throw forbidden('المزامنة للإدارة بس');
+    const until = Date.now() + 15_000;
+    const all = (await db.query(`SELECT pp.id, pp.external_id FROM partner_projects pp LEFT JOIN project_images i ON i.project_id = pp.project_id
+        WHERE pp.source = 'valueaqar' AND pp.status IN ('new', 'adopted') ORDER BY (pp.status = 'new') DESC, (i.project_id IS NULL) DESC, i.updated_at`)).rows;
+    const out = { projects: 0, units: 0, photos: 0, left: 0 };
+    for (let i = 0; i < all.length; i += 4) {
+      if (Date.now() > until) { out.left = all.length - i; break; }
+      const some = all.slice(i, i + 4);
+      for (const x of some) {
+        await db.tx(async (q) => {
+          const pp = await one(q, `SELECT * FROM partner_projects WHERE id = $1 FOR UPDATE`, [x.id]);
+          if (await vaTwoWayInstalled(q)) await fromValueAqar(q);
+          const ad = pp ? await autoAdopt(q, pp) : null;
+          if (!ad) return;
+          if (pp.status === 'new') out.projects++;
+          out.units += await syncUnits(q, ad, { ext: '', before: null });
+        });
+      }
+      out.photos += (await Promise.all(some.map((x) => projectPhoto(String(x.external_id))))).filter(Boolean).length;
+    }
+    await audit(db, a.id, 'integration.resync', 'integration', null, undefined, out);
+    return ok(out);
+  });
 
   r.post('/integrations/projects/:id/adopt', async (req) => {
     const a = await admin(req);
@@ -974,26 +1116,16 @@ export const integrationsModule: Module = (r, { db, clock }) => {
         const name = (pp.name || `مشروع ${pp.external_id}`).slice(0, 120);
         const same = await one(q, `SELECT id FROM commission_projects WHERE lower(trim(name)) = lower(trim($1))`, [name]);
         if (same) pid = same.id;
-        else {
-          const dev = await resolveDeveloper(q, a, { developerName: pp.developer || 'فاليو عقار' });
-          // the office's usual percentages — editable later from the project
-          const p = as === 'marketing'
-            ? await one(q, `INSERT INTO commission_projects (name, total_pct, sales_pct, manager_pct, company_pct, created_by, kind, marketing_pct, developer_id)
-                VALUES ($1,3,0.2,0.1,2.7,$2,'marketing',0,$3) RETURNING id`, [name, a.id, dev?.id ?? null])
-            : await one(q, `INSERT INTO commission_projects (name, total_pct, sales_pct, manager_pct, company_pct, created_by, kind,
-                owner_name, owner_phone, contract_pct, installment_pct, marketing_pct, developer_id)
-                VALUES ($1,5,0.2,0.1,4.7,$2,'exclusive',$3,$4,3,0.5,0,$5) RETURNING id`,
-              [name, a.id, (dev?.owner_name || dev?.name || 'فاليو عقار').slice(0, 120), (dev?.phone || '-').slice(0, 30), dev?.id ?? null]);
-          pid = p.id;
-        }
+        else pid = await makeProject(q, pp, as, a.id);
       }
       await q.query(`UPDATE partner_projects SET status = 'adopted', project_id = $2, adopted_by = $3, updated_at = $4 WHERE id = $1`, [pp.id, pid, a.id, clock()]);
       if (await vaTwoWayInstalled(q)) await fromValueAqar(q);
       const units = await syncUnits(q, { ...pp, project_id: pid });
       await audit(q, a.id, 'integration.adopt', 'partner_project', pp.id, undefined, { as, projectId: pid, units });
-      return { projectId: pid, units };
+      return { projectId: pid, units, ext: String(pp.external_id) };
     });
-    return ok(out);
+    const { ext, ...shown } = out;
+    return ok({ ...shown, photo: await projectPhoto(ext) });
   });
 
   r.post('/integrations/projects/:id/ignore', async (req) => {
@@ -1153,10 +1285,10 @@ export const integrationsModule: Module = (r, { db, clock }) => {
       } else if (/unit|propert|listing|inventory/.test(table)) {
         if (!extId) throw invalid('الوحدة من غير id', { field: 'id' });
         const projectExt = String(rec.project_id ?? rec.compound_id ?? rec.projectId ?? '').slice(0, 80);
-        await db.tx(async (q) => {
+        const inProject = await db.tx(async (q) => {
           const twoWay = await vaTwoWayInstalled(q);
           if (twoWay) await fromValueAqar(q);
-          const before = twoWay ? await one(q, `SELECT data FROM partner_units WHERE source = 'valueaqar' AND external_id = $1`, [extId]) : null;
+          const before = await one(q, `SELECT data, deleted FROM partner_units WHERE source = 'valueaqar' AND external_id = $1 FOR UPDATE`, [extId]);
           await q.query(`INSERT INTO partner_units (source, external_id, external_project_id, data, deleted, received_at, updated_at)
               VALUES ('valueaqar',$1,$2,$3,$4,$5,$5)
               ON CONFLICT (source, external_id) DO UPDATE SET
@@ -1186,15 +1318,20 @@ export const integrationsModule: Module = (r, { db, clock }) => {
             }
           }
           const u = await one(q, `SELECT external_project_id FROM partner_units WHERE source = 'valueaqar' AND external_id = $1`, [extId]);
-          const pp = await one(q, `SELECT * FROM partner_projects WHERE source = 'valueaqar' AND external_id = $1 AND status = 'adopted'`, [u?.external_project_id ?? projectExt]);
-          if (pp) await syncUnits(q, pp);
+          // one event of a project at a time (a mall's units arrive together): the lock is its row
+          const pp = await one(q, `SELECT * FROM partner_projects WHERE source = 'valueaqar' AND external_id = $1 AND status IN ('new', 'adopted') FOR UPDATE`, [u?.external_project_id ?? projectExt]);
+          const ad = pp ? await autoAdopt(q, pp) : null;
+          if (ad) await syncUnits(q, ad, { ext: extId, before });
+          return ad ? String(ad.external_id) : '';
         });
-        result = { unit: extId, autoImported: await autoImport(Date.now() + 12_000).catch(() => 0) };
-      } else if (/project|compound|development/.test(table)) {
+        result = { unit: extId, autoImported: inProject ? 0 : await autoImport(Date.now() + 12_000).catch(() => 0) };
+        if (inProject) await missingPhoto(inProject);
+      } else if (/project|compound|development|mall/.test(table)) {
         if (!extId) throw invalid('المشروع من غير id', { field: 'id' });
-        await db.tx(async (q) => {
+        const adopted = await db.tx(async (q) => {
           const twoWay = await vaTwoWayInstalled(q);
           if (twoWay) await fromValueAqar(q);
+          const was = await one(q, `SELECT name, developer FROM partner_projects WHERE source = 'valueaqar' AND external_id = $1 FOR UPDATE`, [extId]);
           await q.query(`INSERT INTO partner_projects (source, external_id, name, developer, location, data, status, received_at, updated_at)
               VALUES ('valueaqar',$1,$2,$3,$4,$5,$6,$7,$7)
               ON CONFLICT (source, external_id) DO UPDATE SET name = EXCLUDED.name, developer = EXCLUDED.developer, location = EXCLUDED.location,
@@ -1203,14 +1340,35 @@ export const integrationsModule: Module = (r, { db, clock }) => {
             [extId, pick(rec, ['name', 'title', 'project_name', 'name_ar']).slice(0, 160), pick(rec, ['developer', 'developer_name', 'company', 'developer_title']).slice(0, 160),
              pick(rec, ['location', 'city', 'area', 'address', 'region']).slice(0, 160), JSON.stringify(rec), type === 'DELETE' ? 'deleted' : 'new', now]);
           const nm = pick(rec, ['name', 'title', 'project_name', 'name_ar']).trim().slice(0, 120);
-          if (twoWay && type !== 'DELETE' && nm.length >= 2) {
+          // renamed there (an event about anything else leaves the name the office gave it here)
+          if (twoWay && type !== 'DELETE' && nm.length >= 2 && nm !== String(was?.name ?? '').trim().slice(0, 120)) {
             await q.query(`UPDATE commission_projects c SET name = $2 FROM partner_projects pp
                 WHERE pp.source = 'valueaqar' AND pp.external_id = $1 AND pp.status = 'adopted' AND c.id = pp.project_id AND c.name <> $2
                   AND NOT EXISTS (SELECT 1 FROM commission_projects o WHERE o.id <> c.id AND lower(trim(o.name)) = lower(trim($2)))`, [extId, nm]);
           }
+          const pp = await one(q, `SELECT * FROM partner_projects WHERE source = 'valueaqar' AND external_id = $1 FOR UPDATE`, [extId]);
+          if (type === 'DELETE') {
+            // removed there → archived here (it can be restored) — never one with a reservation or money on it
+            if (pp.project_id && !(await projectInUse(q, pp.project_id)) && !(await one(q, `SELECT 1 FROM ex_units u WHERE u.project_id = $1 LIMIT 1`, [pp.project_id]))
+              && (await q.query(`UPDATE commission_projects SET status = 'archived', updated_at = now() WHERE id = $1 AND status NOT IN ('archived', 'merged')`, [pp.project_id])).rowCount) {
+              await audit(q, null, 'exclusive.project.archive', 'commission_project', pp.project_id, undefined, { status: 'archived', from: 'valueaqar' });
+            }
+            return false;
+          }
+          const ad = await autoAdopt(q, pp);
+          if (!ad) return false;
+          // the developer named (or changed) there after the project came in
+          if (was && pp.developer.trim().length >= 2 && pp.developer !== was.developer && ad === pp) {
+            const p = await one(q, `SELECT id, created_by FROM commission_projects WHERE id = $1 AND kind = 'marketing'`, [ad.project_id]);
+            const dev = p ? await resolveDeveloper(q, { id: p.created_by } as any, { developerName: pp.developer.trim().slice(0, 120) }) : null;
+            if (dev) await q.query(`UPDATE commission_projects SET developer_id = $2, updated_at = now() WHERE id = $1`, [p!.id, dev.id]);
+          }
+          await syncUnits(q, ad, { ext: '', before: null });
+          return true;
         });
-        result = { project: extId };
+        result = { project: extId, adopted, photo: adopted && await projectPhoto(extId) };
       } else {
+        console.warn(`[valueaqar] skipped: table ${table.slice(0, 60) || '?'}`);
         return ok({ ok: true, skipped: `table ${table || '?'}` });
       }
       await db.query(`UPDATE integrations SET last_at = $1, last_error = '' WHERE source = 'valueaqar'`, [now]);

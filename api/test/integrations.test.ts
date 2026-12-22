@@ -51,12 +51,12 @@ test('Value Aqar: the key; an inquiry is a lead on the «فاليو عقار» c
   assert.equal(again.body.duplicate, true);
 });
 
-test('Value Aqar: projects come into «المشاريع الواردة»; only an adopted one comes in, with its units kept in sync', async () => {
+test('Value Aqar: a project comes in by itself (2026-12-22) with its units kept in sync; an ignored one stays out', async () => {
   assert.equal((await hook({ type: 'INSERT', table: 'projects', record: { id: 'p9', name: 'كمبوند الواحة', developer_name: 'مطور الواحة', city: 'العاشر' } })).status, 200);
   assert.equal((await hook({ type: 'INSERT', table: 'units', record: { id: 'u1', project_id: 'p9', unit_number: 'A-1', area: '120', price: '2,400,000', type: 'شقة' } })).status, 200);
-  assert.equal((await h.db.query(`SELECT count(*)::int AS n FROM ex_inventory WHERE external_ref IS NOT NULL`)).rows[0].n, 0, 'nothing until it is adopted');
+  assert.equal((await h.db.query(`SELECT count(*)::int AS n FROM ex_inventory WHERE external_ref IS NOT NULL`)).rows[0].n, 1, 'in by itself');
   const pp = (await h.call(c.t.acc, 'GET', '/integrations')).body.projects.find((x: any) => x.externalId === 'p9');
-  assert.equal(pp.status, 'new');
+  assert.equal(pp.status, 'adopted');
   assert.equal(pp.units, 1);
   const ad = await h.call(c.t.acc, 'POST', `/integrations/projects/${pp.id}/adopt`, { as: 'marketing' });
   assert.equal(ad.status, 200, JSON.stringify(ad.body));
@@ -72,9 +72,11 @@ test('Value Aqar: projects come into «المشاريع الواردة»; only a
   inv = (await h.db.query(`SELECT unit_no, unit_price, active FROM ex_inventory WHERE project_id = $1 ORDER BY unit_no`, [proj.id])).rows;
   assert.deepEqual(inv.map((x) => [x.unit_no, Number(x.unit_price), x.active]), [['A-1', 2500000, true], ['A-2', 3000000, false]]);
   // another project is ignored → nothing comes in
-  await hook({ type: 'INSERT', table: 'projects', record: { id: 'p10', name: 'مشروع مش بتاعنا' } });
+  await h.db.query(`INSERT INTO partner_projects (source, external_id, name, status) VALUES ('valueaqar', 'p10', 'مشروع مش بتاعنا', 'new')`);
   const p10 = (await h.call(c.t.acc, 'GET', '/integrations')).body.projects.find((x: any) => x.externalId === 'p10');
   assert.equal((await h.call(c.t.acc, 'POST', `/integrations/projects/${p10.id}/ignore`, {})).status, 200);
+  await hook({ type: 'UPDATE', table: 'projects', record: { id: 'p10', name: 'مشروع مش بتاعنا' } });
+  await hook({ type: 'INSERT', table: 'units', record: { id: 'u10', project_id: 'p10', unit_number: 'Z', price: '1' } });
   assert.equal((await h.db.query(`SELECT count(*)::int AS n FROM commission_projects WHERE name = 'مشروع مش بتاعنا'`)).rows[0].n, 0);
 });
 
