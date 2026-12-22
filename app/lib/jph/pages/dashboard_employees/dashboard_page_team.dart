@@ -72,6 +72,9 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
   late AudioPlayer _audioPlayer;
   bool _cameraInUse = false;
 
+  /// what the fingerprint circle shows during and after a punch (null = the plain button)
+  final _punch = ValueNotifier<PunchStatus?>(null);
+
   /// Retains the approved capture so a retry after a failed upload or check-in
   /// resends the same bytes with the same `uploadId` instead of forcing a new
   /// photo. Held in State, so a rebuild does not lose it.
@@ -208,6 +211,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
     _updateTimer?.cancel();
     _breakAlertTimer?.cancel();
     _forceCloseCamera();
+    _punch.dispose();
     _audioPlayer.dispose();
     liveWorkTimeN.dispose();
     liveBreakTimeN.dispose();
@@ -665,7 +669,12 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
     }
   }
 
-  void setTab(DashMode m) => setState(() => mode = m);
+  void setTab(DashMode m) {
+    // the circle is busy with a punch: its result belongs to this tab
+    if (_punch.value?.phase == PunchPhase.scanning) return;
+    _punch.value = null;
+    setState(() => mode = m);
+  }
 
   /// a swipe on the attendance box: the next / previous tab, the way the finger went (like the bar above)
   void _swipeTabs(DragEndDetails d) {
@@ -677,7 +686,15 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
     if (i >= 0 && i < order.length) setTab(order[i]);
   }
 
-  Future<void> onFingerSuccess() async {
+  /// the green circle for a moment, then the button is itself again
+  void _punchDone(PunchStatus done) {
+    _punch.value = done;
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted && _punch.value == done) _punch.value = null;
+    });
+  }
+
+  Future<void> onFingerSuccess({bool sendAnyway = false}) async {
     final currentContext = context;
     final config = _getFingerConfig(currentContext);
 
@@ -722,10 +739,13 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
 
       if (mode == DashMode.check) {
         // the location check first (several readings, settled, judged against the office — LocationGate)
-        if (!PlatformInfo.isWindows) {
-          final gate = await LocationGate.run(currentContext);
-          if (!gate.go || !mounted) {
-            _cameraInUse = false;
+        final checkingOut = checkedIn;
+        _punch.value = PunchStatus.scanning(checkingOut ? 'جاري تسجيل الانصراف' : 'جاري تسجيل الحضور');
+        if (!PlatformInfo.isWindows && !sendAnyway) {
+          final gate = await LocationGate.run();
+          if (!mounted) return;
+          if (!gate.go) {
+            _punch.value = LocationGate.failure(context, gate.report!, sendAnyway: () => onFingerSuccess(sendAnyway: true));
             return;
           }
         }
@@ -748,6 +768,18 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
           final loc = await _cameraService.currentLocation();
           res = await DashboardApi.checkIn(widget.uid, widget.name, image: '', location: loc);
         }
+        if (!mounted) return;
+        // the result shows in the circle itself
+        if (res["success"] == true) {
+          _punchDone(PunchStatus.success(checkingOut ? 'تم تسجيل الانصراف' : 'تم تسجيل الحضور', subtitle: res["message"]?.toString()));
+          // Confirmed success: the photo is attached server-side, so the retained
+          // capture is spent and must not be reused for a later check-in.
+          _pendingCaptures.clear();
+          await Future.wait([loadToday(), loadMonth()]);
+        } else {
+          _punch.value = PunchStatus.error('${res["message"] ?? AppLocalizations.of(currentContext, 'operation_failed')}');
+        }
+        return;
       } else if (mode == DashMode.breakTime && checkedIn) {
         if (dayFinished) {
           ScaffoldMessenger.of(currentContext).showSnackBar(
@@ -784,10 +816,6 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
       }
 
       if (res["success"] == true) {
-        // Confirmed success: the photo is attached server-side, so the retained
-        // capture is spent and must not be reused for a later check-in.
-        if (mode == DashMode.check) _pendingCaptures.clear();
-
         await Future.wait([loadToday(), loadMonth()]);
 
         ScaffoldMessenger.of(currentContext).showSnackBar(
@@ -806,6 +834,10 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
       }
     } catch (e) {
       if (!mounted) return;
+      if (_punch.value?.phase == PunchPhase.scanning) {
+        _punch.value = PunchStatus.error("${AppLocalizations.of(currentContext, 'error_occurred')}: $e");
+        return;
+      }
       ScaffoldMessenger.of(currentContext).showSnackBar(
         SnackBar(
           content: Text("${AppLocalizations.of(currentContext, 'error_occurred')}: ${e.toString()}"),
@@ -814,6 +846,8 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
       );
     } finally {
       _cameraInUse = false;
+      // cancelled on the way (e.g. the selfie): the plain button again
+      if (mounted && _punch.value?.phase == PunchPhase.scanning) _punch.value = null;
     }
   }
 
@@ -1057,6 +1091,7 @@ class _DashboardPageTeamState extends State<DashboardPageTeam>
                                   ),
                                   config: _getFingerConfig(context),
                                   onSuccess: onFingerSuccess,
+                                  status: _punch,
                                 ),
                               ],
                             ),

@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/rendering.dart';
 import '../../widgets/glass_ui.dart';
@@ -36,14 +37,39 @@ class FingerUiConfig {
   }
 }
 
+enum PunchPhase { scanning, success, error }
+
+/// What the fingerprint circle shows while a punch is made and after it (2026-12-22, owner: in the circle itself, in
+/// place of the pop-up). null = the plain button.
+class PunchStatus {
+  final PunchPhase phase;
+  final String title;
+
+  /// the line under the title (null = the button's own)
+  final String? subtitle;
+
+  /// one small button under an error (e.g. open the location settings)
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const PunchStatus.scanning(this.title)
+      : phase = PunchPhase.scanning, subtitle = null, actionLabel = null, onAction = null;
+  const PunchStatus.success(this.title, {this.subtitle})
+      : phase = PunchPhase.success, actionLabel = null, onAction = null;
+  const PunchStatus.error(this.title, {this.actionLabel, this.onAction})
+      : phase = PunchPhase.error, subtitle = null;
+}
+
 class AnimatedFingerprintAction extends StatefulWidget {
   final FingerUiConfig config;
   final Future<void> Function() onSuccess;
+  final ValueListenable<PunchStatus?>? status;
 
   const AnimatedFingerprintAction({
     super.key,
     required this.config,
     required this.onSuccess,
+    this.status,
   });
 
   @override
@@ -116,7 +142,9 @@ class _AnimatedFingerprintActionState extends State<AnimatedFingerprintAction>
   }
 
   void _onTapDown(TapDownDetails details) {
-    if (widget.config.disabled || _isPressed) return;
+    // while a punch is being made, and while its success shows: a second press would be the check-out
+    final phase = widget.status?.value?.phase;
+    if (widget.config.disabled || _isPressed || phase == PunchPhase.scanning || phase == PunchPhase.success) return;
 
     setState(() {
       _isPressed = true;
@@ -136,11 +164,22 @@ class _AnimatedFingerprintActionState extends State<AnimatedFingerprintAction>
 
   @override
   Widget build(BuildContext context) {
+    final status = widget.status;
+    if (status == null) return _content(context, null);
+    return ValueListenableBuilder<PunchStatus?>(valueListenable: status, builder: (context, st, _) => _content(context, st));
+  }
+
+  Widget _content(BuildContext context, PunchStatus? st) {
     final c = widget.config;
-    final disabled = c.disabled;
+    final scanning = st?.phase == PunchPhase.scanning;
+    final success = st?.phase == PunchPhase.success;
+    final error = st?.phase == PunchPhase.error;
+    // the day is refreshed as soon as the punch is recorded (the button may be disabled by then): the result still shows
+    final disabled = c.disabled && st == null;
+    final pressed = _isPressed && !disabled && !scanning && !success;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final primaryColor = disabled ? Ar.grey : c.color;
+    final primaryColor = disabled ? Ar.grey : (success ? Ar.green : c.color);
     final circleColor = primaryColor.withOpacity(0.2);
 
     return Column(
@@ -173,7 +212,7 @@ class _AnimatedFingerprintActionState extends State<AnimatedFingerprintAction>
                     painter: _FingerprintCirclePainter(
                       progress: _animation.value,
                       color: primaryColor,
-                      isPressed: _isPressed && !disabled,
+                      isPressed: pressed,
                     ),
                   );
                 },
@@ -196,15 +235,22 @@ class _AnimatedFingerprintActionState extends State<AnimatedFingerprintAction>
                     ),
                   ],
                 ),
-                child: Icon(
-                  Icons.fingerprint,
-                  size: 60,
-                  color: primaryColor,
-                ),
+                alignment: Alignment.center,
+                child: scanning
+                    ? null
+                    : success
+                        ? _FingerprintDone(color: primaryColor)
+                        : Icon(
+                            Icons.fingerprint,
+                            size: 60,
+                            color: primaryColor,
+                          ),
               ),
 
+              if (scanning) _ScanRing(color: primaryColor),
+
               // الدائرة الداخلية المتحركة
-              if (_isPressed && !disabled)
+              if (pressed)
                 AnimatedBuilder(
                   animation: _animation,
                   builder: (context, child) {
@@ -235,26 +281,119 @@ class _AnimatedFingerprintActionState extends State<AnimatedFingerprintAction>
 
         // النص أسفل البصمة
         const SizedBox(height: 16),
-        Text(
-          c.title,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-            color: disabled ? Colors.black38 : c.color,
+        Semantics(
+          liveRegion: st != null,
+          child: Text(
+            st?.title ?? c.title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: error ? 14 : 16,
+              color: disabled ? Colors.black38 : (error ? Ar.red : primaryColor),
+            ),
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          disabled ? "غير متاح الآن" : c.subtitle,
-          style: TextStyle(
-            fontSize: 13,
-            color: disabled ? Colors.black38 : Ar.grey.shade600,
+        if (st?.onAction != null)
+          TextButton(onPressed: st!.onAction, child: Text(st.actionLabel ?? ''))
+        else
+          Text(
+            disabled ? "غير متاح الآن" : (st?.subtitle ?? c.subtitle),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: disabled ? Colors.black38 : Ar.grey.shade600,
+            ),
           ),
-        ),
       ],
     );
   }
+}
+
+/// While the punch is checked: a beam going round the circle, and the checks' names one after the other inside it.
+class _ScanRing extends StatefulWidget {
+  final Color color;
+  const _ScanRing({required this.color});
+
+  @override
+  State<_ScanRing> createState() => _ScanRingState();
+}
+
+class _ScanRingState extends State<_ScanRing> with SingleTickerProviderStateMixin {
+  static const _words = ['Scan', 'DDNS', 'WiFi', 'GPS'];
+
+  // one round of the four words; the beam goes round twice in it
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) {
+          final word = _words[(_c.value * _words.length).floor() % _words.length];
+          return Stack(alignment: Alignment.center, children: [
+            Transform.rotate(
+              angle: 4 * pi * _c.value,
+              child: CustomPaint(size: const Size(140, 140), painter: _BeamPainter(widget.color)),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 150),
+              child: Text(
+                word,
+                key: ValueKey(word),
+                style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: widget.color),
+              ),
+            ),
+          ]);
+        },
+      );
+}
+
+class _BeamPainter extends CustomPainter {
+  final Color color;
+  const _BeamPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromCircle(center: size.center(Offset.zero), radius: size.width / 2 - 3);
+    // a tail fading in to a bright head
+    final shader = SweepGradient(colors: [color.withOpacity(0), color], stops: const [0, 0.45]).createShader(rect);
+    Paint beam(double width) => Paint()
+      ..shader = shader
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width;
+    const sweep = 2 * pi * 0.45;
+    canvas.drawArc(rect, 0, sweep, false, beam(9)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+    canvas.drawArc(rect, 0, sweep, false, beam(4));
+  }
+
+  @override
+  bool shouldRepaint(covariant _BeamPainter old) => old.color != color;
+}
+
+/// The fingerprint with a check mark in its middle.
+class _FingerprintDone extends StatelessWidget {
+  final Color color;
+  const _FingerprintDone({required this.color});
+
+  @override
+  Widget build(BuildContext context) => Stack(alignment: Alignment.center, children: [
+        ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => const RadialGradient(
+            colors: [Colors.transparent, Colors.transparent, Colors.white],
+            stops: [0, 0.46, 0.54],
+          ).createShader(r),
+          child: Icon(Icons.fingerprint, size: 60, color: color),
+        ),
+        Icon(Icons.check_rounded, size: 28, color: color),
+      ]);
 }
 
 class _FingerprintCirclePainter extends CustomPainter {

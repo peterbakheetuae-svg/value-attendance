@@ -4935,4 +4935,13 @@ const Map<String, String> uiEn = {
   'عقارات': 'Properties',
   'مش مربوط بسيلز': 'Not linked to a salesperson',
   'اعتماد المشروع بيستورده بكل وحداته، والوحدات بتفضل متزامنة مع فاليو عقار.': 'Approving a project imports it with all its units, kept in sync with Value Aqar.',
+  'جاري تسجيل الحضور': 'Checking in',
+  'جاري تسجيل الانصراف': 'Checking out',
+  'تم تسجيل الحضور': 'Checked in',
+  'تم تسجيل الانصراف': 'Checked out',
+  'إنت بره المكتب — بعيد {0} متر': 'You\'re outside the office — {0} meters away',
+  'افتح إعدادات الموقع': 'Open location settings',
+  'افتح إعدادات التطبيق': 'Open app settings',
+  'سجّل برضه': 'Record anyway',
+  'تفاصيل': 'Details',
 };
