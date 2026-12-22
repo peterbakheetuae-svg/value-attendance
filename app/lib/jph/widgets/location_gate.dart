@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Text;
 import 'package:geolocator/geolocator.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
@@ -12,6 +13,16 @@ import 'glass_ui.dart';
 /// in plain Arabic with what to do. Returns the report to send, or null when the employee cancelled / the phone can't
 /// give a location. The server still decides — under «monitor» the employee may send a doubtful reading anyway (it is
 /// recorded as doubtful), under «enforce» only a retry is offered.
+/// Whether the phone lets the punch go on to the server. 2026-12-22: in a browser (no Wi-Fi to read, a weak GPS
+/// indoors) a doubtful or missing reading goes on too — the server decides with the office's own network (its DDNS
+/// name, api/src/lib/office-ip.ts) and refuses with its own message otherwise; only a fake / frozen reading stops here.
+bool gateLetsThrough(FixState s, {required bool checkOut, required bool web}) =>
+    s == FixState.verified ||
+    s == FixState.noOffice ||
+    s == FixState.wifi ||
+    (checkOut && (s == FixState.outside || s == FixState.uncertain)) ||
+    (web && s != FixState.mocked && s != FixState.suspicious);
+
 class LocationGate {
   LocationGate._();
 
@@ -94,11 +105,7 @@ class _GateDialogState extends State<_GateDialog> {
   }
 
   /// a check-out never depends on the office: outside / uncertain is fine there, only the reading's quality counts
-  bool _ok(FixReport r) =>
-      r.state == FixState.verified ||
-      r.state == FixState.noOffice ||
-      r.state == FixState.wifi ||
-      (widget.checkOut && (r.state == FixState.outside || r.state == FixState.uncertain));
+  bool _ok(FixReport r) => gateLetsThrough(r.state, checkOut: widget.checkOut, web: kIsWeb);
 
   (IconData, Color) _look(FixState s) => switch (s) {
         FixState.verified || FixState.noOffice => (Icons.verified_rounded, Ar.green),
@@ -133,7 +140,7 @@ class _GateDialogState extends State<_GateDialog> {
           : Column(mainAxisSize: MainAxisSize.min, children: [
               Icon(_look(r.state).$1, color: _look(r.state).$2, size: 54),
               const SizedBox(height: 10),
-              Text(_ok(r) && r.state != FixState.verified && r.state != FixState.noOffice && r.state != FixState.wifi ? 'تم أخذ الموقع ✅' : r.state.message,
+              Text(_ok(r) && r.state != FixState.verified && r.state != FixState.noOffice && r.state != FixState.wifi ? (kIsWeb ? 'بنتحقق من شبكة المكتب…' : 'تم أخذ الموقع ✅') : r.state.message,
                   textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               if (r.fix != null) ...[
                 const SizedBox(height: 8),
