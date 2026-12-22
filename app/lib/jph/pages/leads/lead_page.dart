@@ -508,7 +508,7 @@ class _LeadPageState extends State<LeadPage> {
           // a marketing company reads the lead only; the form is every employee's (as in «استمارات»)
           if (!AppNav.partner)
             _wideBtn(isDark, tr('استمارة تعارف'), Icons.person_search_rounded,
-                () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClientIntroPage(clientName: '${l['fullName'] ?? ''}', phone: phone)))),
+                () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClientIntroPage(clientName: '${l['fullName'] ?? ''}', phone: phone, leadId: '${l['id']}')))),
         ]),
         // ------------------------------------------------ G. the next follow-up
         if (l['pending'] == true || l['overdue'] == true) ...[

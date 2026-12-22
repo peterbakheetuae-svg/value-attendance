@@ -243,6 +243,9 @@ const custodyHtml = (laptop: boolean) => {
 };
 const C = (group: string, key: string, labelAr: string, description: string, format: FieldFormat = 'text') =>
   D(group, key, labelAr, format, 'الاستمارة المحفوظة', description);
+/** a field of the client's lead (the group «lead» of client_intro) — read when the form is printed (forms.ts leadFields) */
+const L = (key: string, labelAr: string, description: string, format: FieldFormat = 'text') =>
+  D('lead', key, labelAr, format, 'الليدز ← العميل بنفس رقم التليفون', `${description} (فاضي لو العميل مش في الليدز)`);
 const TICK = (group: string, key: string, labelAr: string) => C(group, key, labelAr, `☑ لو متعلم عليها في الاستمارة، وإلا ☐`);
 const custodyFields = (laptop: boolean) => [
   C('employee', 'employee_name', 'اسم الموظف', 'الموظف اللي استلم العهدة'),
@@ -583,7 +586,8 @@ export const APP_DOC_TYPES: AppDocType[] = [
     key: 'client_intro', nameAr: 'استمارة بيانات وتعارف العميل', nameEn: 'Client introduction form',
     categoryAr: 'المبيعات', categoryEn: 'Sales',
     printedFrom: 'الاستمارات ← استمارة تعارف ← طباعة', printPerm: null,
-    groups: [{ key: 'form', nameAr: 'الاستمارة' }, { key: 'client', nameAr: 'بيانات العميل' }, { key: 'property', nameAr: 'نوع العقار' }],
+    groups: [{ key: 'form', nameAr: 'الاستمارة' }, { key: 'client', nameAr: 'بيانات العميل' }, { key: 'property', nameAr: 'نوع العقار' },
+      { key: 'lead', nameAr: 'بيانات العميل في الليدز' }],
     fields: [
       C('form', 'date', 'التاريخ', 'تاريخ الاستمارة', 'date'), C('form', 'sales_name', 'اسم مسؤول المبيعات', 'مسؤول المبيعات'),
       C('client', 'client_name', 'اسم العميل', 'اسم العميل'), C('client', 'phone', 'رقم الهاتف', 'رقم الهاتف'),
@@ -591,10 +595,21 @@ export const APP_DOC_TYPES: AppDocType[] = [
       C('client', 'residence', 'محل الإقامة', 'محل الإقامة'),
       TICK('property', 'pt_residential', 'سكني'), TICK('property', 'pt_commercial', 'تجاري'), TICK('property', 'pt_administrative', 'إداري'),
       TICK('property', 'pt_medical', 'طبي'), TICK('property', 'pt_operational', 'تشغيل'), TICK('property', 'pt_other', 'أخرى'),
-      C('property', 'property_other', 'نوع آخر', 'النوع لو «أخرى»')],
+      C('property', 'property_other', 'نوع آخر', 'النوع لو «أخرى»'),
+      L('lead_project', 'المشروع', 'المشروع (أو العقار) المهتم بيه'), L('lead_unit', 'الوحدة المحجوزة', 'رقم الوحدة لو حجز'),
+      L('lead_channel', 'القناة', 'جه منين (فيسبوك، ترشيح …)'), L('lead_campaign', 'الحملة', 'اسم الحملة'),
+      L('lead_ref', 'رقم العميل', 'رقم الليد في النظام'), L('lead_kind', 'نوع الليد', 'جديد / مكالمات باردة'),
+      L('lead_stage', 'المرحلة', 'مرحلة العميل يوم الطباعة'), L('lead_rating', 'التقييم', 'ساخن / دافي / بارد'),
+      L('lead_budget', 'الميزانية', 'ميزانية العميل', 'money'), L('lead_email', 'الإيميل', 'إيميل العميل'),
+      L('lead_extra_phones', 'أرقام تانية', 'أرقام العميل الإضافية'), L('lead_sales', 'السيلز المسؤول عن العميل', 'السيلز اللي العميل متوزع عليه'),
+      L('lead_created', 'تاريخ دخول العميل', 'يوم ما العميل اتسجل', 'date'), L('lead_next', 'المتابعة الجاية', 'معاد المتابعة الجاية', 'date'),
+      L('lead_last_comment', 'آخر تعليق', 'آخر تعليق على العميل'), L('lead_notes', 'ملاحظات العميل', 'الملاحظات المكتوبة على العميل')],
     derived: {},
     sample: { date: '2026-12-01', sales_name: 'محمود السيد', client_name: 'خالد إبراهيم', phone: '01000000000', whatsapp: '01000000000', job: 'مهندس',
-      residence: 'التجمع الخامس', pt_residential: '☑', pt_commercial: '☐', pt_administrative: '☐', pt_medical: '☐', pt_operational: '☐', pt_other: '☐' },
+      residence: 'التجمع الخامس', pt_residential: '☑', pt_commercial: '☐', pt_administrative: '☐', pt_medical: '☐', pt_operational: '☐', pt_other: '☐',
+      lead_project: 'برج النخيل', lead_unit: 'A-12', lead_channel: 'فيسبوك', lead_campaign: 'حملة ديسمبر', lead_ref: '1250', lead_kind: 'جديد', lead_stage: 'مهتم',
+      lead_rating: 'ساخن', lead_budget: 3000000, lead_email: 'client@example.com', lead_extra_phones: '01100000000', lead_sales: 'محمود السيد',
+      lead_created: '2026-11-25', lead_next: '2026-12-05', lead_last_comment: 'عايز معاينة الأسبوع الجاي', lead_notes: 'بيدور على دور أول' },
     html: CLIENT_INTRO_HTML, page: { ...PAGE(18, 18), fontSize: 14, lineHeight: 1.7 },
   },
   {

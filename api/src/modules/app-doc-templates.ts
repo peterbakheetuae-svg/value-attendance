@@ -94,7 +94,8 @@ async function auditEdit(q: Q, a: Actor, key: string, after: Record<string, unkn
 
 /** a stable hash of what a printed document is: its type, its record and its values */
 function hashOf(t: AppDocType, source: string, values: Record<string, unknown>) {
-  const sorted = Object.keys(values).sort().map((k) => [k, values[k]]);
+  // the lead's fields (added later to client_intro) count only when filled: a form issued before them keeps its hash
+  const sorted = Object.keys(values).filter((k) => values[k] !== null || !k.startsWith('lead_')).sort().map((k) => [k, values[k]]);
   return createHash('sha256').update(JSON.stringify([t.key, source, sorted])).digest('hex');
 }
 

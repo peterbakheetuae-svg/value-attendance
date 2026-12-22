@@ -66,3 +66,14 @@ test('in قوالب مستندات التطبيق: the original\'s wording, its 
   const g = await h.call(c.t.owner, 'GET', '/doc-templates/confidentiality');
   assert.equal(g.status, 200, JSON.stringify(g.body));
 });
+
+test('prefill brings the national ID kept on the employee\'s page (Latin digits) — only to who may see his contact details', async () => {
+  await h.db.query(`UPDATE employees SET legacy_fields = legacy_fields || '{"nationalIdNo":"٢٩٠٠١٠١ ١٢٣٤٥٦٧"}' WHERE id = $1`, [c.ids.e1]);
+  const get = async (id: string) => (await h.call(c.t.hr, 'GET', `/forms/confidentiality/prefill/${id}`)).body.prefill.nationalId;
+  assert.equal(await get(c.ids.e1), '29001011234567');
+  assert.equal(await get(c.ids.e2), '', 'none kept: typed by hand as before');
+  // HR without «عرض بيانات التواصل» / read_all: the form still opens, the ID stays hidden
+  await h.db.query(`INSERT INTO employee_permissions (employee_id, perm_key, allow) SELECT $1, k, false FROM unnest(ARRAY['employee.view_contact','employee.read_all']) k
+                     WHERE EXISTS (SELECT 1 FROM permissions p WHERE p.key = k) ON CONFLICT (employee_id, perm_key) DO UPDATE SET allow = false`, [c.ids.hr]);
+  assert.equal(await get(c.ids.e1), '');
+});
