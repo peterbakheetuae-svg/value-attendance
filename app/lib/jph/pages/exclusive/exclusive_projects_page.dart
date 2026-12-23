@@ -366,24 +366,7 @@ class _Terms {
       note = TextEditingController();
   DateTime first = DateTime.now().add(const Duration(days: 90));
 
-  /// the reservation's form: its cash discount follows what is really paid in cash at the contract (as the server does)
-  final Map<String, dynamic> form;
-  _Terms([this.form = const {}]);
-
-  num get _down => num.tryParse(down.text.replaceAll(',', '')) ?? 0;
-
-  /// the cash discount at the contract: a % of the money paid in cash (the whole price / the down payment), or the agreed amount
-  num get discount {
-    final list = _n(form['listPrice']);
-    if (list <= 0) return 0;
-    if (form['cashDiscountPct'] == null) return _n(form['cashDiscountAmount']);
-    final paid = type == 'cash' ? list : (_down > list ? list : _down);
-    return (paid * _n(form['cashDiscountPct'])).round() / 100;
-  }
-
-  List<Widget> fields(BuildContext context, bool isDark, StateSetter set, {required num? price, num deposit = 0}) {
-    if (_n(form['listPrice']) > 0) price = _n(form['listPrice']) - discount;
-    return [
+  List<Widget> fields(BuildContext context, bool isDark, StateSetter set, {required num? price, num deposit = 0}) => [
         if (deposit > 0)
           Container(
             padding: const EdgeInsets.all(12),
@@ -415,14 +398,6 @@ class _Terms {
                     style: TextStyle(fontWeight: FontWeight.w800, color: d >= deposit ? Ar.green : Ar.red));
               },
             ),
-          if (_n(form['listPrice']) > 0)
-            AnimatedBuilder(
-              animation: down,
-              builder: (_, __) => _down <= 0 ? const SizedBox.shrink() : Column(children: [
-                _kv(isDark, 'خصم الكاش', _money(discount), color: Ar.green),
-                _kv(isDark, 'المتبقي للأقساط', _money(_n(form['listPrice']) - discount - _down)),
-              ]),
-            ),
           JphUi.input(isDark: isDark, label: 'عدد الأقساط', controller: count, number: true, icon: Icons.format_list_numbered_rounded),
           JphUi.input(isDark: isDark, label: 'كل كام شهر', controller: every, number: true, icon: Icons.event_repeat_rounded),
           JphUi.picker(
@@ -434,7 +409,6 @@ class _Terms {
           ),
         ],
       ];
-  }
 
   Map<String, dynamic> body() {
     final f = '${first.year}-${first.month.toString().padLeft(2, '0')}-${first.day.toString().padLeft(2, '0')}';
@@ -489,7 +463,6 @@ class _ResForm {
     payType = f['plannedPaymentType'] == 'cash' ? 'cash' : 'installments';
     discPct = f['cashDiscountPct'] != null || _n(f['cashDiscountAmount']) <= 0;
     cashDisc.text = f['cashDiscountPct'] != null ? '${f['cashDiscountPct']}' : (_n(f['cashDiscountAmount']) > 0 ? '${f['cashDiscountAmount']}' : '');
-    _askedPay = cashDisc.text.isNotEmpty; // so that clearing the discount is sent too
     everyMonths = int.tryParse('${f['plannedEveryMonths'] ?? ''}');
     downDue = DateTime.tryParse('${f['downPaymentDue'] ?? ''}');
     paidOn = DateTime.tryParse('${f['depositPaidOn'] ?? ''}');
@@ -508,18 +481,11 @@ class _ResForm {
   static num? _num(TextEditingController c) => num.tryParse(c.text.replaceAll(',', '').trim());
   static String _iso(DateTime? d) => d == null ? '' : '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-  /// the money paid in cash, which the cash discount is on: the whole price (كاش) or the agreed down payment (تقسيط)
-  num paidCash(num list) {
-    if (payType == 'cash') return list;
-    final v = _num(plannedDown) ?? 0;
-    return downPct ? (list * v).round() / 100 : v;
-  }
-
-  /// the cash discount as an amount
+  /// the cash discount as an amount (0 for تقسيط)
   num cashDiscount(num? list) {
-    if (list == null) return 0;
+    if (payType != 'cash' || list == null) return 0;
     final v = _num(cashDisc) ?? 0;
-    return discPct ? (paidCash(list) * v).round() / 100 : v;
+    return discPct ? (list * v / 100 * 100).round() / 100 : v;
   }
 
   /// the unit's price after the cash discount — what the commission is reckoned on
@@ -528,15 +494,12 @@ class _ResForm {
     return p == null ? null : p - cashDiscount(p);
   }
 
-  /// what the down payment's % is of: the whole price (تقسيط), the price after the cash discount (كاش)
-  num? downBase(TextEditingController price) => payType == 'cash' ? netPrice(price) : _num(price);
-
-  /// the agreed down payment as an amount (a % becomes its amount)
+  /// the agreed down payment as an amount (a % of the price — after a cash discount — becomes its amount)
   num? downAmount(TextEditingController price) {
     final v = _num(plannedDown);
     if (v == null) return null;
     if (!downPct) return v;
-    final p = downBase(price);
+    final p = netPrice(price);
     return p == null ? null : (p * v / 100).round();
   }
 
@@ -584,7 +547,7 @@ class _ResForm {
           },
         );
     // a % of the unit's price, or an amount
-    Widget pctOrAmount(String label, IconData icon, TextEditingController c, bool pct, ValueChanged<bool> onMode, {bool discount = false}) =>
+    Widget pctOrAmount(String label, IconData icon, TextEditingController c, bool pct, ValueChanged<bool> onMode, {bool ofList = false}) =>
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(child: Text(label, style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark)))),
@@ -596,22 +559,14 @@ class _ResForm {
             ),
           ]),
           const SizedBox(height: 6),
-          JphUi.input(isDark: isDark, label: !pct ? label : discount && payType != 'cash' ? '$label (٪ من المقدم)' : '$label (٪ من سعر الوحدة)', controller: c, icon: icon, number: true,
+          JphUi.input(isDark: isDark, label: pct ? '$label (٪ من سعر الوحدة)' : label, controller: c, icon: icon, number: true,
               suffix: pct ? '٪' : 'جنيه'),
           if (pct)
             AnimatedBuilder(
-              animation: Listenable.merge([c, price, cashDisc, plannedDown]),
+              animation: Listenable.merge([c, price, cashDisc]),
               builder: (_, __) {
-                // the discount: a % of the money paid in cash; the down payment: see downBase; the rest: of the price after the discount
-                final list = _num(price), v = _num(c);
-                if (discount) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(list == null || v == null ? '' : '= ${_money(cashDiscount(list))}',
-                        style: TextStyle(fontWeight: FontWeight.w800, color: Ar.green.shade600)),
-                  );
-                }
-                final p = identical(c, plannedDown) ? downBase(price) : netPrice(price);
+                // a % of the unit's price (after the cash discount; the discount itself is a % of the whole price)
+                final p = ofList ? _num(price) : netPrice(price), v = _num(c);
                 return Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(p == null || v == null ? '' : '= ${_money((p * v / 100).round())}',
@@ -641,7 +596,6 @@ class _ResForm {
             segments: const [ButtonSegment(value: 'cash', label: Text('كاش')), ButtonSegment(value: 'installments', label: Text('تقسيط'))],
             selected: {payType},
             onSelectionChanged: (x) => set(() {
-              if (payType != x.first) cashDisc.clear(); // the discount of paying it all is not the one of paying a part
               payType = x.first;
               _askedPay = true;
             }),
@@ -649,8 +603,6 @@ class _ResForm {
         ]),
       ],
       if (!reservation || payType == 'installments') ...[
-        // 2026-12-23 (owner): a cash discount on the part paid in cash, the rest over the installments
-        if (reservation) pctOrAmount('خصم الكاش', Icons.discount_rounded, cashDisc, discPct, (x) => discPct = x, discount: true),
         date('آخر موعد لاستكمال المقدم', downDue, (d) => downDue = d),
         JphUi.input(isDark: isDark, label: 'عدد الأقساط', controller: plannedInst, icon: Icons.format_list_numbered_rounded, number: true),
         // القسط كل كام شهر: شهر / شهرين / 3 / 6 شهور، أو عدد تاني
@@ -682,33 +634,8 @@ class _ResForm {
             if (m != null && m >= 1 && m <= 60) set(() => everyMonths = m);
           },
         ),
-        if (reservation)
-          AnimatedBuilder(
-            animation: Listenable.merge([price, cashDisc, plannedDown, plannedInst]),
-            builder: (_, __) {
-              final p = _num(price);
-              final down = p == null ? 0 : paidCash(p);
-              final d = cashDiscount(p);
-              if (p == null || p <= 0 || (down <= 0 && d <= 0 && (_num(cashDisc) ?? 0) <= 0)) return const SizedBox.shrink();
-              final bad = down <= 0 ? 'اكتب إجمالي المقدم عشان خصم الكاش يتحسب عليه'
-                  : down >= p ? 'مفيش باقي للأقساط — اختار كاش'
-                  : d > 0 && d >= p - down ? 'خصم الكاش لازم يكون أقل من المتبقي للأقساط' : null;
-              if (bad != null) return Text(bad, style: TextStyle(fontWeight: FontWeight.w800, color: Ar.red));
-              final left = p - down - d, count = int.tryParse(plannedInst.text) ?? 0;
-              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _kv(isDark, 'المدفوع كاش (المقدم)', _money(down)),
-                if (d > 0) _kv(isDark, 'خصم الكاش', _money(d), color: Ar.green),
-                _kv(isDark, 'المتبقي للأقساط', _money(left)),
-                if (count > 0) _kv(isDark, 'قيمة القسط تقريبًا', _money((left / count).round())),
-                if (d > 0) ...[
-                  _kv(isDark, 'سعر الوحدة بعد خصم الكاش', _money(p - d)),
-                  Text('العمولة بتتحسب على السعر ده', style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
-                ],
-              ]);
-            },
-          ),
       ] else ...[
-        pctOrAmount('خصم الكاش', Icons.discount_rounded, cashDisc, discPct, (x) => discPct = x, discount: true),
+        pctOrAmount('خصم الكاش', Icons.discount_rounded, cashDisc, discPct, (x) => discPct = x, ofList: true),
         AnimatedBuilder(
           animation: Listenable.merge([price, cashDisc]),
           builder: (_, __) {
@@ -739,10 +666,10 @@ class _ResForm {
         'downPaymentDue': downDue == null ? null : _iso(downDue), 'plannedInstallments': int.tryParse(plannedInst.text),
         'plannedEveryMonths': payType == 'cash' ? null : everyMonths,
         // كاش أو تقسيط and the cash discount (the server keeps the unit at the price after the discount)
-        if (_askedPay || payType == 'cash' || cashDisc.text.trim().isNotEmpty) ...{
+        if (_askedPay || payType == 'cash') ...{
           'plannedPaymentType': payType,
-          'cashDiscountPct': discPct ? (_num(cashDisc) ?? 0) : null,
-          'cashDiscountAmount': !discPct ? (_num(cashDisc) ?? 0) : null,
+          'cashDiscountPct': payType == 'cash' && discPct ? (_num(cashDisc) ?? 0) : null,
+          'cashDiscountAmount': payType == 'cash' && !discPct ? (_num(cashDisc) ?? 0) : null,
         },
         'depositPaidOn': paidOn == null ? null : _iso(paidOn),
       };
@@ -1954,7 +1881,7 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
   /// تحويل لتعاقد: by the salesperson himself — the contract money goes into the cashbox, the commission becomes receivable.
   Future<void> _requestContract(bool isDark) async {
     final marketing = _u['projectKind'] == 'marketing';
-    final terms = _Terms(_m(_u['form']));
+    final terms = _Terms();
     String method = 'cash';
     final papers = <PickedUnitFile>[];
     final ok = await _form(context, isDark, 'تحويل لتعاقد — وحدة ${_u['unitNo']}', (set) => [

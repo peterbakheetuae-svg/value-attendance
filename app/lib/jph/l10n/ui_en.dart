@@ -35,7 +35,6 @@ const Map<String, String> uiEn = {
   '{0} ({1}) — حملة {2}. مش متوزع؛ قرّر تعمل فيه إيه': '{0} ({1}) — campaign {2}. Not distributed; decide what to do with it',
   '{0} (يوم واحد)': '{0} (one day)',
   '{0} (٪ من سعر الوحدة)': '{0} (% of the unit price)',
-  '{0} (٪ من المقدم)': '{0} (% of the down payment)',
   '{0} - {1} م²': '{0} - {1} m²',
   '{0} {1}\nهيظهر عنده "تم الاستلام"، والمبلغ بيتخصم من الخزنة لما يأكد.': '{0} {1}\nHe\'ll see "Received", and the amount is deducted from the cashbox when he confirms.',
   '{0} {1} بس': '{0} {1} only',
@@ -282,11 +281,6 @@ const Map<String, String> uiEn = {
   'إجمالي المقدم المتفق عليه': 'The agreed total down payment',
   // 2026-12-08: a cash reservation and its cash discount
   'خصم الكاش': 'Cash discount',
-  // 2026-12-23: a cash discount on the down payment, the rest over installments
-  'المدفوع كاش (المقدم)': 'Paid in cash (the down payment)',
-  'المتبقي للأقساط': 'Left for the installments',
-  'اكتب إجمالي المقدم عشان خصم الكاش يتحسب عليه': 'Enter the total down payment so the cash discount is calculated on it',
-  'خصم الكاش لازم يكون أقل من المتبقي للأقساط': 'The cash discount must be less than what is left for the installments',
   'سعر الوحدة بعد خصم الكاش': 'Unit price after the cash discount',
   'سعر الوحدة قبل الخصم': 'Unit price before the discount',
   'آخر موعد لسداد باقي المبلغ': 'Deadline to pay the rest',

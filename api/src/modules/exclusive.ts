@@ -240,16 +240,14 @@ async function projectStats(q: Q, projectIds: string[]) {
  * «حجز جديد» (111): كاش أو تقسيط, and for كاش a discount (a % of the price or an amount). [list] is the unit's whole
  * price; the unit is kept at the price after the discount ([net]) so every commission is reckoned on it.
  * Not sent → the unit's old choice stays (an edit that only touches other fields).
- * 2026-12-23 (owner): the discount is on the money paid in cash — كاش pays the whole price, تقسيط pays [down] (the agreed
- * down payment): 100 with 50 down and 1% → 0.5 off, 49.5 left for the installments.
  */
-export function cashDiscount(b: Record<string, unknown>, list: number, down: number | null, old?: any) {
+export function cashDiscount(b: Record<string, unknown>, list: number, old?: any) {
   const raw = b.plannedPaymentType === undefined ? (old?.planned_payment_type ?? null) : b.plannedPaymentType;
   if (raw != null && raw !== '' && raw !== 'cash' && raw !== 'installments') throw invalid('اختار كاش أو تقسيط', { field: 'plannedPaymentType' });
   const type = (raw || null) as 'cash' | 'installments' | null;
   let pct: number | null = null;
   let amount = 0;
-  if (type) {
+  if (type === 'cash') {
     const given = (k: string) => b[k] !== undefined && b[k] !== null && b[k] !== '';
     if (b.cashDiscountPct !== undefined || b.cashDiscountAmount !== undefined) {
       if (given('cashDiscountPct')) {
@@ -259,20 +257,12 @@ export function cashDiscount(b: Record<string, unknown>, list: number, down: num
         amount = Number(b.cashDiscountAmount);
         if (!Number.isFinite(amount) || amount < 0) throw invalid('راجع مبلغ خصم الكاش', { field: 'cashDiscountAmount' });
       }
-    } else if (old && old.planned_payment_type === type) { // another way of paying: its discount is not carried over
+    } else if (old) {
       pct = old.cash_discount_pct == null ? null : n(old.cash_discount_pct);
       amount = pct == null ? n(old.cash_discount_amount ?? 0) : 0;
     }
-    const paid = type === 'cash' ? list : down ?? 0;
-    if (type === 'installments' && (pct || amount)) {
-      if (paid <= 0) throw invalid('اكتب إجمالي المقدم عشان خصم الكاش يتحسب عليه', { field: 'plannedDownPayment' });
-      if (paid >= list) throw invalid('مفيش باقي للأقساط — اختار كاش', { field: 'plannedDownPayment' });
-    }
-    if (pct != null) amount = r2(paid * pct / 100);
+    if (pct != null) amount = r2(list * pct / 100);
     amount = r2(amount);
-    if (type === 'installments' && amount > 0 && amount >= r2(list - paid)) {
-      throw invalid('خصم الكاش لازم يكون أقل من المتبقي للأقساط', { field: pct != null ? 'cashDiscountPct' : 'cashDiscountAmount' });
-    }
     if (amount >= list) throw invalid('خصم الكاش لازم يكون أقل من سعر الوحدة', { field: pct != null ? 'cashDiscountPct' : 'cashDiscountAmount' });
   }
   return { type, pct, amount, list: amount > 0 ? list : null, net: r2(list - amount) };
@@ -310,17 +300,11 @@ const snake = (k: string) => ({ unitType: 'unit_type', floor: 'floor', areaM2: '
   clientNationalId: 'client_national_id', clientAddress: 'client_address', plannedDownPayment: 'planned_down_payment',
   downPaymentDue: 'down_payment_due', plannedInstallments: 'planned_installments', plannedEveryMonths: 'planned_every_months', depositPaidOn: 'deposit_paid_on', netAreaM2: 'net_area_m2',
   meterPrice: 'meter_price', maintenancePct: 'maintenance_pct', plannedDownPct: 'planned_down_pct' } as Record<string, string>)[k] ?? k;
-/** The agreed down payment as an amount: a % is of [price], else the amount as given. */
-const plannedDown = (f: ReturnType<typeof formFields>, price: number): number | null =>
-  f.planned_down_pct != null ? Math.round(price * Number(f.planned_down_pct)) / 100 : f.planned_down_payment == null ? null : Number(f.planned_down_payment);
-/**
- * Saves the form; a maintenance deposit / agreed down payment given as a % of the unit's price becomes its amount.
- * [downOf]: the price the down payment's % is of — with تقسيط the whole price, before the cash discount (which depends on it).
- */
-async function saveForm(q: Q, id: string, f: ReturnType<typeof formFields>, price: number, downOf = price) {
-  const pctOf = (pct: unknown) => (pct == null ? null : Math.round(price * Number(pct)) / 100);
+/** Saves the form; a maintenance deposit / agreed down payment given as a % of the unit's price becomes its amount. */
+async function saveForm(q: Q, id: string, f: ReturnType<typeof formFields>, price?: number) {
+  const pctOf = (pct: unknown) => (pct == null || price == null ? null : Math.round(price * Number(pct)) / 100);
   const maint = pctOf(f.maintenance_pct) ?? f.maintenance_deposit;
-  const down = plannedDown(f, downOf);
+  const down = pctOf(f.planned_down_pct) ?? f.planned_down_payment;
   await q.query(`UPDATE ex_units SET unit_type = $2, floor = $3, area_m2 = $4, activity = $5, maintenance_deposit = $6, client_national_id = $7,
       client_address = $8, planned_down_payment = $9, down_payment_due = $10, planned_installments = $11, deposit_paid_on = $12,
       net_area_m2 = $13, meter_price = $14, maintenance_pct = $15, planned_down_pct = $16, planned_every_months = $17 WHERE id = $1`,
@@ -900,19 +884,13 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     if (u.status === 'reserving') throw conflict('العربون لسه مستني تأكيد الاستلام من المحاسب / المدير');
     if (!['reserved', 'contract_pending'].includes(u.status)) throw conflict('الوحدة دي مش في مرحلة الحجز');
     const now = clock();
-    let price = n(u.unit_price), discount = n(u.cash_discount_amount ?? 0);
+    const price = n(u.unit_price);
     const note = (str(b, 'note', { optional: true, max: 1000 }) ?? '').trim();
     const method = oneOf(b, 'paymentMethod', METHODS, true) ?? 'cash';
     let type: 'cash' | 'installments' = 'cash', down = 0, count = null, every = null, first = null, instPct: number | null = null;
     if (p.kind === 'exclusive') {
       type = oneOf(b, 'paymentType', ['cash', 'installments'] as const)!;
       down = num(b, 'downPayment', { min: 0, max: 10_000_000_000, optional: true }) ?? 0;
-      // a cash discount given as a % follows the money really paid in cash at the contract (an amount stays as agreed)
-      if (u.list_price != null && u.cash_discount_pct != null) {
-        const list = n(u.list_price);
-        discount = r2((type === 'cash' ? list : Math.min(down, list)) * n(u.cash_discount_pct) / 100);
-        price = r2(list - discount);
-      }
       if (down > price) throw invalid('المقدم أكبر من سعر الوحدة', { field: 'downPayment' });
       if (type === 'installments') {
         count = num(b, 'installmentsCount', { min: 1, max: 240, int: true })!;
@@ -929,8 +907,8 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     }
     await q.query(`UPDATE ex_units SET status = 'contracted', payment_type = $2, down_payment = $3, installments_count = $4, every_months = $5,
         first_due_date = $6, installment_pct = $7, contract_note = $8, contract_requested_at = COALESCE(contract_requested_at, $9),
-        contracted_by = $10, contracted_at = $9, reject_reason = NULL, unit_price = $11, cash_discount_amount = $12 WHERE id = $1`,
-      [u.id, type, down, count, every, first, instPct, note, now, a.id, price, discount]);
+        contracted_by = $10, contracted_at = $9, reject_reason = NULL WHERE id = $1`,
+      [u.id, type, down, count, every, first, instPct, note, now, a.id]);
     await leadFromUnit(q, u.id, 'contract', a.id, now);
     if (type === 'installments') {
       for (const i of schedule(price, down, count!, every!, first!)) {
@@ -1039,8 +1017,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const unitNo = inv ? String(inv.unit_no) : str(b, 'unitNo', { min: 1, max: 60 })!.trim();
     const listPrice = num(b, 'unitPrice', { min: 1, max: 10_000_000_000 })!;
     // كاش بخصم: the unit is kept at the price after the cash discount — the commission is reckoned on it
-    const form = formFields(b);
-    const cash = cashDiscount(b, listPrice, plannedDown(form, listPrice));
+    const cash = cashDiscount(b, listPrice);
     const price = cash.net;
     const notes = (str(b, 'notes', { optional: true, max: 1000 }) ?? '').trim();
     const method = oneOf(b, 'paymentMethod', METHODS, true) ?? 'cash';
@@ -1088,7 +1065,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       // 2026-12-08: the project's commission per installment is kept on the unit too (with its other percentages): editing the
       // project's commissions later changes new sales only
       if (exclusive && p.installment_pct != null) await q.query(`UPDATE ex_units SET installment_pct = $2 WHERE id = $1`, [x.id, p.installment_pct]);
-      await saveForm(q, x.id, form, price, cash.type === 'installments' ? listPrice : price);
+      await saveForm(q, x.id, formFields(b), price);
       await saveCashDiscount(q, x.id, cash);
       if (inv) await q.query(`UPDATE ex_units SET inventory_id = $2 WHERE id = $1`, [x.id, inv.id]);
       await q.query(`UPDATE ex_units SET lead_id = $2 WHERE id = $1`, [x.id, lead.id]);
@@ -1096,8 +1073,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       await audit(q, a.id, 'exclusive.unit.reserve', 'ex_unit', x.id, undefined, x);
       // a direct contract: the deposit is part of its down payment (one pending payment for the whole of it)
       if (exclusive && deposit > 0 && !contract) await requestPayment(q, a, x, p.name, 'reservation', deposit, method);
-      if (contract) await makeContract(q, a, { ...x, list_price: cash.list, cash_discount_pct: cash.pct, cash_discount_amount: cash.amount }, p,
-        { paymentMethod: method, ...contract });
+      if (contract) await makeContract(q, a, x, p, { paymentMethod: method, ...contract });
       return x;
     });
     const [full] = await loadUnits(db, 'u.id = $1', [u.id]);
@@ -1225,15 +1201,12 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const contracted = u.status === 'contracted';
       let unitNo = u.unit_no, price = n(u.unit_price), expected = u.expected_contract_date, mkId = u.mk_company_id, mkPct = n(u.mk_pct), deposit = n(u.deposit_amount);
       let cash: ReturnType<typeof cashDiscount> | null = null;
-      const form = formFields(b, u);
-      let downOf = u.planned_payment_type === 'installments' && u.list_price != null ? n(u.list_price) : price;
       if (!contracted) {
         unitNo = (str(b, 'unitNo', { optional: true, min: 1, max: 60 }) ?? u.unit_no).trim();
         // the screen sends the whole price (before a cash discount); the unit keeps the price after it
         const list = num(b, 'unitPrice', { optional: true, min: 1, max: 10_000_000_000 }) ?? (u.list_price == null ? price : n(u.list_price));
-        cash = cashDiscount(b, list, plannedDown(form, list), u);
+        cash = cashDiscount(b, list, u);
         price = cash.net;
-        downOf = cash.type === 'installments' ? list : price;
         if (b.expectedContractDate !== undefined) expected = date(b, 'expectedContractDate', true) ?? null;
         if (b.marketingCompanyId !== undefined) {
           mkId = typeof b.marketingCompanyId === 'string' && isUuid(b.marketingCompanyId) ? b.marketingCompanyId : null;
@@ -1261,7 +1234,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
         WHERE id = $1`,
         [u.id, unitNo, clientName, clientPhone, price, deposit, notes, expected, mkId, mkPct,
           contracted ? (str(b, 'contractNote', { optional: true, max: 1000 }) ?? null) : null]);
-      await saveForm(q, u.id, form, price, downOf);
+      await saveForm(q, u.id, formFields(b, u), price);
       if (cash) await saveCashDiscount(q, u.id, cash);
       await audit(q, a.id, 'exclusive.unit.edit', 'ex_unit', u.id,
         { unitNo: u.unit_no, clientName: u.client_name, clientPhone: u.client_phone, price: n(u.unit_price), deposit: n(u.deposit_amount) },
