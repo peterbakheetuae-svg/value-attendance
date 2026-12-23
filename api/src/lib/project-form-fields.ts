@@ -181,7 +181,7 @@ export function rawValues(row: any, today: string, logo: string | null, officeLo
   const discount = num(row.cash_discount_amount) ?? 0;
   const list = discount > 0 ? num(row.list_price) : null;
   const byContract = discount > 0 && row.payment_type === 'installments' && contractDown && contractDown > 0;
-  const downOf = list && (row.payment_type ?? row.planned_payment_type) === 'installments' ? list : price;
+  const downOf = list ?? price; // the form says «من الإجمالي قبل الخصم»
   const down = byContract ? contractDown : plannedDown && plannedDown > 0 ? plannedDown : contractDown && contractDown > 0 ? contractDown : null;
   const inst = num(row.planned_installments) ?? (row.payment_type === 'installments' ? num(row.installments_count) : null);
   const ev = num(row.planned_every_months) ?? (row.payment_type === 'installments' ? num(row.every_months) : null);
