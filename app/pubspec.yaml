@@ -58,7 +58,7 @@ dependencies:
   image_picker_platform_interface: ^2.11.2
   # SHA-256 check of a downloaded Windows update before it runs (already pulled in by other packages)
   crypto: ^3.0.8
-  pinenacl: ^0.6.0
+  pinenacl: ^0.7.0
   # the document editor on the phone (Android): the web app's own editor (web_editor/, bundled as assets — nothing is
   # loaded from the network) in a WebView
   webview_flutter: ^4.14.1
