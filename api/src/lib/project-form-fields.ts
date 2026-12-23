@@ -69,6 +69,10 @@ export const FIELDS: FieldDef[] = [
   F('booking', 'sales_name', 'اسم السيلز', 'text', 'الموظف المسؤول عن الوحدة'),
   F('price', 'unit_price', 'إجمالي سعر الوحدة', 'money', 'الوحدة ← السعر'),
   F('price', 'unit_price_words', 'إجمالي سعر الوحدة (تفقيط)', 'words', 'الوحدة ← السعر'),
+  F('price', 'list_price', 'سعر الوحدة قبل خصم الكاش', 'money', 'الوحدة ← السعر قبل الخصم'),
+  F('price', 'list_price_words', 'سعر الوحدة قبل خصم الكاش (تفقيط)', 'words', 'الوحدة ← السعر قبل الخصم'),
+  F('price', 'cash_discount', 'خصم الكاش', 'money', 'استمارة الحجز ← خصم الكاش'),
+  F('price', 'cash_discount_words', 'خصم الكاش (تفقيط)', 'words', 'استمارة الحجز ← خصم الكاش'),
   F('price', 'maintenance_deposit', 'وديعة الصيانة', 'money', 'استمارة الحجز ← وديعة الصيانة'),
   F('price', 'maintenance_deposit_words', 'وديعة الصيانة (تفقيط)', 'words', 'استمارة الحجز ← وديعة الصيانة'),
   F('price', 'down_payment', 'قيمة المقدم', 'money', 'المقدم المخطط (أو مقدم التعاقد)'),
@@ -173,7 +177,12 @@ export function rawValues(row: any, today: string, logo: string | null, officeLo
   const meter = num(row.meter_price) && num(row.meter_price)! > 0 ? num(row.meter_price) : area && area > 0 && price > 0 ? Math.round(price / area) : null;
   const plannedDown = num(row.planned_down_payment);
   const contractDown = row.payment_type ? num(row.down_payment) : null;
-  const down = plannedDown && plannedDown > 0 ? plannedDown : contractDown && contractDown > 0 ? contractDown : null;
+  // the cash discount: the price before it, and the down payment the discount was reckoned on (the contract's, once made)
+  const discount = num(row.cash_discount_amount) ?? 0;
+  const list = discount > 0 ? num(row.list_price) : null;
+  const byContract = discount > 0 && row.payment_type === 'installments' && contractDown && contractDown > 0;
+  const downOf = list && (row.payment_type ?? row.planned_payment_type) === 'installments' ? list : price;
+  const down = byContract ? contractDown : plannedDown && plannedDown > 0 ? plannedDown : contractDown && contractDown > 0 ? contractDown : null;
   const inst = num(row.planned_installments) ?? (row.payment_type === 'installments' ? num(row.installments_count) : null);
   const ev = num(row.planned_every_months) ?? (row.payment_type === 'installments' ? num(row.every_months) : null);
   const maintenance = num(row.maintenance_deposit);
@@ -208,11 +217,15 @@ export function rawValues(row: any, today: string, logo: string | null, officeLo
     sales_name: txt(row.sales_name),
     unit_price: price > 0 ? price : null,
     unit_price_words: price > 0 ? price : null,
+    list_price: list,
+    list_price_words: list,
+    cash_discount: discount > 0 ? discount : null,
+    cash_discount_words: discount > 0 ? discount : null,
     maintenance_deposit: maintenance && maintenance > 0 ? maintenance : null,
     maintenance_deposit_words: maintenance && maintenance > 0 ? maintenance : null,
     down_payment: down,
     down_payment_words: down,
-    down_payment_pct: down && price > 0 ? Math.round((down * 100 / price) * 100) / 100 : null,
+    down_payment_pct: down && downOf > 0 ? Math.round((down * 100 / downOf) * 100) / 100 : null,
     down_payment_rest: down ? Math.max(down - deposit, 0) : null,
     down_payment_rest_words: down ? Math.max(down - deposit, 0) : null,
     down_payment_due: iso(row.down_payment_due),
