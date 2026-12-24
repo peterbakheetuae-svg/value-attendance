@@ -84,7 +84,9 @@ test('a sale stated as a %: the recipient is required, the code is his alone, th
   assert.match(code.body.code, /^\d{4}$/);
   assert.equal(code.body.amount, 30_000);
   const kept = (await h.db.query(`SELECT code_hash FROM action_otps WHERE action = $1`, [`brokerage:${d.id}`])).rows;
-  assert.ok(kept.length === 1 && !kept[0].code_hash.includes(code.body.code), 'only a hash is kept');
+  assert.equal(kept.length, 1);
+  // the shape, not «does not contain the code»: 4 digits turn up inside a hex hash by chance
+  assert.match(kept[0].code_hash, /^[0-9a-f]{64}$/, 'only a hash is kept');
   // a wrong code, someone else entering it → refused; the right code by the seller → handed over
   const wrong = code.body.code === '0000' ? '1111' : '0000';
   assert.equal(reason(await h.call(c.t.e2, 'POST', `/brokerage/deals/${d.id}/handover/verify`, { code: wrong })), 'otp_invalid');

@@ -289,7 +289,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         textColor,
                       ),
                       // all of the employee's KPIs this month
-                      EmployeeKpiBox(employeeId: (data['employeeId'] ?? '').toString()),
+                      if (!AppNav.attendanceOnly) EmployeeKpiBox(employeeId: (data['employeeId'] ?? '').toString()),
                       const SizedBox(height: 24),
                       _section(
                         AppLocalizations.of(context, 'work_system'),

@@ -44,6 +44,25 @@ export function partnerRoute(method: string, path: string): boolean {
   return false;
 }
 
+/** stable role key of «خدمات مكتبية» (migration 139): attendance and leave only */
+export const OFFICE_SERVICES_ROLE = 'office_services';
+
+/**
+ * Everything a «خدمات مكتبية» account may call: attendance, outings and leave, his own file and pay, notifications and
+ * the sign-in itself. An allow-list, so a page added later stays closed to him. It only narrows: each handler still
+ * checks permissions and scope.
+ */
+export function officeServicesRoute(method: string, path: string, selfId: string): boolean {
+  if (/^\/(me|auth|attendance|outings|requests|tracking|notifications)(\/|$)/.test(path)) return true;
+  // his own file, documents, custody, leave balance and payslip — never another employee's id
+  const own = /^\/(?:employees|leave-balances|payroll\/employee)\/([^/]+)(?:\/|$)/.exec(path);
+  if (own) return own[1] === selfId;
+  // receiving his salary («تم الاستلام»)
+  if (method === 'POST') return path === '/media/links' || /^\/payouts\/[^/]+\/(receive|code|verify|dispute)$/.test(path);
+  return method === 'GET' && (/^\/(payouts|dashboard|company|company\/logo|settings|holidays|holiday-periods)$/.test(path)
+    || /^\/documents\/[^/]+$/.test(path));
+}
+
 // the permission keys of this database: read once a minute per instance (they only change with a migration)
 let knownKeys: { at: number; keys: ReadonlySet<string> } | null = null;
 let knownMigrations: ReadonlySet<number> = new Set();
@@ -98,7 +117,7 @@ export async function authenticate(q: Q, req: Req, opts: { allowPasswordChange?:
   if (!token || token.length > 200) throw new AppError('unauthenticated', 'Sign in required');
   const row = await one(q, `
     SELECT s.id AS session_id, (s.last_seen_at IS NULL OR s.last_seen_at < now() - interval '5 minutes') AS stale,
-           s.last_seen_at AS prev_seen, e.id, e.code, e.full_name, e.role_key, e.status, e.must_change_password, e.legacy_fields->>'status' AS work_status,
+           s.last_seen_at AS prev_seen, e.id, e.code, e.full_name, e.role_key, e.position_key, e.status, e.must_change_password, e.legacy_fields->>'status' AS work_status,
            COALESCE(array_agg(rp.perm_key) FILTER (WHERE rp.perm_key IS NOT NULL), '{}') AS perms,
            (SELECT COALESCE(array_agg(x.perm_key) FILTER (WHERE x.allow), '{}') FROM employee_permissions x WHERE x.employee_id = e.id) AS plus,
            (SELECT COALESCE(array_agg(x.perm_key) FILTER (WHERE NOT x.allow), '{}') FROM employee_permissions x WHERE x.employee_id = e.id) AS minus
@@ -149,6 +168,9 @@ export async function authenticate(q: Q, req: Req, opts: { allowPasswordChange?:
   }
   if (actor.mustChangePassword && !opts.allowPasswordChange) {
     throw new AppError('forbidden', 'You must change your password first', { reason: 'must_change_password' });
+  }
+  if (row.position_key === OFFICE_SERVICES_ROLE && !officeServicesRoute(req.method, req.path, actor.id)) {
+    throw forbidden('حسابك للحضور والإجازات بس');
   }
   return actor;
 }

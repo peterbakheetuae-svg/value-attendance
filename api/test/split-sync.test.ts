@@ -60,6 +60,21 @@ test('138: the legal name and the gender reach every copy — also when the colu
   for (const d of DOMAINS) assert.deepEqual(await at(d), ['أحمد علي حسن', 'male'], d);
 });
 
+test('139: run on the four split databases, the position is added on core and reaches the read-only copies', async () => {
+  const M139 = readFileSync(new URL('../../db/migrations/139_office_services_position.sql', import.meta.url), 'utf8');
+  const names = async (d: Domain) => (await hs[d].db.query(`SELECT key, name_ar FROM roles WHERE name_ar LIKE 'خدمات مكتبية%' ORDER BY key`)).rows;
+  // as before 139, with a position of the same name made by hand
+  await hs.core.db.query(`ALTER TABLE roles DISABLE TRIGGER roles_guard`);   // a position is never deleted otherwise
+  await db.query(`DELETE FROM roles WHERE key = 'office_services'`);
+  await hs.core.db.query(`ALTER TABLE roles ENABLE TRIGGER roles_guard`);
+  await db.query(`INSERT INTO roles (key, name_ar, name_en, rank, base_key, builtin) VALUES ('pos_hand', 'خدمات مكتبية', 'x', 9, 'sales_employee', false)`);
+  for (const d of DOMAINS) assert.deepEqual(await names(d), [{ key: 'pos_hand', name_ar: 'خدمات مكتبية' }], d);
+  for (let i = 0; i < 2; i++) for (const d of DOMAINS) await hs[d].db.query(M139);   // twice: safe to re-run
+  await drainAll(dbs, deliver);
+  for (const d of DOMAINS) assert.deepEqual(await names(d),
+    [{ key: 'office_services', name_ar: 'خدمات مكتبية' }, { key: 'pos_hand', name_ar: 'خدمات مكتبية (قديم)' }], d);
+});
+
 test('a permission removed on core is removed from the copies (composite key)', async () => {
   const id = (await hs.core.db.query(`SELECT id FROM employees WHERE code = 'SPL1'`)).rows[0].id;
   const perm = (await hs.core.db.query(`SELECT key FROM permissions ORDER BY key LIMIT 1`)).rows[0].key;

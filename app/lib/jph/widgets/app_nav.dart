@@ -30,6 +30,9 @@ class AppNav {
   /// «تم التصفيه»: only the attendance report (and the settings, to sign out)
   static bool get settled => JphBridge.session.settled;
 
+  /// «خدمات مكتبية»: attendance, leave, his profile and the settings
+  static bool get attendanceOnly => JphBridge.session.attendanceOnly;
+
   /// a marketing company (075): its dashboard (0), its campaigns' leads (6) and the settings (3) — the same frame as everyone
   static bool get partner => JphBridge.session.role == 'marketing_partner';
 
