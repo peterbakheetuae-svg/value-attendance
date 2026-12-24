@@ -4,9 +4,9 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/app_pdf_preview.dart';
 import '../../../core/doc_name.dart';
 import '../../../core/save_file.dart';
 import '../../services/api_service.dart';
@@ -1712,6 +1712,7 @@ class _ReportExport {
         ),
       ],
     ));
-    await Printing.layoutPdf(name: 'year-closing-${d['year']}.pdf', onLayout: (_) async => doc.save());
+    if (!context.mounted) return;
+    await printPdf(context, name: 'year-closing-${d['year']}.pdf', build: (_) async => doc.save());
   }
 }

@@ -1,6 +1,9 @@
 import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
 import { docNameSql } from '../lib/doc-name.ts';
+import { canSeeContact } from './employees.ts';
+import { local } from '../lib/time.ts';
+import { anyLeads, LIST_SELECT, phoneNorm, scopeSql, shape } from './leads.ts';
 import { r2OnlySchemaReady, storageUnavailable } from '../lib/files.ts';
 import { forbidden, invalid, notFound } from '../http/errors.ts';
 import { obj, str, isUuid } from '../http/validate.ts';
@@ -44,6 +47,9 @@ async function nextNumber(q: Q, prefix: string): Promise<number> {
     ON CONFLICT (prefix) DO UPDATE SET last = form_counters.last + 1 RETURNING last`, [prefix]);
   return Number(r.last);
 }
+
+/** a national ID as it is kept on the form: no spaces, Latin digits */
+const idDigits = (v: string) => v.replace(/\s+/g, '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660));
 
 const CONDITIONS = ['new', 'used_good', 'other'] as const;
 const ACCESSORIES = ['charger', 'cable', 'case', 'headset', 'other'] as const;
@@ -171,6 +177,33 @@ function shapeRecord(row: any) {
   };
 }
 
+/**
+ * The lead behind a client introduction, as the fields of its template (app-doc-types.ts, group «lead»): the lead the form
+ * was opened from, else the newest one with the client's number. Read when the form is printed, and only among the leads
+ * THIS person sees — someone who may not open the lead gets null and its fields stay blank on the paper.
+ */
+async function leadFields(q: Q, a: Actor, phone: string, leadId: string | null): Promise<Record<string, string | number | null> | null> {
+  if (!anyLeads(a)) return null;
+  const params: unknown[] = [leadId, phoneNorm(phone)];
+  const scope = await scopeSql(q, a, params);
+  const row = await one(q, `${LIST_SELECT}
+    WHERE (l.id = $1::uuid OR l.phone_norm = $2 OR EXISTS (SELECT 1 FROM unnest(l.extra_phones) x WHERE right(regexp_replace(x, '\\D', '', 'g'), 10) = right($2, 10))) AND ${scope}
+    ORDER BY (l.id = $1::uuid) DESC NULLS LAST, (l.duplicate_of IS NULL) DESC, l.created_at DESC LIMIT 1`, params);
+  if (!row) return null;
+  const l = shape(row, new Date(), 0);
+  const unit = await one(q, `SELECT unit_no FROM ex_units WHERE lead_id = $1 AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1`, [l.id]);
+  const day = (v: string | null) => (v ? local(new Date(v)).date : null);
+  return {
+    lead_ref: String(l.refNo), lead_project: l.project?.name ?? l.listing?.name ?? (l.projectPending ? 'هيتحدد بعد المكالمة' : null),
+    lead_unit: unit?.unit_no ?? null, lead_channel: l.channel?.name ?? null, lead_campaign: l.campaign?.name ?? null,
+    lead_kind: l.kind === 'cold' ? 'مكالمات باردة' : 'جديد', lead_stage: l.stageAr,
+    lead_rating: ({ hot: 'ساخن', warm: 'دافي', cold: 'بارد' } as Record<string, string>)[l.rating ?? ''] ?? null,
+    lead_budget: l.budget, lead_email: l.email || null, lead_extra_phones: l.extraPhones.join(' - ') || null,
+    lead_sales: l.assignedTo?.nameOnDocs ?? null, lead_created: day(l.createdAt), lead_next: day(l.nextAt),
+    lead_last_comment: l.lastComment || null, lead_notes: l.notes || null,
+  };
+}
+
 export const formsModule: Module = (r, { db }) => {
   /** Employee information already in the system, to fill the form (all of it stays editable). */
   r.get('/forms/custody-receipt/prefill/:employeeId', async (req) => {
@@ -291,7 +324,9 @@ export const formsModule: Module = (r, { db }) => {
       data.salesNameOnDocs = emp.doc_name; // what the printed form carries (kept with the record)
       await q.query(`SELECT pg_advisory_xact_lock(hashtext('forms:client_intro'))`);
       const number = await nextNumber(q, CLIENT_PREFIX);
-      const body = { template: 'client_intro', templateVersion: 1, number, data, createdBy: a.id, createdAt: new Date().toISOString() };
+      // the lead it was opened from (checked against what the reader sees each time it is printed: leadFields)
+      const leadId = typeof b.leadId === 'string' && isUuid(b.leadId) ? b.leadId : null;
+      const body = { template: 'client_intro', templateVersion: 1, number, data, leadId, createdBy: a.id, createdAt: new Date().toISOString() };
       const x = await insertForm(q, { employeeId: salesId, title: `استمارة تعارف رقم ${number} — ${data.clientName}`, fileName: `${CLIENT_PREFIX}${number}.json`, body, by: a.id });
       await audit(q, a.id, 'forms.client_intro.create', 'employee_document', x.id, undefined, { number, salesId });
       return { ...x, created_by_name: a.fullName };
@@ -312,11 +347,22 @@ export const formsModule: Module = (r, { db }) => {
     return ok({ forms: rows.rows.map(shapeRecord), canPickSales: canManage(a), canDelete: canDelete(a), canFilterEmployees: canReadAll(a) });
   });
 
+  /** the client's lead (المشروع، القناة، الحملة …) for the form's template, when it is printed */
+  r.get('/forms/client-intros/:id/lead', async (req) => {
+    const a = await authenticate(db, req);
+    if (!isUuid(req.params.id)) throw notFound();
+    const row = await one(db, `SELECT d.employee_id, d.uploaded_by, d.content, ${FORM_DATA} FROM employee_documents d
+                                WHERE d.id = $1 AND d.kind = 'other' AND d.file_name LIKE $2`, [req.params.id, `${CLIENT_PREFIX}%`]);
+    if (!row || (!canReadAll(a) && row.employee_id !== a.id && row.uploaded_by !== a.id)) throw notFound();
+    const body = formBody(row) ?? {};
+    return ok({ lead: await leadFields(db, a, String(body.data?.phone ?? ''), body.leadId ?? null) });
+  });
+
   // ------------------------------------------------------------------ استمارات ← سرية المعلومات
   /**
    * إقرار وتعهد بالمحافظة على سرية المعلومات: the employee's data is filled from the system (name, code, job, department,
-   * joining date — all still editable); the national ID number is not kept in the system, so it is typed (or left for the
-   * paper). Signatures, the fingerprint and the company's stamp are done by hand on the printed copy. Saved like the custody
+   * joining date, the national ID kept on his page — all still editable); the ID only for who may see his contact details.
+   * Signatures, the fingerprint and the company's stamp are done by hand on the printed copy. Saved like the custody
    * receipts: one permanent record, numbered, never overwritten.
    */
   r.get('/forms/confidentiality/prefill/:employeeId', async (req) => {
@@ -325,10 +371,12 @@ export const formsModule: Module = (r, { db }) => {
     if (!isUuid(req.params.employeeId)) throw notFound();
     const p = await one(db, `
       SELECT ${docNameSql('e')} AS "employeeName", e.code AS "employeeCode", e.job_title AS "jobTitle",
-             COALESCE(d.name_ar, '') AS "department", to_char(e.joining_date, 'YYYY-MM-DD') AS "startDate"
+             COALESCE(d.name_ar, '') AS "department", to_char(e.joining_date, 'YYYY-MM-DD') AS "startDate",
+             CASE WHEN $2 THEN COALESCE(e.legacy_fields->>'nationalIdNo', '') ELSE '' END AS "nationalId"
         FROM employees e LEFT JOIN departments d ON d.id = e.department_id
-       WHERE e.id = $1`, [req.params.employeeId]);
+       WHERE e.id = $1`, [req.params.employeeId, canSeeContact(a, req.params.employeeId)]);
     if (!p) throw notFound();
+    p.nationalId = idDigits(p.nationalId);
     return ok({ prefill: p, template: CONF_TEMPLATE, templateVersion: 1 });
   });
 
@@ -339,7 +387,7 @@ export const formsModule: Module = (r, { db }) => {
     const employeeId = typeof b.employeeId === 'string' ? b.employeeId : '';
     if (!isUuid(employeeId)) throw invalid('Choose the employee', { field: 'employeeId' });
     const d = obj(b.data);
-    const nationalId = text(d, 'nationalId', 20).replace(/\s+/g, '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660));
+    const nationalId = idDigits(text(d, 'nationalId', 20));
     if (nationalId && !/^\d{14}$/.test(nationalId)) throw invalid('The national ID is 14 digits', { field: 'nationalId' });
     // أولاً: بيانات الموظف · بيانات التوقيع والاعتماد — exactly the original's fields
     const data = {

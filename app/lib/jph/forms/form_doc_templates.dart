@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart' show BuildContext;
 
 import '../../core/doc_name.dart';
+import '../services/api_service.dart';
 import '../pages/doc_templates/doc_print.dart';
+import '../pages/doc_templates/doc_templates_api.dart';
 
 /// The saved custody receipts (عهدة موبايل / كمبيوتر محمول) and client introduction forms (استمارة تعارف) for their
 /// templates in قوالب مستندات التطبيق (custody_mobile / custody_laptop / client_intro). The values are the saved form's
@@ -35,7 +37,8 @@ Map<String, dynamic> custodyTemplateValues(Map<String, dynamic> receipt) {
   };
 }
 
-Map<String, dynamic> clientIntroTemplateValues(Map<String, dynamic> form) {
+/// [lead]: the client's lead fields (lead_project, lead_channel …) as the server gives them for this form
+Map<String, dynamic> clientIntroTemplateValues(Map<String, dynamic> form, {Map? lead}) {
   final d = ((form['data'] as Map?) ?? const {}).cast<String, dynamic>();
   final types = ((d['propertyTypes'] as List?) ?? const []).map((e) => '$e').toSet();
   return {
@@ -43,6 +46,7 @@ Map<String, dynamic> clientIntroTemplateValues(Map<String, dynamic> form) {
     'whatsapp': _s(d['whatsapp']), 'job': _s(d['job']), 'residence': _s(d['residence']),
     for (final t in const ['residential', 'commercial', 'administrative', 'medical', 'operational', 'other']) 'pt_$t': _tick(types.contains(t)),
     'property_other': _s(d['propertyOther']),
+    for (final e in (lead ?? const {}).entries) '${e.key}': e.value,
   };
 }
 
@@ -62,8 +66,12 @@ Future<bool> printCustodyWithTemplate(BuildContext context, Map<String, dynamic>
 Future<bool> printClientIntroWithTemplate(BuildContext context, Map<String, dynamic> form) async {
   if (!docTemplatesPrintHere) return false;
   try {
+    // no template published: nothing to fill, the built-in original has no lead fields
+    if (!(await DocTemplatesApi.active()).containsKey('client_intro')) return false;
+    final r = await ApiService.post({'action': 'cash_get', 'path': '/forms/client-intros/${form['id']}/lead', 'query': const <String, dynamic>{}});
+    if (!context.mounted) return false;
     return await printWithTemplate(context, 'client_intro', sourceKey: 'client_intro:${form['id'] ?? form['number'] ?? ''}',
-        title: 'استمارة تعارف رقم ${form['number'] ?? ''}', values: clientIntroTemplateValues(form));
+        title: 'استمارة تعارف رقم ${form['number'] ?? ''}', values: clientIntroTemplateValues(form, lead: r['lead'] is Map ? r['lead'] as Map : null));
   } catch (_) {
     return false;
   }

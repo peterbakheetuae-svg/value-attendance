@@ -1195,8 +1195,8 @@ Future<void> newUnit(BuildContext context, bool isDark, List<Map<String, dynamic
       if (contract) 'contract': exclusive ? terms.body() : {'paymentType': 'cash'},
     }, contract ? 'اتسجل التعاقد ✅' : 'اتسجل الحجز ✅');
     final uid = '${_m(r['unit'])['id'] ?? ''}';
-    if (r['success'] == true && !exclusive && papers.isNotEmpty && uid.isNotEmpty) {
-      final failed = await uploadUnitFiles(uid, contract ? 'contract' : 'reservation_form', papers);
+    if (r['success'] == true && !exclusive && papers.isNotEmpty && uid.isNotEmpty && context.mounted) {
+      final failed = await uploadUnitFiles(context, uid, contract ? 'contract' : 'reservation_form', papers);
       if (failed > 0) {
         r['message'] = '${r['message']} — بس $failed ${failed == 1 ? 'ملف' : 'ملفات'} ماترفعتش، ارفعها من صفحة الوحدة';
       }
@@ -1899,8 +1899,8 @@ class _ExclusiveUnitPageState extends State<ExclusiveUnitPage> {
       final r = await _post('/exclusive/units/${widget.unitId}/contract', {
         ...(marketing ? {'paymentType': 'cash', 'note': terms.note.text.trim()} : terms.body()), 'paymentMethod': method,
       }, 'اتسجل التعاقد ✅');
-      if (r['success'] == true && marketing && papers.isNotEmpty) {
-        final failed = await uploadUnitFiles(widget.unitId, 'contract', papers);
+      if (r['success'] == true && marketing && papers.isNotEmpty && mounted) {
+        final failed = await uploadUnitFiles(context, widget.unitId, 'contract', papers);
         if (failed > 0) r['message'] = '${r['message']} — بس $failed ${failed == 1 ? 'ملف' : 'ملفات'} ماترفعتش، ارفعها من «المستندات»';
       }
       if (mounted) JphUi.toast(context, r);

@@ -141,6 +141,19 @@ class AppMenu {
         MenuSection('الحساب', [const MenuEntry('nav3', 'الإعدادات', Icons.settings_rounded, nav: 3)]),
       ];
     }
+    if (AppNav.attendanceOnly) {
+      return [
+        MenuSection('الرئيسية', [
+          const MenuEntry('nav0', 'لوحة التحكم', Icons.grid_view_rounded, nav: 0),
+          const MenuEntry('nav1', 'تقرير الحضور', Icons.assignment_rounded, nav: 1),
+          MenuEntry('leave', 'طلبات الإجازة', Icons.beach_access_rounded, page: () => LeaveSummaryPage(uid: uid, name: name, role: role)),
+        ]),
+        MenuSection('الحساب', [
+          const MenuEntry('nav4', 'الملف الشخصي', Icons.person_rounded, nav: 4),
+          const MenuEntry('nav3', 'الإعدادات', Icons.settings_rounded, nav: 3),
+        ]),
+      ];
+    }
     return [
       MenuSection('الرئيسية', [
         const MenuEntry('nav0', 'لوحة التحكم', Icons.grid_view_rounded, nav: 0),
@@ -183,11 +196,13 @@ class AppMenu {
     }
     return [
       MenuEntry('leave', 'طلب إجازة', Icons.beach_access_rounded, page: () => LeaveSummaryPage(uid: uid, name: name, role: role)),
-      MenuEntry('requests', 'طلب مالي', Icons.request_page_rounded, page: () => AdvanceRequestPage(uid: uid, name: name, role: role)),
+      if (!AppNav.attendanceOnly)
+        MenuEntry('requests', 'طلب مالي', Icons.request_page_rounded, page: () => AdvanceRequestPage(uid: uid, name: name, role: role)),
       if (sales)
         MenuEntry('sales', 'حجز / تعاقد', Icons.sell_rounded, page: () => const SalesHubPage())
       else
         const MenuEntry('nav1', 'تقرير الحضور', Icons.assignment_rounded, nav: 1),
+      if (AppNav.attendanceOnly) const MenuEntry('nav4', 'الملف الشخصي', Icons.person_rounded, nav: 4),
     ];
   }
 

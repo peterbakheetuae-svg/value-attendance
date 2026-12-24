@@ -38,5 +38,7 @@ void main() {
   test('client introduction: the template gets the name kept for the paper; an older form keeps its own', () {
     expect(clientIntroTemplateValues({'data': {'salesName': 'أحمد', 'salesNameOnDocs': legal}})['sales_name'], legal);
     expect(clientIntroTemplateValues({'data': {'salesName': 'أحمد'}})['sales_name'], 'أحمد');
+    final withLead = clientIntroTemplateValues({'data': {'clientName': 'خالد'}}, lead: {'lead_project': 'برج النخيل', 'lead_budget': 3000000});
+    expect([withLead['client_name'], withLead['lead_project'], withLead['lead_budget']], ['خالد', 'برج النخيل', 3000000]);
   });
 }

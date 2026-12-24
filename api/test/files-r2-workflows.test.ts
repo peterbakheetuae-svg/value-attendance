@@ -212,6 +212,18 @@ test('unit files (reservation form / contract): R2, client-details permission, n
   await refusedStoresNothing([404], () => h.call(c.t.e3, 'POST', `/exclusive/units/${u}/files`, { kind: 'reservation_form', fileName: 'x.pdf', data: b64(pdf()) }));
   await failsCleanly('unit_file', () => h.call(c.t.e1, 'POST', `/exclusive/units/${u}/files`, { kind: 'contract', fileName: 'عقد.pdf', data: b64(pdf()) }));
   assert.equal(Number((await h.db.query(`SELECT count(*) FROM ex_unit_files WHERE unit_id = $1`, [u])).rows[0].count), 1, 'no row for the failed upload');
+
+  // 2026-12-22: an app that did not wait for the answer sent the same file again — one after the other or together: one row
+  const again = () => h.call(c.t.e1, 'POST', `/exclusive/units/${u}/files`, { kind: 'reservation_form', fileName: 'استمارة.pdf', data: b64(doc) });
+  const same = await again();
+  assert.deepEqual([same.status, same.body.duplicate, same.body.file.id], [200, true, up.body.file.id]);
+  const other = b64(pdf());
+  const both = await Promise.all([1, 2].map(() => h.call(c.t.e1, 'POST', `/exclusive/units/${u}/files`, { kind: 'contract', fileName: 'عقد.pdf', data: other })));
+  assert.ok(both.every((r) => r.status < 300), JSON.stringify(both.map((r) => r.body)));
+  assert.equal(new Set(both.map((r) => r.body.file.id)).size, 1, 'sent together: the same file');
+  assert.equal(Number((await h.db.query(`SELECT count(*) FROM ex_unit_files WHERE unit_id = $1`, [u])).rows[0].count), 2);
+  // another file, or the same one as the other kind, is a file of its own
+  assert.equal((await h.call(c.t.e1, 'POST', `/exclusive/units/${u}/files`, { kind: 'contract', fileName: 'استمارة.pdf', data: b64(doc) })).status, 201);
 });
 
 test('project image + developer images: R2, setup permission, replacement keeps the old record (released), failure', { timeout: 120_000 }, async () => {

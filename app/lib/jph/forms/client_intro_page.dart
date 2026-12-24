@@ -24,8 +24,8 @@ import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 /// may file it for a sales person they pick. Printed on the approved original (template client_intro v1).
 class ClientIntroPage extends StatelessWidget {
   /// opened from a lead: the new form starts with the client's name and phone (both still editable)
-  final String? clientName, phone;
-  const ClientIntroPage({super.key, this.clientName, this.phone});
+  final String? clientName, phone, leadId;
+  const ClientIntroPage({super.key, this.clientName, this.phone, this.leadId});
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +43,7 @@ class ClientIntroPage extends StatelessWidget {
                   child: SwipeTabs(
                     isDark: isDark,
                     tabs: const [('استمارة جديدة', Icons.note_add_rounded), ('الاستمارات السابقة', Icons.folder_open_rounded)],
-                    pages: [_NewForm(isDark: isDark, clientName: clientName, phone: phone), _History(isDark: isDark)],
+                    pages: [_NewForm(isDark: isDark, clientName: clientName, phone: phone, leadId: leadId), _History(isDark: isDark)],
                   ),
                 ),
               ]),
@@ -89,8 +89,8 @@ Future<void> _print(BuildContext context, Map<String, dynamic> f) async {
 
 class _NewForm extends StatefulWidget {
   final bool isDark;
-  final String? clientName, phone;
-  const _NewForm({required this.isDark, this.clientName, this.phone});
+  final String? clientName, phone, leadId;
+  const _NewForm({required this.isDark, this.clientName, this.phone, this.leadId});
 
   @override
   State<_NewForm> createState() => _NewFormState();
@@ -141,6 +141,8 @@ class _NewFormState extends State<_NewForm> {
       'action': 'cash_post', 'path': '/forms/client-intros', 'ok': 'اتحفظت الاستمارة ✅',
       'body': {
         if (_salesId != null) 'salesEmployeeId': _salesId,
+        // only while it is still this lead's number (a second form typed on the same page is another client)
+        if (widget.leadId != null && _phone.text.replaceAll(' ', '') == widget.phone?.replaceAll(' ', '')) 'leadId': widget.leadId,
         'data': {
           'date': _iso(_date), 'clientName': _client.text.trim(), 'phone': _phone.text.replaceAll(' ', ''),
           'whatsapp': _whatsapp.text.replaceAll(' ', ''), 'job': _job.text.trim(), 'residence': _residence.text.trim(),

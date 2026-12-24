@@ -51,7 +51,7 @@ jobs:
       # the Meta suites (multi-agency 122–124) on the 4-database split: four databases prepared with the real layouts and
       # filled by «copy», the API and the tests' own connection behind the split router (SPLIT_ENABLED on)
       - name: Meta + Value Aqar under split (TEST_SPLIT=1)
-        run: node --import tsx --test --test-concurrency=2 test/meta*.test.ts test/split-meta.test.ts test/integrations.test.ts test/valueaqar-auto-import.test.ts test/app-batch-2026-12-14.test.ts test/app-batch-2026-12-15.test.ts test/notification-bell.test.ts test/leads-daily.test.ts test/campaign-report.test.ts
+        run: node --import tsx --test --test-concurrency=2 test/meta*.test.ts test/split-meta.test.ts test/integrations.test.ts test/valueaqar-auto-import.test.ts test/valueaqar-live-sync.test.ts test/app-batch-2026-12-14.test.ts test/app-batch-2026-12-15.test.ts test/notification-bell.test.ts test/leads-daily.test.ts test/campaign-report.test.ts
         env: { TEST_PG_URL: 'postgres://postgres:ci@localhost:5432/postgres', TEST_SPLIT: '1' }
   # استمارات مشاريع: the web document editor and its print / PDF output in a real browser, served with the production CSP
   editor:
@@ -67,5 +67,5 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
-      - run: node --import tsx --test --test-timeout=120000 ../app/web_editor/test/editor.test.ts ../app/web_editor/test/host.test.ts
+      - run: node --import tsx --test --test-timeout=120000 ../app/web_editor/test/editor.test.ts ../app/web_editor/test/host.test.ts ../app/web_tools/test/tools.test.ts
         env: { NODE_PATH: '${{ runner.temp }}/pw/node_modules' }

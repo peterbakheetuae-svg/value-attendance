@@ -142,7 +142,7 @@ class _NewFormState extends State<_NewForm> {
       _job.text = '${p['jobTitle'] ?? ''}';
       _dept.text = '${p['department'] ?? ''}';
       _startDate = DateTime.tryParse('${p['startDate'] ?? ''}');
-      _nid.clear();
+      _nid.text = '${p['nationalId'] ?? ''}'; // as kept on the employee's page
       _signName.text = _name.text;
     });
   }

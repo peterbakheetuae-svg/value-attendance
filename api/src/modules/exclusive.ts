@@ -9,6 +9,7 @@ import { applyProjectShares, legacyShares, readPartner, readShares, sharesOf, un
 import { holdersOf, notify } from './notify.ts';
 import { leadForReservation, leadFromUnit } from './leads.ts';
 import { readFileBytes, storeFile, withFile } from '../lib/files.ts';
+import { sha256Hex } from '../lib/r2.ts';
 import { sideRead, foreign, pinTo } from '../split/outbox.ts';
 import { defineCommand } from '../split/commands.ts';
 import { provisionNewProject } from './project-forms.ts';
@@ -319,6 +320,16 @@ function shapePayment(x: any) {
     unitNo: x.unit_no, clientName: x.client_name, projectName: x.project_name, salesName: x.sales_name };
 }
 
+/** a project with reservations, money or commission requests on it is never archived nor merged away (its accounts) */
+// split: a check of finance's money from the project's (realestate) transaction — read there, before deciding
+export const projectInUse = async (q: Q, id: string) => ((await sideRead(q, `
+    SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1 AND u.status <> 'cancelled')
+        OR EXISTS (SELECT 1 FROM cash_receipts r LEFT JOIN ex_units u ON u.id = r.ex_unit_id WHERE r.project_id = $1 OR u.project_id = $1)
+        OR EXISTS (SELECT 1 FROM cash_expenses x LEFT JOIN ex_units u ON u.id = x.ex_unit_id WHERE x.ex_project_id = $1 OR u.project_id = $1)
+        OR EXISTS (SELECT 1 FROM ex_commission_transfers t WHERE t.project_id = $1)
+        OR EXISTS (SELECT 1 FROM commission_requests c WHERE c.project_id = $1)
+        OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [id])).rows[0])?.used === true;
+
 /** The developer a project belongs to: an existing one (developerId) or a new name (developerName) — created once. */
 export async function resolveDeveloper(q: Q, a: Actor, b: Record<string, unknown>) {
   if (typeof b.developerId === 'string' && isUuid(b.developerId)) {
@@ -466,16 +477,6 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     return ok({ project: shapeProject(p) });
   });
 
-  /** a project with reservations, money or commission requests on it is never archived nor merged away (its accounts) */
-  // split: a check of finance's money from the project's (realestate) transaction — read there, before deciding
-  const inUse = async (q: Q, id: string) => ((await sideRead(q, `
-      SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1 AND u.status <> 'cancelled')
-          OR EXISTS (SELECT 1 FROM cash_receipts r LEFT JOIN ex_units u ON u.id = r.ex_unit_id WHERE r.project_id = $1 OR u.project_id = $1)
-          OR EXISTS (SELECT 1 FROM cash_expenses x LEFT JOIN ex_units u ON u.id = x.ex_unit_id WHERE x.ex_project_id = $1 OR u.project_id = $1)
-          OR EXISTS (SELECT 1 FROM ex_commission_transfers t WHERE t.project_id = $1)
-          OR EXISTS (SELECT 1 FROM commission_requests c WHERE c.project_id = $1)
-          OR EXISTS (SELECT 1 FROM unit_sales s WHERE s.project_id = $1) AS used`, [id])).rows[0])?.used === true;
-
   /**
    * «أرشفة» (the owner's «حذف», 2026-12-11): the project leaves every list and picker and stays in the records; undo:
    * true brings it back. Never for a project with reservations or money on it.
@@ -492,7 +493,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       // 118: a merged project is gone (its contents are in the other one) — never archived nor brought back
       if (o.status === 'merged') throw notFound();
       // 2026-12-11 (owner): «حذف» refuses a project that has reservations — any, a cancelled one too — or money on it
-      if (!undo && o.status !== 'archived' && (await inUse(q, o.id)
+      if (!undo && o.status !== 'archived' && (await projectInUse(q, o.id)
           || (await one(q, `SELECT EXISTS (SELECT 1 FROM ex_units u WHERE u.project_id = $1) AS x`, [o.id]))?.x)) {
         throw new AppError('conflict', 'المشروع ده عليه حجوزات — مايتحذفش', { reason: 'project_in_use' });
       }
@@ -526,7 +527,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       if (!t || t.status === 'archived' || t.status === 'merged') throw invalid('اختار المشروع اللي هيتدمج فيه', { field: 'intoId' });
       if (s0.status === 'merged') throw conflict('المشروع ده اتدمج قبل كده');
       if (s0.status === 'archived') throw conflict('المشروع ده محذوف (في المؤرشفة) — رجّعه الأول');
-      if (await inUse(q, s0.id)) throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتدمجش', { reason: 'project_in_use' });
+      if (await projectInUse(q, s0.id)) throw new AppError('conflict', 'المشروع ده عليه حجوزات أو فلوس — مايتدمجش', { reason: 'project_in_use' });
       const counts = { unitsMoved: 0, unitsJoined: 0, unitsKept: 0, leads: 0, campaigns: 0, requests: 0, deals: 0, routes: 0, valueAqar: 0 };
       const inv = (await q.query(`SELECT * FROM ex_inventory WHERE project_id = $1 ORDER BY created_at, id`, [s0.id])).rows;
       for (const u of inv) {
@@ -784,12 +785,25 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       : sig.subarray(1, 4).toString('latin1') === 'PNG' ? 'image/png'
       : sig.subarray(0, 4).toString('latin1') === 'RIFF' && sig.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : null;
     if (!mime) throw invalid('ارفع صورة (JPG / PNG) أو ملف PDF', { field: 'data' });
+    // the same file again within 10 minutes (an app that did not wait for the answer sends it once more): the one already
+    // saved is the answer, not a second copy
+    const sha = sha256Hex(buf);
+    const same = (q: Q) => one(q, `SELECT f.id, f.file_name, f.mime FROM ex_unit_files f JOIN file_objects o ON o.id = f.data_file_id
+        WHERE f.unit_id = $1 AND f.kind = $2 AND f.by_id = $3 AND o.sha256 = $4 AND o.created_at > now() - interval '10 minutes' LIMIT 1`, [u.id, kind, a.id, sha]);
+    const saved = (f: any) => ok({ file: { id: f.id, kind, fileName: f.file_name, mime: f.mime }, duplicate: true });
+    const before = await same(db);
+    if (before) return saved(before);
     // the limit is checked again in the transaction; checked here too so nothing is stored for an upload that is refused
     if ((await one(db, `SELECT count(*)::int AS n FROM ex_unit_files WHERE unit_id = $1 AND kind = $2`, [u.id, kind])).n >= MAX_PER_KIND) {
       throw invalid(`أقصى ${MAX_PER_KIND} ملفات`, { field: 'data' });
     }
     const fileId = await storeFile(db, { category: 'unit_file', bytes: buf, mime, name: fileName, createdBy: a.id });
     const x = await db.tx(async (q) => {
+      // two copies on their way at once: the second waits here, then finds the first (its own stored bytes stay unlinked)
+      await pinTo(q, 'realestate');
+      await q.query(`SELECT pg_advisory_xact_lock(hashtext('unit_file:' || $1::text))`, [u.id]);
+      const twin = await same(q);
+      if (twin) return { twin };
       const n = await one(q, `SELECT count(*)::int AS n FROM ex_unit_files WHERE unit_id = $1 AND kind = $2`, [u.id, kind]);
       if (n.n >= MAX_PER_KIND) throw invalid(`أقصى ${MAX_PER_KIND} ملفات`, { field: 'data' });
       const f = await one(q, ...withFile(`INSERT INTO ex_unit_files (unit_id, kind, file_name, mime, size_bytes, data, by_id, created_at)
@@ -797,6 +811,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       await audit(q, a.id, 'exclusive.unit.file', 'ex_unit', u.id, undefined, { kind, fileName, size: buf.length });
       return f;
     });
+    if (x.twin) return saved(x.twin);
     return ok({ file: { id: x.id, kind, fileName, mime } }, 201);
   });
 

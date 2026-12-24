@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 
+import '../../widgets/app_pdf_preview.dart';
 import '../../../core/save_file.dart';
 import '../../services/api_service.dart';
 import '../../services/app_controller.dart';
@@ -384,7 +385,7 @@ Future<void> openWalletAttachment(BuildContext context, Map<String, dynamic> a) 
     if (saved && context.mounted) JphUi.toast(context, {'success': true, 'message': 'اتحفظ الملف ✅'});
   }
 
-  if (pdf) return save();
+  if (pdf) return openPdf(context, name: name, build: (_) async => bytes);
   await showDialog<void>(
     context: context,
     builder: (c) => Dialog(

@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'web_tools.dart';
+
 /// API base URL is injected at build time:
 ///   flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8095
 const String kApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'http://localhost:8095');
@@ -365,8 +367,38 @@ class ApiClient {
 
   Future<Map<String, dynamic>> post(String path, [Object? body]) {
     _changed(path);
-    return _send(() => _http.post(_uri(path), headers: _headers(json: true), body: jsonEncode(body ?? {})))
+    // the server recognises a second copy of these, so an unanswered one may go to the next address
+    final known = path == '/auth/login' || (body is Map && (body['clientId'] ?? body['clientRef']) != null);
+    return _send(() => _http.post(_uri(path), headers: _headers(json: true), body: jsonEncode(body ?? {})), again: known)
         .whenComplete(() => _changed(path));
+  }
+
+  /// A post that carries a file: [onProgress] gets the bytes sent so far and the whole size. It has as long as it needs
+  /// (5 minutes) and is sent once only.
+  Future<Map<String, dynamic>> upload(String path, Map<String, dynamic> body, {required void Function(int sent, int total) onProgress}) {
+    _changed(path);
+    final json = jsonEncode(body);
+    Future<http.Response> send() async {
+      if (WebTools.available) {
+        final r = await WebTools.upload(_uri(path), _headers(json: true), json, onProgress);
+        return http.Response.bytes(utf8.encode(r.body), r.status);
+      }
+      final data = utf8.encode(json);
+      final req = http.StreamedRequest('POST', _uri(path))
+        ..headers.addAll(_headers(json: true))
+        ..contentLength = data.length;
+      Stream<List<int>> parts() async* {
+        const step = 32 * 1024;
+        for (var i = 0; i < data.length; i += step) {
+          final end = i + step < data.length ? i + step : data.length;
+          yield Uint8List.sublistView(data, i, end);
+          onProgress(end, data.length); // (the connection took this part and asks for the next)
+        }
+      }
+      unawaited(req.sink.addStream(parts()).then((_) => req.sink.close(), onError: (_) {}));
+      return http.Response.fromStream(await _http.send(req));
+    }
+    return _send(send, limit: const Duration(minutes: 5), failover: false).whenComplete(() => _changed(path));
   }
 
   Future<Map<String, dynamic>> put(String path, [Object? body]) {
@@ -393,24 +425,29 @@ class ApiClient {
     return res.bodyBytes;
   }
 
-  Future<http.Response> _raw(Future<http.Response> Function() f, {bool retry = false}) async {
+  /// [again]: an unanswered request may be sent once more. Only a read, or a write the server recognises: a write that
+  /// took longer than the limit usually DID reach it, and sending it again to the next address saved it twice
+  /// (2026-12-22: a signed form uploaded on a slow line appeared two and three times).
+  Future<http.Response> _raw(Future<http.Response> Function() f, {bool retry = false, bool again = false, Duration? limit, bool failover = true}) async {
     // reads get one quiet retry (the free API / database may be waking up); writes never repeat
+    again = again || retry;
+    limit ??= Duration(seconds: _bases.length > 1 && again ? 20 : 40);
     final tries = retry ? 2 : 1;
     for (var attempt = 1; ; attempt++) {
       try {
-        return await f().timeout(Duration(seconds: _bases.length > 1 ? 20 : 40));
+        return await f().timeout(limit);
       } on TimeoutException {
-        // a blocked domain often just hangs: move to the next mirror
+        // a blocked domain often just hangs: move to the next mirror (a write: for the next request only)
         if (_bases.length > 1 && attempt <= _bases.length) {
           _active = (_active + 1) % _bases.length;
-          continue;
+          if (again) continue;
         }
         if (attempt < tries) continue;
         throw ApiException.network('timeout', 'timeout');
       } catch (e) {
         if (e is ApiException) rethrow;
         // unreachable address (blocked / DNS / refused): switch to the next mirror and try there
-        if (_bases.length > 1 && attempt <= _bases.length) {
+        if (failover && _bases.length > 1 && attempt <= _bases.length) {
           _active = (_active + 1) % _bases.length;
           continue;
         }
@@ -422,8 +459,8 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> _send(Future<http.Response> Function() f, {bool retry = false}) async {
-    final res = await _raw(f, retry: retry);
+  Future<Map<String, dynamic>> _send(Future<http.Response> Function() f, {bool retry = false, bool again = false, Duration? limit, bool failover = true}) async {
+    final res = await _raw(f, retry: retry, again: again, limit: limit, failover: failover);
     if (res.statusCode >= 400) {
       final e = _error(res);
       if (res.statusCode == 401) onUnauthorized?.call();

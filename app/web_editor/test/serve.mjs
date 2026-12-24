@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const app = join(here, '..', '..');
 const htaccess = readFileSync(join(app, 'deploy', 'hostinger', '.htaccess'), 'utf8');
 export const CSP = /Content-Security-Policy "([^"]+)"/.exec(htaccess)[1];
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.ttf': 'font/ttf', '.json': 'application/json' };
 
 export function serve(extraPages = {}) {
   const server = createServer((req, res) => {
@@ -21,6 +21,7 @@ export function serve(extraPages = {}) {
       return res.end(extraPages[url.pathname]);
     }
     if (url.pathname.startsWith('/valunivo/editor/')) file = join(app, 'web_editor', normalize(url.pathname.slice('/valunivo/editor/'.length)));
+    else if (url.pathname.startsWith('/valunivo/tools/')) file = join(app, 'web_tools', normalize(url.pathname.slice('/valunivo/tools/'.length)));
     else if (url.pathname.startsWith('/valunivo/assets/assets/')) file = join(app, 'assets', normalize(url.pathname.slice('/valunivo/assets/assets/'.length)));
     if (!file || !file.startsWith(app) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'content-security-policy': CSP, 'x-frame-options': 'DENY' });

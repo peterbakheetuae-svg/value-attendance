@@ -659,7 +659,7 @@ export function scrubContact<T extends Record<string, any>>(e: T): T {
   }
   return out;
 }
-const canSeeContact = (a: Actor, id: string) => id === a.id || can(a, 'employee.view_contact', 'employee.read_all');
+export const canSeeContact = (a: Actor, id: string) => id === a.id || can(a, 'employee.view_contact', 'employee.read_all');
 
 function teamCard(e: any) {
   const { id, code, full_name, job_title, department_id, department_name, team_id, team_name,
