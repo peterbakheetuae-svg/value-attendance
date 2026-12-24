@@ -149,7 +149,7 @@ export const dashboardModule: Module = (r, { db, clock }) => {
     if (has(a, 'kpi.read_all') || has(a, 'kpi.read_team')) {
       const ids = has(a, 'kpi.read_all') ? null : await teamMemberIds(db, a.id);
       const emps = await db.query(`SELECT id, full_name FROM employees WHERE status = 'active' AND role_key IN ('sales_employee','sales_manager')
-                                     AND id <> $2 AND ($1::uuid[] IS NULL OR id = ANY($1::uuid[]))`, [ids, a.id]);
+                                     AND position_key IS DISTINCT FROM 'office_services' AND id <> $2 AND ($1::uuid[] IS NULL OR id = ANY($1::uuid[]))`, [ids, a.id]);
       let notEvaluated = 0, inProgress = 0, completed = 0, below = 0, noKpis = 0; const scores: number[] = [];
       const top: { id: string; name: string; score: number }[] = [];
       const empIds = emps.rows.map((e) => e.id as string);
@@ -175,7 +175,7 @@ export const dashboardModule: Module = (r, { db, clock }) => {
                count(DISTINCT v.employee_id) FILTER (WHERE v.status = 'published')::int AS evaluated,
                count(DISTINCT v.employee_id) FILTER (WHERE v.status = 'draft')::int AS drafts
           FROM employees e LEFT JOIN evaluations v ON v.employee_id = e.id AND v.period = $1
-         WHERE e.status = 'active' AND e.role_key IN ('sales_employee','sales_manager') AND e.id <> $3
+         WHERE e.status = 'active' AND e.role_key IN ('sales_employee','sales_manager') AND e.position_key IS DISTINCT FROM 'office_services' AND e.id <> $3
            AND ($2::uuid[] IS NULL OR e.id = ANY($2::uuid[]))`, [period, ids, a.id]);
       out.evaluationProgress = ev;
     }
