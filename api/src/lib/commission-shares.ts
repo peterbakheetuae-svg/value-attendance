@@ -9,7 +9,7 @@ import { sideRead } from '../split/outbox.ts';
  *  تسويق: of the whole commission (total_pct, 3%).
  *  السيلز 20% · مدير المبيعات 5% · شركة التسويق: 5% when the lead came from its campaign, and 1% of every sale of the
  *  project it is the commission partner of. Only a marketing company working by commission is paid; a salaried one is not.
- *  A lead channel adds / takes points from the salesperson's and the sales manager's share; the difference is the office's.
+ *  A lead channel adds / takes points from each of these shares (141: the marketing companies' too); the difference is the office's.
  *
  * Every screen, report and payroll keeps reading the price-% columns (sales_pct …): they are worked out here,
  * base × share ÷ 100, on the project (its current split) and frozen on the unit when it is reserved.
@@ -94,34 +94,47 @@ export async function applyProjectShares(q: Q, projectId: string, s?: Shares, pa
       sales, manager, Math.min(r4(base * sh.mkCampaign / 100), r4(total - sales - manager)), r4(total - sales - manager)]);
 }
 
+/** a lead channel's points on each share of the commission (115: السيلز / المدير; 141: the two marketing companies) */
+export async function channelPoints(q: Q, channelId: string | null | undefined): Promise<Shares> {
+  // split: the channel (crm) read from the sale's (finance) transaction — a display/split input, never written back
+  const ch = channelId ? (await sideRead(q, `SELECT * FROM lead_channels WHERE id = $1`, [channelId])).rows[0] : null;
+  return { sales: n(ch?.sales_adj), manager: n(ch?.manager_adj), mkCampaign: n(ch?.campaign_adj), mkPartner: n(ch?.partner_adj) };
+}
+
+const clamp = (v: number) => Math.min(Math.max(v, 0), 100);
+
+/** the campaign company's share with the channel's points; a project with no campaign share keeps the company's own % of the price (as before 115) */
+function campaignShare(sh: Shares, adj: number, base: number, mk: { default_pct?: unknown }) {
+  const own = sh.mkCampaign > 0 ? sh.mkCampaign : base > 0 ? n(mk.default_pct) * 100 / base : 0;
+  return { own, share: clamp(own + adj) };
+}
+
 /**
- * A unit's split when it is reserved (price-% of the unit): the project's shares, the lead channel's points for the
- * salesperson / the sales manager, the campaign's marketing company (by commission) and the project's partner.
+ * A unit's split when it is reserved (price-% of the unit): the project's shares, the lead channel's points on each of
+ * them, the campaign's marketing company (by commission) and the project's partner.
  */
 export async function unitShares(q: Q, p: any, lead: { channel_id?: string | null } | null, mk: { id: string; kind?: string } | null) {
-  const base = projectBase(p), sh = sharesOf(p);
-  const ch = lead?.channel_id
-    // split: the channel (crm) read from the sale's (finance) transaction — a display/split input, never written back
-    ? (await sideRead(q, `SELECT sales_adj, manager_adj FROM lead_channels WHERE id = $1`, [lead.channel_id])).rows[0] ?? null : null;
-  const clamp = (v: number) => Math.min(Math.max(v, 0), 100);
-  let sales = clamp(sh.sales + n(ch?.sales_adj)), manager = clamp(sh.manager + n(ch?.manager_adj));
-  const mkKind = mk ? (mk.kind ?? (await one(q, `SELECT kind FROM marketing_companies WHERE id = $1`, [mk.id]))?.kind) : null;
+  const base = projectBase(p), sh = sharesOf(p), adj = await channelPoints(q, lead?.channel_id);
+  const mkRow = mk ? { ...(await one(q, `SELECT kind, default_pct FROM marketing_companies WHERE id = $1`, [mk.id])), ...mk } as any : null;
   const partner = p.partner_company_id
     ? await one(q, `SELECT id FROM marketing_companies WHERE id = $1 AND kind = 'commission' AND status = 'active'`, [p.partner_company_id]) : null;
-  // F-06 (audit 2026-12-11): a channel's points never take the staff past the commission — the salesperson, the
-  // manager and the marketing companies together get at most 100% of it (the office never goes below zero).
-  // What is over comes off the channel's bonus: the salesperson's first, then the manager's (never below 0).
-  const room = Math.max(0, 100 - (mk && mkKind === 'commission' ? sh.mkCampaign : 0) - (partner ? sh.mkPartner : 0));
-  let over = sales + manager - room;
-  if (over > 1e-9) { const cut = Math.min(over, Math.max(0, sales - Math.min(sh.sales, sales))); sales -= cut; over -= cut; }
-  if (over > 1e-9) { const cut = Math.min(over, Math.max(0, manager - Math.min(sh.manager, manager))); manager -= cut; over -= cut; }
-  if (over > 1e-9) { const cut = Math.min(over, sales); sales -= cut; over -= cut; }
-  if (over > 1e-9) { manager = Math.max(0, manager - over); }
+  const camp = mkRow?.kind === 'commission' ? campaignShare(sh, adj.mkCampaign, base, mkRow) : { own: 0, share: 0 };
+  const s = { sales: clamp(sh.sales + adj.sales), manager: clamp(sh.manager + adj.manager), camp: camp.share,
+    partner: partner ? clamp(sh.mkPartner + adj.mkPartner) : 0 };
+  // F-06 (audit 2026-12-11): a channel's points never take the split past the commission — everyone together gets at
+  // most 100% of it (the office never goes below zero). What is over comes off the channel's bonuses first (السيلز,
+  // المدير, then the companies'), and only then off the salesperson and the manager (never below 0).
+  // (a company paid by its own % of the price is not cut for here: the reservation itself refuses a split that does not fit)
+  let over = s.sales + s.manager + (sh.mkCampaign > 0 ? s.camp : Math.max(0, s.camp - camp.own)) + s.partner - 100;
+  const cut = (k: keyof typeof s, floor: number) => {
+    if (over <= 1e-9) return;
+    const c = Math.min(over, Math.max(0, s[k] - floor)); s[k] -= c; over -= c;
+  };
+  cut('sales', sh.sales); cut('manager', sh.manager); cut('camp', camp.own); cut('partner', sh.mkPartner);
+  cut('sales', 0); cut('manager', 0);
   return {
-    salesPct: r4(base * sales / 100), managerPct: r4(base * manager / 100),
-    // a project with no campaign share keeps the marketing company's own % of the price (as before 115)
-    mkPct: mk && mkKind === 'commission' ? (sh.mkCampaign > 0 ? r4(base * sh.mkCampaign / 100) : n((mk as any).default_pct)) : 0,
-    partnerCompanyId: partner?.id ?? null, partnerPct: partner ? r4(base * sh.mkPartner / 100) : 0,
-    shares: { sales, manager },
+    salesPct: r4(base * s.sales / 100), managerPct: r4(base * s.manager / 100), mkPct: r4(base * s.camp / 100),
+    partnerCompanyId: partner?.id ?? null, partnerPct: r4(base * s.partner / 100),
+    shares: { sales: s.sales, manager: s.manager },
   };
 }

@@ -7,6 +7,7 @@ import '../../services/api_service.dart';
 import '../../services/app_controller.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/stat_grid.dart';
 import '../../widgets/lead_client_picker.dart';
 import '../../widgets/swipe_tabs.dart';
 import '../attendance/attendance_widgets.dart';
@@ -824,13 +825,13 @@ class _SaleDetailsPageState extends State<SaleDetailsPage> {
                                           JphUi.chip((_stageAr[sale['stage']] ?? ('${sale['stage']}', Ar.grey)).$1, (_stageAr[sale['stage']] ?? ('', Ar.grey)).$2),
                                         ]),
                                         const SizedBox(height: 12),
-                                        Wrap(spacing: 10, runSpacing: 10, children: [
-                                          SizedBox(width: 150, child: JphUi.stat(isDark, 'السعر', JphUi.money(sale['totalPrice']), Icons.sell_rounded, Ar.accent)),
-                                          if (money) SizedBox(width: 150, child: JphUi.stat(isDark, 'المقدم المدفوع', '${JphUi.money(sale['downPaid'])} / ${JphUi.money(sale['downPayment'])}', Icons.payments_rounded, Ar.green)),
-                                          if (money) SizedBox(width: 150, child: JphUi.stat(isDark, 'المحصّل', JphUi.money(sale['collected']), Icons.check_circle_rounded, Ar.green)),
-                                          if (money) SizedBox(width: 150, child: JphUi.stat(isDark, 'الباقي', JphUi.money(sale['remaining']), Icons.hourglass_bottom_rounded, Ar.amber)),
+                                        StatGrid(children: [
+                                          JphUi.stat(isDark, 'السعر', JphUi.money(sale['totalPrice']), Icons.sell_rounded, Ar.accent),
+                                          if (money) JphUi.stat(isDark, 'المقدم المدفوع', '${JphUi.money(sale['downPaid'])} / ${JphUi.money(sale['downPayment'])}', Icons.payments_rounded, Ar.green),
+                                          if (money) JphUi.stat(isDark, 'المحصّل', JphUi.money(sale['collected']), Icons.check_circle_rounded, Ar.green),
+                                          if (money) JphUi.stat(isDark, 'الباقي', JphUi.money(sale['remaining']), Icons.hourglass_bottom_rounded, Ar.amber),
                                           if (money && sale['status'] == 'cancelled')
-                                            SizedBox(width: 150, child: JphUi.stat(isDark, 'مستحق استرداد', JphUi.money(sale['refundDue']), Icons.undo_rounded, Ar.red)),
+                                            JphUi.stat(isDark, 'مستحق استرداد', JphUi.money(sale['refundDue']), Icons.undo_rounded, Ar.red),
                                         ]),
                                         if (sale['status'] == 'cancelled')
                                           Padding(padding: const EdgeInsets.only(top: 8), child: Text('اتلغى: ${sale['cancelReason'] ?? ''}', style: const TextStyle(color: Ar.red, fontWeight: FontWeight.w700))),

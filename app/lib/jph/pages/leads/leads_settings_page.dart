@@ -191,19 +191,28 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
         ),
       );
 
-  /// 115 (owner 2026-12-10): a channel's points on the salesperson's / the sales manager's share of the commission
+  /// 115 / 141 (owner 2026-12-25): a channel's points on the share of everyone the sale pays —
+  /// (the field, its short name, the label of its box, its icon)
+  static const _adjs = [
+    ('salesAdj', 'السيلز', 'السيلز (مثلاً -5 = 15٪ بدل 20٪)', Icons.person_rounded),
+    ('managerAdj', 'المدير', 'مدير المبيعات (مثلاً 2 أو -2)', Icons.supervisor_account_rounded),
+    ('campaignAdj', 'شركة الحملة', 'شركة التسويق صاحبة الحملة (مثلاً 2 أو -2)', Icons.campaign_rounded),
+    ('partnerAdj', 'الشركة الشريكة', 'شركة التسويق الشريكة في المشروع (مثلاً 1 أو -1)', Icons.handshake_rounded),
+  ];
+  static num _adj(Map<String, dynamic>? c, String key) => num.tryParse('${c?[key] ?? 0}') ?? 0;
+
   String? _adjText(Map<String, dynamic> c) {
-    final s = num.tryParse('${c['salesAdj'] ?? 0}') ?? 0, m = num.tryParse('${c['managerAdj'] ?? 0}') ?? 0;
-    if (s == 0 && m == 0) return null;
+    final set = _adjs.where((x) => _adj(c, x.$1) != 0);
+    if (set.isEmpty) return null;
     String f(num v) => '${v > 0 ? '+' : ''}${v % 1 == 0 ? v.toInt() : v}';
-    return 'العمولة: السيلز ${f(s)} · المدير ${f(m)} من العمولة (الفرق للمكتب)';
+    return 'العمولة: ${[for (final x in set) '${x.$2} ${f(_adj(c, x.$1))}'].join(' · ')} من العمولة (الفرق للمكتب)';
   }
 
   Future<void> _simple(bool isDark, String kind, [Map<String, dynamic>? c]) async {
     final name = TextEditingController(text: '${c?['name'] ?? ''}'), sort = TextEditingController(text: '${c?['sort'] ?? 100}');
     final commission = kind == 'channels' && c != null && _d['canChannelCommission'] == true;
-    String nv(Object? v) { final x = num.tryParse('${v ?? 0}') ?? 0; return '${x % 1 == 0 ? x.toInt() : x}'; }
-    final salesAdj = TextEditingController(text: nv(c?['salesAdj'])), managerAdj = TextEditingController(text: nv(c?['managerAdj']));
+    String nv(num x) => '${x % 1 == 0 ? x.toInt() : x}';
+    final adj = {for (final x in _adjs) x.$1: TextEditingController(text: nv(_adj(c, x.$1)))};
     final ok = await leadForm(context, isDark, c == null ? (kind == 'channels' ? tr('قناة جديدة') : tr('سبب إلغاء جديد')) : tr('تعديل'), (set) => [
           JphUi.input(isDark: isDark, label: tr('الاسم'), controller: name, icon: Icons.label_rounded),
           JphUi.input(isDark: isDark, label: tr('الترتيب (الأصغر الأول)'), controller: sort, number: true, icon: Icons.sort_rounded, big: false),
@@ -211,17 +220,16 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
             const SizedBox(height: 6),
             Text('عمولة الليد اللي جاي من القناة دي (نقط من العمولة، بالسالب للخصم)',
                 style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
-            JphUi.input(isDark: isDark, label: 'السيلز (مثلاً -5 = 15٪ بدل 20٪)', controller: salesAdj, icon: Icons.person_rounded, big: false),
-            JphUi.input(isDark: isDark, label: 'مدير المبيعات (مثلاً 2 أو -2)', controller: managerAdj, icon: Icons.supervisor_account_rounded, big: false),
-            Text('الفرق بيروح للمكتب، وبيتطبق على الحجوزات الجديدة.', style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
+            for (final x in _adjs) JphUi.input(isDark: isDark, label: x.$3, controller: adj[x.$1]!, icon: x.$4, big: false),
+            Text('الفرق بيروح للمكتب، وبيتطبق على الحجوزات الجديدة. نقط شركات التسويق بتتحسب بس لو ليها عمولة في البيعة.', style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
           ],
         ], () async {
       final b = {'name': name.text.trim(), 'sort': int.tryParse(sort.text.trim()) ?? 100};
       final r = c == null ? await lpost('/leads/$kind', b, ok: tr('اتضاف ✅')) : await lpost('/leads/$kind/${c['id']}', b, method: 'patch', ok: tr('اتحفظ ✅'));
       if (r['success'] == true && commission) {
         num pv(TextEditingController t) => num.tryParse(t.text.trim().replaceAll('−', '-')) ?? 0;
-        if (pv(salesAdj) != (num.tryParse('${c['salesAdj'] ?? 0}') ?? 0) || pv(managerAdj) != (num.tryParse('${c['managerAdj'] ?? 0}') ?? 0)) {
-          final x = await lpost('/leads/channels/${c['id']}/commission', {'salesAdj': pv(salesAdj), 'managerAdj': pv(managerAdj)},
+        if (_adjs.any((x) => pv(adj[x.$1]!) != _adj(c, x.$1))) {
+          final x = await lpost('/leads/channels/${c['id']}/commission', {for (final x in _adjs) x.$1: pv(adj[x.$1]!)},
               method: 'put', ok: tr('اتحفظت عمولة القناة ✅'));
           if (mounted) JphUi.toast(context, x);
           return x['success'] == true;

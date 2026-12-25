@@ -85,6 +85,52 @@ test('a reservation: the shares, the channel\'s points, the campaign\'s marketin
   assert.equal(v.partnerPct, 0.03);
 });
 
+test('141: a channel moves the marketing companies\' shares too, only on a sale that pays them, and never past the commission', async () => {
+  const pr = await h.call(c.t.owner, 'POST', '/exclusive/projects', { name: 'برج نقط الشركات', ownerName: 'أ. سامي', ownerPhone: '0100' });
+  const pid = pr.body.project.id;
+  assert.equal((await h.call(c.t.owner, 'PATCH', `/exclusive/projects/${pid}`, { partnerCompanyId: commissionCo })).status, 200);
+  const ch = (await h.db.query(`INSERT INTO lead_channels (name) VALUES ('قناة الشركات') RETURNING id`)).rows[0].id;
+  const set = async (b: Record<string, number>) => {
+    const x = await h.call(c.t.owner, 'PUT', `/leads/channels/${ch}/commission`, b);
+    assert.equal(x.status, 200, JSON.stringify(x.body));
+    return x.body.channel;
+  };
+  const reserve = async (no: string, campaign?: string) => {
+    const body = await asLead(h, c.ids.e1, { projectId: pid, unitNo: no, clientName: `عميل ${no}`, unitPrice: 1_000_000, depositAmount: 10_000,
+      ...(campaign ? { marketingCompanyId: campaign } : {}) });
+    await h.db.query(`UPDATE leads SET channel_id = $2 WHERE id = $1`, [body.leadId, ch]);
+    const x = await h.call(c.t.e1, 'POST', '/exclusive/units', body);
+    assert.equal(x.status, 201, JSON.stringify(x.body));
+    return x.body.unit.id as string;
+  };
+  // the campaign's company 5 + 5 = 10%, the partner 1 + 1 = 2% of the 3%
+  await set({ salesAdj: 0, managerAdj: 0, campaignAdj: 5, partnerAdj: 1 });
+  const both = await reserve('M-1', commissionCo);
+  assert.deepEqual(pcts(await unitRow(both)), [0.6, 0.15, 0.3, 0.06]);
+  // no campaign: its points pay nobody
+  assert.deepEqual(pcts(await unitRow(await reserve('M-2'))), [0.6, 0.15, 0, 0.06]);
+  // a salaried company still gets nothing
+  assert.equal(Number((await unitRow(await reserve('M-3', salariedCo))).mk_pct), 0);
+  // an older app sends the two staff points only: the companies' stay
+  const kept = await set({ salesAdj: -5, managerAdj: 0 });
+  assert.deepEqual([kept.salesAdj, kept.campaignAdj, kept.partnerAdj], [-5, 5, 1]);
+  // points taken never go below zero
+  await set({ salesAdj: 0, managerAdj: 0, campaignAdj: -50, partnerAdj: -50 });
+  assert.deepEqual(pcts(await unitRow(await reserve('M-4', commissionCo))), [0.6, 0.15, 0, 0]);
+  // points past the commission: the bonus is cut, the salesperson and the manager keep their 20 / 5
+  await set({ salesAdj: 0, managerAdj: 0, campaignAdj: 100, partnerAdj: 0 });
+  const over = pcts(await unitRow(await reserve('M-5', commissionCo)));
+  assert.deepEqual(over, [0.6, 0.15, 2.22, 0.03], '100 − 20 − 5 − 1 = 74% of 3%');
+  // the company chosen again on the reservation: the channel's points count there too
+  await set({ salesAdj: 0, managerAdj: 0, campaignAdj: 5, partnerAdj: 0 });
+  const ed = await h.call(c.t.owner, 'PATCH', `/exclusive/units/${both}`, { marketingCompanyId: commissionCo });
+  assert.equal(ed.status, 200, JSON.stringify(ed.body));
+  assert.equal(Number((await unitRow(both)).mk_pct), 0.3);
+  // out of range, and who may not set it
+  assert.equal((await h.call(c.t.owner, 'PUT', `/leads/channels/${ch}/commission`, { salesAdj: 0, managerAdj: 0, campaignAdj: 101 })).status, 400);
+  assert.equal((await h.call(c.t.e1, 'PUT', `/leads/channels/${ch}/commission`, { salesAdj: 0, managerAdj: 0, partnerAdj: 1 })).status, 403);
+});
+
 test('an older app sending % of the price: read as the same share of the commission', async () => {
   const pr = await h.call(c.t.owner, 'POST', '/exclusive/projects', { name: 'برج قديم', ownerName: 'أ. سامي', ownerPhone: '0100' });
   const ed = await h.call(c.t.owner, 'PATCH', `/exclusive/projects/${pr.body.project.id}`, { salesPct: 0.3, managerPct: 0.3 });
