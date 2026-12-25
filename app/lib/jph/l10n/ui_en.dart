@@ -806,6 +806,8 @@ const Map<String, String> uiEn = {
   'الأداء': 'Performance',
   'الأداء السنوي {0}': 'Yearly performance {0}',
   'الأداء العام': 'Overall performance',
+  'محسوبة من {0}% بس من الوزن — الباقي لسه ما اتقيّمش': 'From {0}% of the weight only — the rest is not evaluated yet',
+  'من {0}% من الوزن': 'of {0}% of the weight',
   'الأداء العام %': 'Overall performance %',
   'الأذونات': 'Permissions',
   'الأربعاء': 'Wednesday',

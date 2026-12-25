@@ -74,7 +74,12 @@ class _EmployeeKpiBoxState extends State<EmployeeKpiBox> {
             ? const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2)))
             : items.isEmpty
                 ? Text('لسه مفيش مؤشرات أداء متحددة للوظيفة دي', style: TextStyle(color: sub))
-                : Column(children: [
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (score != null && _cur?['evaluatedWeight'] is num && (_cur!['evaluatedWeight'] as num) < 99.99)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text('محسوبة من ${_n(_cur!['evaluatedWeight'])}% بس من الوزن — الباقي لسه ما اتقيّمش', style: TextStyle(fontSize: 12, color: sub)),
+                      ),
                     for (final (i, k) in items.indexed) ...[
                       if (i > 0) Divider(color: sub.withOpacity(0.2), height: 18),
                       Row(children: [
