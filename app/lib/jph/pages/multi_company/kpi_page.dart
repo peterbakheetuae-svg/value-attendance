@@ -46,6 +46,9 @@ String _monthLabel(String period) {
   final d = DateTime.tryParse(period.length == 7 ? '$period-01' : period);
   return d == null ? period : '${_monthsAr[d.month - 1]} ${d.year}';
 }
+/// only some of the KPIs have a value: how much of the 100% weight they cover is shown beside the score
+bool kpiPartial(Object? evaluatedWeight) => evaluatedWeight is num && evaluatedWeight < 99.99;
+
 String _num(Object? v) {
   final n = num.tryParse('${v ?? ''}');
   if (n == null) return '—';
@@ -422,8 +425,12 @@ class _PerformanceTabState extends State<_PerformanceTab> {
                       Text('${e['position_name'] ?? e['job_title'] ?? ''}${e['team_name'] != null ? ' • ${e['team_name']}' : ''}',
                           style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariantLight)),
                     ])),
-                    Text(x['kpiCount'] == 0 ? 'بدون مؤشرات' : score == null ? 'لم يُقيَّم' : '${_num(score)}%',
-                        style: TextStyle(fontWeight: FontWeight.w800, color: color)),
+                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(x['kpiCount'] == 0 ? 'بدون مؤشرات' : score == null ? 'لم يُقيَّم' : '${_num(score)}%',
+                          style: TextStyle(fontWeight: FontWeight.w800, color: color)),
+                      if (score != null && kpiPartial(x['evaluatedWeight']))
+                        Text('من ${_num(x['evaluatedWeight'])}% من الوزن', style: TextStyle(fontSize: 11, color: AppColors.onSurfaceVariantLight)),
+                    ]),
                   ]),
                 ),
               ),
@@ -503,6 +510,9 @@ class _EmployeeKpiViewState extends State<_EmployeeKpiView> {
             const Text('الأداء العام', style: TextStyle(fontWeight: FontWeight.w600)),
             Text(score == null ? 'لم يُقيَّم بعد' : '${_num(score)}%',
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.primary)),
+            // a part of the KPIs only is known yet: the score is said to be of that part, never read as the whole performance
+            if (score != null && kpiPartial(cur['evaluatedWeight']))
+              Text('محسوبة من ${_num(cur['evaluatedWeight'])}% بس من الوزن — الباقي لسه ما اتقيّمش', style: const TextStyle(fontSize: 12)),
           ])),
           if (change != null)
             Column(children: [
@@ -550,6 +560,7 @@ class _EmployeeKpiViewState extends State<_EmployeeKpiView> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text('${i['nameAr']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                  if (i['source'] == 'auto') ...[JphUi.chip('تلقائي', Ar.info), const SizedBox(width: 6)],
                   Text('وزن ${_num(i['weight'])}%', style: const TextStyle(fontSize: 12)),
                   if (canEnter) const Padding(padding: EdgeInsetsDirectional.only(start: 6), child: Icon(Icons.edit_outlined, size: 16)),
                 ]),

@@ -241,6 +241,13 @@ test('«حجز» from a lead: reserved → deposit received → contract = تم 
   assert.equal(e1.dealsValue, 2_000_000);
   assert.equal(rep.funnel.done_deal, 1);
   assert.equal((await h.call(c.t.e1, 'GET', '/leads/reports')).status, 403, 'reports are the managers\'');
+  // the late list carries the client's number («اتصال» from the report, 2026-12-25)
+  const late = await h.call(c.t.e1, 'POST', '/leads', { fullName: 'عميل متأخر', phone: '01055667788', channelId: channel, projectId: pid });
+  assert.equal(late.status, 201, JSON.stringify(late.body));
+  await h.db.query(`UPDATE leads SET stage = 'following', next_at = '2026-10-01T10:00:00Z', assigned_to = $2 WHERE id = $1`, [late.body.lead.id, c.ids.e1]);
+  const lateRow = (await h.call(c.t.acc, 'GET', '/leads/reports?from=2026-11-01&to=2026-11-30')).body.delays.find((d: any) => d.leadId === late.body.lead.id);
+  assert.equal(lateRow.phone, '01055667788');
+  await h.db.query(`UPDATE leads SET stage = 'cancelled', next_at = NULL WHERE id = $1`, [late.body.lead.id]);
 });
 
 test('import, campaigns and the campaign report', async () => {

@@ -5,6 +5,8 @@ import { bool, monthParam, num, obj, oneOf, reqStr, str, uuid, isUuid } from '..
 import { assertCanRead, audit, authenticate, has, isInTeam, isOwnerOrAdminOfficer, readableIds, requireOwnerOrAdminOfficer, requirePerm, type Actor } from '../auth/context.ts';
 import { addMonths, local } from '../lib/time.ts';
 import { AppError } from '../http/errors.ts';
+import { splitMark } from '../split/outbox.ts';
+import { runDue } from '../split/jobs.ts';
 import { freshness, isClosed, isClosedForWrite, kpiPeriodsInstalled, periodState } from './kpi-periods.ts';
 
 const MEASURES = ['count', 'percent', 'amount_egp', 'score'] as const;
@@ -139,6 +141,13 @@ async function createSet(q: Q, a: Actor, x: { scopeType: 'job_title' | 'employee
 
 export const kpiModule: Module = (r, { db, clock }) => {
   const currentPeriod = () => local(clock()).date.slice(0, 7) + '-01';
+  /** four databases: the hourly run may rest for hours on a day off — whoever opens this month's page gets the numbers
+   *  brought up to date first, once an hour at most (the same claim as the heartbeat's). It never fails the page. */
+  const refresh = async (period: string) => {
+    if (period !== currentPeriod() || !splitMark(db)) return;
+    const { runScheduledKpis } = await import('./marketing.ts');
+    await runDue(db, 'kpi', clock(), 60, () => runScheduledKpis(db, clock())).catch((e) => console.warn('kpi refresh:', (e as Error).message));
+  };
 
   // ---------------------------------------------------------------- definitions
   r.get('/kpi/definitions', async (req) => {
@@ -221,6 +230,7 @@ export const kpiModule: Module = (r, { db, clock }) => {
     await assertCanRead(db, a, req.params.id, 'kpi');
     const period = req.query.get('month') ? monthParam(req.query.get('month')) : currentPeriod();
     if (period <= currentPeriod()) await ensurePeriod(db, req.params.id, period);
+    await refresh(period);
     const cur = await loadPeriod(db, req.params.id, period);
     const prev = await loadPeriod(db, req.params.id, addMonths(period, -1));
     const trend: { period: string; weightedScore: number | null; status: string }[] = [];
@@ -272,10 +282,12 @@ export const kpiModule: Module = (r, { db, clock }) => {
     const out = [];
     const empIds = emps.rows.map((e) => e.id as string);
     if (period <= currentPeriod()) await ensurePeriods(db, empIds, period);
+    await refresh(period);
     const all = await loadPeriods(db, empIds, period);
     for (const e of emps.rows) {
       const s = all.get(e.id)!;
-      out.push({ employee: e, status: s.status, weightedScore: s.weightedScore, belowTarget: s.belowTarget, kpiCount: s.items.length });
+      out.push({ employee: e, status: s.status, weightedScore: s.weightedScore, belowTarget: s.belowTarget, kpiCount: s.items.length,
+        evaluatedWeight: s.evaluatedWeight });
     }
     return ok({ period, employees: out, periodState: await periodState(db, period), freshness: await freshness(db, period, empIds) });
   });
