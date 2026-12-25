@@ -1,3 +1,4 @@
+import { byFloor, floorOf } from '../lib/floors.ts';
 import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.ts';
@@ -5,7 +6,7 @@ import { local } from '../lib/time.ts';
 import { date, isUuid, num, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, has, type Actor, can } from '../auth/context.ts';
 import { canHrOperate, canOffice, hrDesk, hrOperators } from './cash.ts';
-import { applyProjectShares, legacyShares, readPartner, readShares, sharesOf, unitShares } from '../lib/commission-shares.ts';
+import { applyProjectShares, channelPoints, legacyShares, readPartner, readShares, sharesOf, unitShares } from '../lib/commission-shares.ts';
 import { holdersOf, notify } from './notify.ts';
 import { leadForReservation, leadFromUnit } from './leads.ts';
 import { readFileBytes, storeFile, withFile } from '../lib/files.ts';
@@ -1214,7 +1215,11 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
           if (mkId) {
             const mk = await one(q, `SELECT * FROM marketing_companies WHERE id = $1 AND status = 'active' AND kind = 'commission'`, [mkId]);
             if (!mk) throw invalid('اختار شركة التسويق', { field: 'marketingCompanyId' });
-            mkPct = Math.round(n(u.contract_pct) * sharesOf(p).mkCampaign / 100 * 10_000) / 10_000;
+            // 141: with the points of the lead's channel, inside what the others leave of the commission
+            const leadCh = u.lead_id ? (await sideRead(q, `SELECT channel_id FROM leads WHERE id = $1`, [u.lead_id])).rows[0]?.channel_id : null;
+            const share = Math.max(0, sharesOf(p).mkCampaign + (await channelPoints(q, leadCh)).mkCampaign);
+            const room = Math.max(0, n(u.contract_pct) - n(u.sales_pct) - n(u.manager_pct) - n(u.partner_pct));
+            mkPct = Math.round(Math.min(n(u.contract_pct) * share / 100, room) * 10_000) / 10_000;
           }
         }
         if (b.depositAmount !== undefined && p.kind === 'exclusive') {
@@ -1782,14 +1787,16 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
   // ------------------------------------------------------------------ وحدات المشروع (المخزون)
   /** the client on a unit (and the deal's id) only to who may see that deal: the office / HR, or its own salesperson */
   const shapeInv = (x: any, a?: Actor) => ({ id: x.id, projectId: x.project_id, unitNo: x.unit_no, unitType: x.unit_type, floor: x.floor,
+    // one name for every spelling of the floor — the units' filter
+    floorName: floorOf(x.floor).name,
     netAreaM2: x.net_area_m2 == null ? null : n(x.net_area_m2), areaM2: x.area_m2 == null ? null : n(x.area_m2),
     meterPrice: x.meter_price == null ? null : n(x.meter_price), unitPrice: x.unit_price == null ? null : n(x.unit_price),
     activity: x.activity, notes: x.notes, active: x.active,
-    // فاضية / محجوزة / متعاقد عليها — from the deal on it (not cancelled)
+    // متاح / محجوزة / متعاقد عليها — from the deal on it (not cancelled)
     // 116: no deal here, but reserved / sold on Value Aqar → «محجوزة / مباعة على فاليو عقار»
     state: x.deal_status == null ? (x.external_state === 'sold' ? 'contracted' : x.external_state === 'reserved' ? 'reserved' : 'free')
       : x.deal_status === 'contracted' ? 'contracted' : 'reserved',
-    stateAr: x.deal_status == null ? (x.external_state === 'sold' ? 'مباعة على فاليو عقار' : x.external_state === 'reserved' ? 'محجوزة على فاليو عقار' : 'فاضية')
+    stateAr: x.deal_status == null ? (x.external_state === 'sold' ? 'مباعة على فاليو عقار' : x.external_state === 'reserved' ? 'محجوزة على فاليو عقار' : 'متاح')
       : x.deal_status === 'contracted' ? 'متعاقد عليها' : 'محجوزة',
     externalState: x.external_state ?? null,
     ...(!a || canSeeAll(a) || (x.deal_sales === a.id && canReserve(a))
@@ -1814,9 +1821,9 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const a = await authenticate(db, req);
     if (!canReserve(a) && !canSeeAll(a)) throw forbidden();
     if (!isUuid(req.params.id)) throw notFound();
-    const rows = await db.query(`${invSelect} WHERE i.project_id = $1 AND (i.active OR $2) ORDER BY lower(i.unit_no)`,
+    const rows = await db.query(`${invSelect} WHERE i.project_id = $1 AND (i.active OR $2)`,
       [req.params.id, canSetup(a)]);
-    return ok({ units: rows.rows.map((x) => shapeInv(x, a)), canEdit: canSetup(a) });
+    return ok({ units: rows.rows.sort(byFloor).map((x: any) => shapeInv(x, a)), canEdit: canSetup(a) });
   });
 
   r.post('/exclusive/projects/:id/inventory', async (req) => {

@@ -4,6 +4,7 @@ import '../../services/app_controller.dart';
 import '../../services/api_service.dart';
 import '../../widgets/glass_ui.dart' show Ar;
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/stat_grid.dart';
 import '../cash/payout_tabs.dart' show pickSignedReceipt;
 import 'leads_api.dart';
 
@@ -17,17 +18,8 @@ num _n(Object? v) => num.tryParse('${v ?? 0}') ?? 0;
 String _m(Object? v) => JphUi.money(v);
 String _day(DateTime d) => '${d.year}-${two(d.month)}-${two(d.day)}';
 
-Widget _stat(bool isDark, String label, String value, {Color? color, String? hint}) => Container(
-      width: 170,
-      padding: const EdgeInsets.all(12),
-      decoration: JphUi.box(isDark),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Text(label, style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
-        const SizedBox(height: 4),
-        Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color ?? JphUi.text(isDark))),
-        if (hint != null) Text(hint, style: TextStyle(fontSize: 11.5, color: JphUi.sub(isDark))),
-      ]),
-    );
+Widget _stat(bool isDark, String label, String value, {Color? color, String? hint}) =>
+        StatBox(isDark: isDark, label: label, value: value, color: color, hint: hint);
 
 Widget _title(bool isDark, String t, {Widget? trailing}) => Padding(
       padding: const EdgeInsets.fromLTRB(2, 18, 2, 8),
@@ -44,6 +36,7 @@ Widget _row(bool isDark, String title, String sub, String amount, {Color? color,
         margin: const EdgeInsets.only(bottom: 8),
         decoration: JphUi.box(isDark),
         child: ListTile(
+          minTileHeight: 66, // with or without its second line, every row is one height
           onTap: onTap,
           leading: Icon(icon, color: color ?? JphUi.primary(isDark)),
           title: Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
@@ -109,7 +102,7 @@ class _CampaignSpendPageState extends State<CampaignSpendPage> {
       Text([c['channelName'], c['projectName'], c['companyName']].where((x) => x != null).join(' • '),
           style: TextStyle(color: JphUi.sub(isDark))),
       const SizedBox(height: 12),
-      Wrap(spacing: 10, runSpacing: 10, children: [
+      StatGrid(children: [
         _stat(isDark, 'الميزانية المخططة', budget > 0 ? _m(budget) : 'مش متحددة'),
         _stat(isDark, 'اتصرف فعلاً', _m(d['spent']), color: Ar.red.shade400,
             hint: d['budgetUsedPct'] == null ? null : '${d['budgetUsedPct']}% من الميزانية'),
@@ -117,7 +110,7 @@ class _CampaignSpendPageState extends State<CampaignSpendPage> {
         if (_n(d['waiting']) > 0) _stat(isDark, 'مستني موافقة / إيصال', _m(d['waiting']), color: Colors.orange),
       ]),
       _title(isDark, 'اتصرف على إيه'),
-      Wrap(spacing: 10, runSpacing: 10, children: [
+      StatGrid(children: [
         for (final it in ll(d['items'])) _stat(isDark, '${it['name']}', _m(by[it['key']])),
       ]),
       if (c['companyId'] != null) ...[
@@ -125,7 +118,7 @@ class _CampaignSpendPageState extends State<CampaignSpendPage> {
             trailing: _can['report'] == true
                 ? TextButton.icon(onPressed: () => _addReport(isDark), icon: const Icon(Icons.fact_check_rounded, size: 18), label: const Text('تقرير صرف الشركة'))
                 : null),
-        Wrap(spacing: 10, runSpacing: 10, children: [
+        StatGrid(children: [
           _stat(isDark, 'اتسلّم للشركة', _m(d['handedToCompany'])),
           _stat(isDark, 'الشركة صرفته (حسب تقريرها)', _m(d['reportedByCompany'])),
           _stat(isDark, withCo < 0 ? 'الشركة صرفت زيادة (لها)' : 'لسه مع الشركة', _m(withCo.abs()),
@@ -133,7 +126,7 @@ class _CampaignSpendPageState extends State<CampaignSpendPage> {
         ]),
       ],
       _title(isDark, 'النتيجة'),
-      Wrap(spacing: 10, runSpacing: 10, children: [
+      StatGrid(children: [
         _stat(isDark, 'عملاء محتملين', '${res['leads']}', hint: 'تكلفة العميل: ${_ratio(res['costPerLead'])}'),
         _stat(isDark, 'حجوزات', '${res['reservations']}', hint: 'تكلفة الحجز: ${_ratio(res['costPerReservation'])}'),
         _stat(isDark, 'تعاقدات', '${res['deals']}', hint: 'تكلفة التعاقد: ${_ratio(res['costPerDeal'])}'),
@@ -339,7 +332,7 @@ class _ProjectMarketingPageState extends State<ProjectMarketingPage> {
   Widget _body(bool isDark, Map<String, dynamic> d) {
     final t = (d['totals'] as Map).cast<String, dynamic>();
     return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 60), children: [
-      Wrap(spacing: 10, runSpacing: 10, children: [
+      StatGrid(children: [
         _stat(isDark, 'المشروع صرف على التسويق', _m(t['spent']), color: Ar.red.shade400),
         _stat(isDark, 'الميزانية المخططة', _m(t['budget'])),
         if (_n(t['withCompany']) != 0) _stat(isDark, 'ميزانية إعلانات لسه مع الشركات', _m(t['withCompany']), color: Colors.orange),
@@ -355,11 +348,12 @@ class _ProjectMarketingPageState extends State<ProjectMarketingPage> {
             [c['channelName'], c['companyName'], '${c['leads']} عميل', '${c['deals']} تعاقد'].where((x) => x != null).join(' • '),
             _m(c['spent']), icon: Icons.ads_click_rounded, faded: c['active'] == false,
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CampaignSpendPage(campaignId: '${c['id']}', name: '${c['name']}')))),
-      _title(isDark, 'على إيه'),
+      // a part with nothing in it has no title either
+      if (ll(d['byItem']).any((x) => _n(x['spent']) > 0)) _title(isDark, 'على إيه'),
       for (final x in ll(d['byItem'])) if (_n(x['spent']) > 0) _row(isDark, '${x['name']}', '', _m(x['spent']), icon: Icons.category_rounded),
-      _title(isDark, 'حسب القناة'),
+      if (ll(d['byChannel']).isNotEmpty) _title(isDark, 'حسب القناة'),
       for (final x in ll(d['byChannel'])) _row(isDark, '${x['name']}', '', _m(x['spent']), icon: Icons.campaign_rounded),
-      _title(isDark, 'حسب شركة التسويق'),
+      if (ll(d['byCompany']).isNotEmpty) _title(isDark, 'حسب شركة التسويق'),
       for (final x in ll(d['byCompany'])) _row(isDark, '${x['name']}', '', _m(x['spent']), icon: Icons.business_center_rounded),
       if (ll(d['byMonth']).isNotEmpty) ...[
         _title(isDark, 'حسب الشهر'),
@@ -418,14 +412,14 @@ class _CompanyStatementPageState extends State<CompanyStatementPage> {
       if (fee != null) ...[
         _title(isDark, 'أتعاب الشركة (${fee['kindAr']})'),
         if (fee['kind'] == 'commission')
-          Wrap(spacing: 10, runSpacing: 10, children: [
+          StatGrid(children: [
             _stat(isDark, 'عمولتها المستحقة', _m(fee['earned'])),
             _stat(isDark, 'اتصرف لها', _m(fee['paid'])),
             if (_n(fee['waiting']) > 0) _stat(isDark, 'مستني', _m(fee['waiting']), color: Colors.orange),
             _stat(isDark, 'لها', _m(fee['left']), color: _n(fee['left']) > 0 ? Ar.red.shade400 : Ar.green),
           ])
         else ...[
-          Wrap(spacing: 10, runSpacing: 10, children: [
+          StatGrid(children: [
             _stat(isDark, 'الراتب الشهري', _m(fee['monthlyFee'])),
             _stat(isDark, 'لها (شهور مش متصرفة)', _m(fee['left']), color: _n(fee['left']) > 0 ? Ar.red.shade400 : Ar.green),
           ]),
@@ -436,7 +430,7 @@ class _CompanyStatementPageState extends State<CompanyStatementPage> {
         ],
       ],
       _title(isDark, 'ميزانية الإعلانات'),
-      Wrap(spacing: 10, runSpacing: 10, children: [
+      StatGrid(children: [
         _stat(isDark, 'اتسلّم لها', _m(ads['handed'])),
         _stat(isDark, 'صرفته (حسب تقاريرها)', _m(ads['reported'])),
         _stat(isDark, withCo < 0 ? 'صرفت زيادة (لها)' : 'لسه معاها', _m(withCo.abs()),

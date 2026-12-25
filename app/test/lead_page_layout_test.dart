@@ -1,6 +1,6 @@
 // The lead's page layout (Sales Lead Details) and the floating-label fields:
 //  - the sections come in the agreed order: client → main actions → temperature → follow-up → other actions
-//    (three a row) + «استمارة تعارف» → next follow-up → the lead's data (with its number);
+//    (three a row) → next follow-up → the lead's data (with its number);
 //  - «تعديل» sits in the header beside the X, only for whoever may edit;
 //  - only the newest comment shows, «المزيد» opens the rest;
 //  - every action stays behind the same permission as before;
@@ -24,11 +24,12 @@ import 'package:jph_real_estate_hr/jph/widgets/jph_form_ui.dart';
 http.Response _json(Object b, [int s = 200]) => http.Response.bytes(utf8.encode(jsonEncode(b)), s, headers: {'content-type': 'application/json'});
 
 late Map<String, dynamic> can;
+String stage = 'follow_up';
 final next = DateTime(DateTime.now().year, 12, 7, 15, 5); // a Monday when the year is 2026; the weekday is checked by name below
 
 Map<String, dynamic> leadAnswer() => {
       'lead': {
-        'id': 'L1', 'refNo': 4321, 'fullName': 'عميل تجربة', 'phone': '01000000000', 'stage': 'follow_up', 'kind': 'fresh',
+        'id': 'L1', 'refNo': 4321, 'fullName': 'عميل تجربة', 'phone': '01000000000', 'stage': stage, 'kind': 'fresh',
         'rating': 'warm', 'stars': 3, 'nextAt': next.toUtc().toIso8601String(), 'createdAt': '2026-12-01T10:00:00Z',
         'assignedTo': {'id': 'u1', 'name': 'سيلز'}, 'project': {'id': 'p1', 'name': 'مشروع'},
       },
@@ -121,7 +122,7 @@ void main() {
     expect(temp.width, closeTo(area.width, 1));
   });
 
-  testWidgets('the other actions: three a row (old order), widths follow the labels, then «استمارة تعارف» full width', (tester) async {
+  testWidgets('the other actions: three a row (old order), widths follow the labels', (tester) async {
     await open(tester);
     Rect r(String t) => tester.getRect(find.ancestor(of: find.text(t), matching: find.byWidgetPredicate((w) => w is OutlinedButton)).first);
     final row1 = ['حجز', 'بيع / إيجار عقار', 'تعيين'];
@@ -132,9 +133,21 @@ void main() {
     }
     expect(r(row2[0]).top, greaterThan(r(row1[0]).top));
     expect(r('بيع / إيجار عقار').width, greaterThan(r('حجز').width), reason: 'a longer label gets a wider button');
-    final area = tester.getRect(find.byKey(const ValueKey('lead-more-actions')));
-    expect(r('استمارة تعارف').width, closeTo(area.width, 1));
-    expect(r('استمارة تعارف').top, greaterThan(r(row2[0]).top));
+  });
+
+  testWidgets('«استمارة تعارف» has no button outside «تم الاجتماع»', (tester) async {
+    await open(tester);
+    expect(find.text('استمارة تعارف'), findsNothing);
+  });
+
+  testWidgets('«استمارة تعارف» in «تم الاجتماع»: with the main actions, full width', (tester) async {
+    stage = 'met';
+    addTearDown(() => stage = 'follow_up');
+    await open(tester);
+    final main = find.byKey(const ValueKey('lead-main-actions'));
+    expect(find.descendant(of: main, matching: find.text('استمارة تعارف')), findsOneWidget);
+    final b = find.ancestor(of: find.text('استمارة تعارف'), matching: find.byWidgetPredicate((w) => w is OutlinedButton)).first;
+    expect(tester.getRect(b).width, closeTo(tester.getRect(main).width, 1));
   });
 
   testWidgets('only the newest comment shows; «المزيد» opens the rest and «أقل» closes them', (tester) async {
@@ -177,7 +190,7 @@ void main() {
     }
     expect(find.byKey(const ValueKey('lead-temperature')), findsNothing);
     // what everybody had before stays
-    for (final t in ['اتصال', 'مهمة', 'استمارة تعارف']) {
+    for (final t in ['اتصال', 'مهمة']) {
       expect(find.text(t), findsOneWidget, reason: t);
     }
   });

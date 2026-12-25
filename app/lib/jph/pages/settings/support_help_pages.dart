@@ -293,7 +293,7 @@ const _guide = <HelpItem>[
     ('لو العميل حجز، حوّله لحجز وحدة من صفحة الليد.', 'If the client reserves, turn it into a unit reservation from the lead page.'),
   ], icon: Icons.groups_rounded),
   HelpItem('المشاريع والوحدات', 'Projects and units', [
-    ('من «المشاريع» اختار المشروع عشان تشوف وحداته وحالتها (فاضية / محجوزة / متعاقد عليها).', 'In "Projects" open a project to see its units and their status (free / reserved / contracted).'),
+    ('من «المشاريع» اختار المشروع عشان تشوف وحداته وحالتها (متاح / محجوزة / متعاقد عليها).', 'In "Projects" open a project to see its units and their status (free / reserved / contracted).'),
     ('«طباعة عرض سعر» بتعمل عرض سعر للوحدة بخطة سداد تقدر تعدّلها.', '"Print a price quote" makes a unit quote with a payment plan you can edit.'),
     ('الإدارة تقدر تضيف وحدات المشروع كلها مرة واحدة من شيت إكسيل («استيراد وحدات من إكسيل»).', 'The administration can add all of a project\'s units at once from an Excel sheet ("Import units from Excel").'),
   ], icon: Icons.apartment_rounded),

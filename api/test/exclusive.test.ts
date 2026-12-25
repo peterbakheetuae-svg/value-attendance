@@ -387,6 +387,6 @@ test('project units from an Excel sheet at once: priced like «إضافة وحد
   assert.equal(r.body.created, 2);
   assert.deepEqual(r.body.failed.map((f: any) => f.row), [1, 4, 5, 6]);
   const units = (await h.call(c.t.owner, 'GET', `/exclusive/projects/${pid}/inventory`)).body.units;
-  assert.deepEqual(units.map((u: any) => [u.unitNo, u.unitPrice]), [['A-1', null], ['A-2', 2_400_000], ['A-3', 2_500_000]]);
+  assert.deepEqual(units.map((u: any) => [u.unitNo, u.unitPrice]), [['A-2', 2_400_000], ['A-3', 2_500_000], ['A-1', null]], 'by floor — the one without a floor last');
   assert.equal((await h.call(c.t.owner, 'POST', `/exclusive/projects/${pid}/inventory/import`, { rows: [] })).status, 400);
 });

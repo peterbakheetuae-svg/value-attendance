@@ -19,6 +19,7 @@ import '../../widgets/app_background.dart';
 import '../../widgets/glass_dialog.dart';
 import '../../widgets/doc_logos.dart';
 import '../../widgets/glass_ui.dart';
+import '../../widgets/filter_tab.dart';
 import '../../widgets/app_search_field.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../widgets/lead_client_picker.dart';
@@ -922,6 +923,56 @@ class _InventoryList extends StatefulWidget {
 class _InventoryListState extends State<_InventoryList> {
   List<Map<String, dynamic>> _units = [];
   bool _edit = false, _loading = true;
+  // the filter (owner 2026-12-25): the floors ticked (none = all of them) and the state
+  final Set<String> _floors = {};
+  String _state = '';
+
+  static String _floorName(Map<String, dynamic> u) => '${u['floorName'] ?? u['floor'] ?? ''}';
+  static String _stateOf(Map<String, dynamic> u) => u['active'] == false ? 'off' : '${u['state']}';
+  static const _states = {'free': 'متاح', 'reserved': 'محجوز', 'contracted': 'متعاقد', 'off': 'موقوفة'};
+  bool get _filtered => _floors.isNotEmpty || _state.isNotEmpty;
+  bool _floorOk(Map<String, dynamic> u) => _floors.isEmpty || _floors.contains(_floorName(u));
+  bool _stateOk(Map<String, dynamic> u) => _state.isEmpty || _stateOf(u) == _state;
+  List<Map<String, dynamic>> get _shown => _units.where((u) => _floorOk(u) && _stateOk(u)).toList();
+
+  /// «فلتر الوحدات»: the floors (from the ground up, as the server lists them) and متاح / محجوز / متعاقد — the list behind
+  /// follows every tap; each number counts what the other choice leaves
+  Future<void> _filter(bool isDark) async {
+    final floors = <String>{for (final u in _units) _floorName(u)};
+    await _form(context, isDark, 'فلتر الوحدات', (set) {
+      void pick(VoidCallback f) {
+        setState(f);
+        set(() {});
+      }
+      Widget title(String t) => Text(t, style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark)));
+      return [
+        title('الحالة'),
+        filterTabWrap([
+          FilterTab(isDark: isDark, label: 'الكل', selected: _state.isEmpty, onTap: () => pick(() => _state = '')),
+          for (final s in _states.entries)
+            if (_state == s.key || _units.any((u) => _stateOf(u) == s.key))
+              FilterTab(
+                isDark: isDark,
+                label: '${s.value} (${_units.where((u) => _floorOk(u) && _stateOf(u) == s.key).length})',
+                selected: _state == s.key,
+                onTap: () => pick(() => _state = _state == s.key ? '' : s.key),
+              ),
+        ]),
+        title('الدور'),
+        filterTabWrap([
+          FilterTab(isDark: isDark, label: 'الكل', selected: _floors.isEmpty, onTap: () => pick(_floors.clear)),
+          for (final f in floors)
+            FilterTab(
+              isDark: isDark,
+              label: '$f (${_units.where((u) => _stateOk(u) && _floorName(u) == f).length})',
+              selected: _floors.contains(f),
+              onTap: () => pick(() => _floors.contains(f) ? _floors.remove(f) : _floors.add(f)),
+            ),
+        ]),
+        Text('${_shown.length} من ${_units.length} وحدة', style: TextStyle(color: JphUi.sub(isDark), fontWeight: FontWeight.w700)),
+      ];
+    }, () async => true, saveLabel: 'عرض الوحدات');
+  }
 
   @override
   void initState() {
@@ -965,13 +1016,49 @@ class _InventoryListState extends State<_InventoryList> {
           ),
         ]),
       // «عرض سعر» for a unit that isn't in the list (the project's name filled in, everything else typed)
-      _btn(isDark, 'عرض سعر لوحدة في المشروع', Icons.request_quote_rounded,
-          () => printUnitQuote(context, isDark, const {}, widget.project), color: Ar.accent),
+      Row(children: [
+        Expanded(
+          child: _btn(isDark, 'عرض سعر لوحدة في المشروع', Icons.request_quote_rounded,
+              () => printUnitQuote(context, isDark, const {}, widget.project), color: Ar.accent),
+        ),
+        if (_units.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Badge(
+              isLabelVisible: _filtered,
+              backgroundColor: Ar.accent,
+              child: IconButton.outlined(
+                key: const ValueKey('units-filter'),
+                tooltip: 'فلتر الوحدات',
+                onPressed: () => _filter(isDark),
+                icon: Icon(Icons.filter_alt_rounded, color: _filtered ? Ar.accent : null),
+              ),
+            ),
+          ),
+        ],
+      ]),
+      if (_filtered)
+        Row(children: [
+          Expanded(
+            child: Text('${_shown.length} من ${_units.length} وحدة', style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.sub(isDark))),
+          ),
+          TextButton.icon(
+            onPressed: () => setState(() {
+              _floors.clear();
+              _state = '';
+            }),
+            icon: const Icon(Icons.close_rounded, size: 18),
+            label: const Text('إلغاء الفلتر'),
+          ),
+        ]),
       if (_loading) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
       if (!_loading && _units.isEmpty)
         Padding(padding: const EdgeInsets.all(24), child: Text('مفيش وحدات متسجلة للمشروع لسه', textAlign: TextAlign.center, style: TextStyle(color: JphUi.sub(isDark)))),
+      if (_filtered && _shown.isEmpty)
+        Padding(padding: const EdgeInsets.all(24), child: Text('مفيش وحدات بالاختيارات دي', textAlign: TextAlign.center, style: TextStyle(color: JphUi.sub(isDark)))),
       ResponsiveGrid(minTileWidth: 300, maxCols: 4, children: [
-        for (final u in _units)
+        for (final u in _shown)
           GestureDetector(
             onTap: !_edit ? null : () async {
               if (await _editInventory(context, isDark, widget.projectId, u)) _load();
