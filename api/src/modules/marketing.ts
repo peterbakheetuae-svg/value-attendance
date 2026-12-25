@@ -9,6 +9,7 @@ import { hasBackupToken } from '../lib/backup-token.ts';
 import { unseal } from '../lib/secretbox.ts';
 import { graph } from './meta_sync.ts';
 import { isClosed } from './kpi-periods.ts';
+import { introsBy, metBy } from '../lib/meetings.ts';
 import { Budget, eachWithin, passComplete, SCHEDULED_BUDGET_MS } from '../lib/meta-sync-limits.ts';
 import { grantedScopes, insightsGranted, isPermissionError, isRateLimited, isUnreadableObject, safeMetaError } from '../lib/meta-oauth.ts';
 import { costPer, dayComplete, insightsPath, readInsightsPage, sumOrNull, type InsightDay } from '../lib/meta-insights.ts';
@@ -160,21 +161,22 @@ const TEAM = `SELECT e.id FROM employees e LEFT JOIN teams t ON t.id = e.team_id
  * Achievement of the monthly sales targets (lead_targets) for a set of people — `members` is SQL selecting their ids
  * ($1 = the KPI's employee). Per target that was set (> 0): min(actual ÷ target, 1); the result is their average × 100,
  * NULL when no target was set. The actuals are counted exactly like the sales dashboard (leads2.ts progress()).
- * `only` limits it to some targets: c calls/actions, mt meetings, r reservations, d contracts, v contract value.
+ * `only` limits it to some targets: c calls/actions, mt meetings, i introduction forms, r reservations, d contracts, v contract value.
  */
-export function targetPct(members: string, only: ('c' | 'mt' | 'r' | 'd' | 'v')[] = ['c', 'mt', 'r', 'd', 'v']) {
+export function targetPct(members: string, only: ('c' | 'mt' | 'i' | 'r' | 'd' | 'v')[] = ['c', 'mt', 'i', 'r', 'd', 'v']) {
   const keep = only.map((k) => `'${k}'`).join(', ');
   return `WITH m AS (${members}),
-    t AS (SELECT COALESCE(sum(calls), 0) c, COALESCE(sum(meetings), 0) mt, COALESCE(sum(reservations), 0) r,
+    t AS (SELECT COALESCE(sum(calls), 0) c, COALESCE(sum(meetings), 0) mt, COALESCE(sum(intros), 0) i, COALESCE(sum(reservations), 0) r,
                  COALESCE(sum(deals), 0) d, COALESCE(sum(deals_value), 0) v
             FROM lead_targets WHERE employee_id IN (SELECT id FROM m) AND month = $2::date),
     a AS (SELECT
       (SELECT count(*) FROM lead_actions x WHERE x.by_id IN (SELECT id FROM m) AND x.parent_id IS NULL AND NOT x.auto AND ${IN_MONTH('x.created_at')}) c,
-      (SELECT count(*) FROM lead_actions x WHERE x.by_id IN (SELECT id FROM m) AND x.stage = 'meeting' AND ${IN_MONTH('x.created_at')}) mt,
+      ${metBy('IN (SELECT id FROM m)', IN_MONTH('c.created_at'))} mt,
+      ${introsBy('IN (SELECT id::text FROM m)', IN_MONTH('g.created_at'))} i,
       (SELECT count(*) FROM ex_units u WHERE u.sales_id IN (SELECT id FROM m) AND u.status <> 'cancelled' AND ${IN_MONTH('u.created_at')}) r,
       (SELECT count(*) FROM ex_units u WHERE u.sales_id IN (SELECT id FROM m) AND ${IN_MONTH('u.contracted_at')}) d,
       (SELECT COALESCE(sum(u.unit_price), 0) FROM ex_units u WHERE u.sales_id IN (SELECT id FROM m) AND ${IN_MONTH('u.contracted_at')}) v),
-    p AS (SELECT x.k, x.act, x.tgt FROM a, t, LATERAL (VALUES ('c', a.c::numeric, t.c::numeric), ('mt', a.mt, t.mt), ('r', a.r, t.r),
+    p AS (SELECT x.k, x.act, x.tgt FROM a, t, LATERAL (VALUES ('c', a.c::numeric, t.c::numeric), ('mt', a.mt, t.mt), ('i', a.i, t.i), ('r', a.r, t.r),
                                                ('d', a.d, t.d), ('v', a.v, t.v)) AS x(k, act, tgt))
     SELECT round(avg(LEAST(act / tgt, 1)) * 100, 1) AS n FROM p WHERE tgt > 0 AND k IN (${keep})`;
 }
@@ -234,7 +236,7 @@ export const KPI_CALCULATORS: Record<string, Calculator> = {
           q AS (SELECT DISTINCT e.lead_id FROM lead_quality_events e JOIN leads l ON l.id = e.lead_id
                  WHERE l.assigned_to IN (SELECT id FROM m) AND e.to_q = 'qualified' AND ${IN_MONTH('e.at')})
           SELECT CASE WHEN count(*) = 0 THEN NULL ELSE round(100.0 * count(*) FILTER (WHERE EXISTS (
-                   SELECT 1 FROM lead_actions x WHERE x.lead_id = q.lead_id AND x.stage IN ('meeting', 'after_meeting', 'reservation', 'done_deal'))) / count(*), 1) END AS n
+                   SELECT 1 FROM lead_actions x WHERE x.lead_id = q.lead_id AND x.stage IN ('meeting', 'met', 'after_meeting', 'reservation', 'done_deal'))) / count(*), 1) END AS n
             FROM q` },
   qualified_leads: { label: 'ليدز اتصنفت مؤهلة', formula: "count(distinct leads assigned to the employee whose quality became 'qualified' in the month)",
     sql: `SELECT count(DISTINCT e.lead_id)::int n FROM lead_quality_events e JOIN leads l ON l.id = e.lead_id

@@ -3536,7 +3536,7 @@ const Map<String, String> uiEn = {
   'هل أنت متأكد من تسجيل الخروج؟': 'Are you sure you want to sign out?',
   'هل أنت متأكد من حذف جميع الإشعارات؟': 'Are you sure you want to delete all notifications?',
   'هيتسجل مصروف «{0}» عن {1} بمبلغ {2} لـ {3} ': 'An expense «{0}» for {1} of {2} will be recorded for {3} ',
-  'هيتسجل مكانك ووقتك دلوقتي مع العميل {0}، والعميل يتنقل لـ «متابعة بعد الميتنج».': 'Your location and time will be recorded now with the client {0}, and the client moves to «Follow-up after the meeting».',
+  'هيتسجل مكانك ووقتك دلوقتي مع العميل {0}، والعميل يتنقل لـ «تم الاجتماع». بعدها اعمل «استمارة تعارف» عشان يتنقل لـ «متابعة بعد الاجتماع».': 'Your location and time will be recorded now with the client {0}, and the client moves to «Met». Then fill in the «Introduction form» to move him to «Following after meeting».',
   'هيتشال {0} استثناء فردي، والموظف يرجع لصلاحيات مسماه بالظبط.': '{0} individual exceptions will be removed, and the employee goes back to exactly his job title\'s permissions.',
   'هيتعمل كلمة مرور مؤقتة جديدة وتتبعت على إيميل الموظف ({0})، وهيتطلب منه يغيّرها أول ما يدخل. الدخول الحالي من أي موبايل هيتقفل.': 'A new temporary password will be made and sent to the employee\'s e-mail ({0}), and he\'ll be asked to change it as soon as he signs in. Current sign-ins from any mobile will be closed.',
   'هيتفك الربط مع الحفظ': 'The link will be removed on save',
