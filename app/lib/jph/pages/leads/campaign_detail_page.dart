@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../services/app_controller.dart';
 import '../../widgets/glass_ui.dart' show Ar;
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/stat_grid.dart';
 import 'campaign_spend_page.dart' show CampaignSpendPage, ProjectMarketingPage;
 import 'lead_page.dart' show openLead;
 import 'leads_api.dart';
@@ -81,7 +82,7 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> {
     final t = lm(r['totals']);
     final s = d['spend'] == null ? null : lm(d['spend']);
     return [
-      Wrap(spacing: 10, runSpacing: 10, children: [
+      StatGrid(children: [
         _stat(isDark, tr('الليدز'), '${t['leads']}', hint: '${t['open']} مفتوح'),
         _stat(isDark, tr('مهتمين فعلاً'), '${t['qualified']}', hint: '${t['qualifiedPct']}% من الليدز', color: Ar.green),
         _stat(isDark, tr('اتلغوا'), '${t['cancelled']}', color: Ar.red.shade400),
@@ -228,7 +229,7 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> {
     final s = lm(d['spend']);
     final fromBudget = s['source'] == 'budget';
     return [
-      Wrap(spacing: 10, runSpacing: 10, children: [
+      StatGrid(children: [
         _stat(isDark, fromBudget ? tr('التكلفة (الميزانية المخططة)') : tr('اتصرف فعلاً'), _m(s['cost']),
             color: Ar.red.shade400, hint: fromBudget ? tr('لسه مفيش مصروفات متسجلة عليها') : s['budgetUsedPct'] == null ? null : '${s['budgetUsedPct']}% من الميزانية'),
         if (_n(s['waiting']) > 0) _stat(isDark, tr('مستني موافقة / إيصال'), _m(s['waiting']), color: Colors.orange),
@@ -242,7 +243,7 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> {
       ]),
       if (ll(s['meta']).isNotEmpty) ...[
         _title(isDark, tr('حسب Meta (اللي الإعلانات صرفته)')),
-        Wrap(spacing: 10, runSpacing: 10, children: [
+        StatGrid(children: [
           for (final x in ll(s['meta']))
             _stat(isDark, '${tr('صرف Meta')} ${x['currency'] ?? ''}', '${x['spend']}',
                 hint: [if (x['leads'] != null) 'Meta: ${x['leads']} ليد', if (x['costPerLead'] != null) 'تكلفة ليدنا: ${x['costPerLead']}'].join(' • ')),
@@ -263,17 +264,8 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> {
   }
 
   // ------------------------------------------------------------------ bits
-  Widget _stat(bool isDark, String label, String value, {Color? color, String? hint}) => Container(
-        width: 170,
-        padding: const EdgeInsets.all(12),
-        decoration: JphUi.box(isDark),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(label, style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
-          const SizedBox(height: 4),
-          Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color ?? JphUi.text(isDark))),
-          if (hint != null && hint.isNotEmpty) Text(hint, style: TextStyle(fontSize: 11.5, color: JphUi.sub(isDark))),
-        ]),
-      );
+  Widget _stat(bool isDark, String label, String value, {Color? color, String? hint}) =>
+          StatBox(isDark: isDark, label: label, value: value, color: color, hint: hint);
 
   Widget _title(bool isDark, String t) => Padding(
         padding: const EdgeInsets.fromLTRB(2, 18, 2, 8),

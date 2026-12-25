@@ -55,6 +55,9 @@ export const empHas = (e: string, perm: string) => `((EXISTS (SELECT 1 FROM role
    AND NOT EXISTS (SELECT 1 FROM employee_permissions epx WHERE epx.employee_id = ${e}.id AND epx.perm_key = '${perm}' AND NOT epx.allow))
    OR EXISTS (SELECT 1 FROM employee_permissions epx WHERE epx.employee_id = ${e}.id AND epx.perm_key = '${perm}' AND epx.allow))`;
 
+/** a channel's points on the shares of the commission (115, 141) */
+const chanAdj = (c: any) => ({ salesAdj: Number(c.sales_adj ?? 0), managerAdj: Number(c.manager_adj ?? 0),
+  campaignAdj: Number(c.campaign_adj ?? 0), partnerAdj: Number(c.partner_adj ?? 0) });
 export const canAll = (a: Actor) => has(a, 'leads.read_all') || has(a, 'leads.distribute');
 export const canDistribute = (a: Actor) => has(a, 'leads.distribute');
 export const canTeam = (a: Actor) => has(a, 'leads.team');
@@ -1067,7 +1070,9 @@ export const leadsModule: Module = (r, { db, clock }) => {
     const pc = a.partner ?? null;   // a marketing company looks (read-only) at its own campaigns only
     const [channels, campaigns, reasons, templates, st] = await Promise.all([
       db.query(`SELECT id, name, sort, active, COALESCE((to_jsonb(c) ->> 'sales_adj')::numeric, 0) AS sales_adj,
-                       COALESCE((to_jsonb(c) ->> 'manager_adj')::numeric, 0) AS manager_adj FROM lead_channels c ORDER BY sort, name`),
+                       COALESCE((to_jsonb(c) ->> 'manager_adj')::numeric, 0) AS manager_adj,
+                       COALESCE((to_jsonb(c) ->> 'campaign_adj')::numeric, 0) AS campaign_adj,
+                       COALESCE((to_jsonb(c) ->> 'partner_adj')::numeric, 0) AS partner_adj FROM lead_channels c ORDER BY sort, name`),
       db.query(`SELECT c.*, COALESCE((SELECT string_agg(x.name, '، ' ORDER BY j.n) FROM jsonb_array_elements_text(COALESCE(to_jsonb(c) -> 'channel_ids', '[]'))
                         WITH ORDINALITY j(id, n) JOIN lead_channels x ON x.id::text = j.id), ch.name) AS channel_name, p.name AS project_name, mk.name AS company_name,
                        (SELECT count(*) FROM leads l WHERE l.campaign_id = c.id)::int AS leads
@@ -1080,9 +1085,9 @@ export const leadsModule: Module = (r, { db, clock }) => {
       one(db, `SELECT lead_auto_reassign_minutes FROM company_settings LIMIT 1`),
     ]);
     return ok({
-      // 115: each channel's points on the salesperson's / the sales manager's share of the commission (who manages commissions)
+      // 115 / 141: each channel's points on every share of the commission (who manages commissions)
       channels: channels.rows.map((c) => ({ id: c.id, name: c.name, sort: c.sort, active: c.active,
-        ...(has(a, 'commission.project_manage') ? { salesAdj: Number(c.sales_adj), managerAdj: Number(c.manager_adj) } : {}) })),
+        ...(has(a, 'commission.project_manage') ? chanAdj(c) : {}) })),
       canChannelCommission: has(a, 'commission.project_manage'),
       cancelReasons: reasons.rows, pendingMinutes: await pendingMinutes(db), templates: templates.rows,
       autoReassignMinutes: st?.lead_auto_reassign_minutes ?? null,
@@ -1133,21 +1138,24 @@ export const leadsModule: Module = (r, { db, clock }) => {
    * 20%), the difference stays with the office. Who manages the projects' commissions sets it; it applies to new
    * reservations (a reserved unit keeps the split it was reserved with).
    */
+  // 141 (owner 2026-12-25): the two marketing companies of a sale too — an older app that does not send them leaves them as they are
   r.put('/leads/channels/:id/commission', async (req) => {
     const a = await auth(req);
     if (!has(a, 'commission.project_manage')) throw forbidden('تعديل عمولة القناة لمدير العمولات بس');
     if (!isUuid(req.params.id)) throw notFound();
     const b = obj(req.body);
     const salesAdj = num(b, 'salesAdj', { min: -100, max: 100 })!, managerAdj = num(b, 'managerAdj', { min: -100, max: 100 })!;
+    const campaignAdj = num(b, 'campaignAdj', { min: -100, max: 100, optional: true }), partnerAdj = num(b, 'partnerAdj', { min: -100, max: 100, optional: true });
     const x = await db.tx(async (q) => {
       const old = await one(q, `SELECT * FROM lead_channels WHERE id = $1 FOR UPDATE`, [req.params.id]);
       if (!old) throw notFound();
-      const row = await one(q, `UPDATE lead_channels SET sales_adj = $2, manager_adj = $3 WHERE id = $1 RETURNING *`, [old.id, salesAdj, managerAdj]);
+      const row = await one(q, `UPDATE lead_channels SET sales_adj = $2, manager_adj = $3, campaign_adj = COALESCE($4, campaign_adj),
+          partner_adj = COALESCE($5, partner_adj) WHERE id = $1 RETURNING *`, [old.id, salesAdj, managerAdj, campaignAdj ?? null, partnerAdj ?? null]);
       await audit(q, a.id, 'lead.channel.commission', 'lead_channels', old.id,
-        { salesAdj: Number(old.sales_adj), managerAdj: Number(old.manager_adj) }, { salesAdj, managerAdj });
+        chanAdj(old), chanAdj(row));
       return row;
     });
-    return ok({ channel: { id: x.id, name: x.name, salesAdj: Number(x.sales_adj), managerAdj: Number(x.manager_adj) } });
+    return ok({ channel: { id: x.id, name: x.name, ...chanAdj(x) } });
   });
   simpleList('/leads/cancel-reasons', 'lead_cancel_reasons', 'السبب');
 

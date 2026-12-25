@@ -312,7 +312,7 @@ class _LeadPageState extends State<LeadPage> {
 
   /// The lead's page, top to bottom: the repeated-lead decision (when there is one) → the client (name pills, the phone
   /// with its stars) → the main actions (إضافة إجراء, اتصال, واتساب) → the temperature (ساخن / دافي / بارد) → the
-  /// follow-up (comments, WhatsApp, buyer requests, …) → the other actions, three a row, and «استمارة تعارف» →
+  /// follow-up (comments, WhatsApp, buyer requests, …) → the other actions, three a row →
   /// the next follow-up → the lead's data. «تعديل» is in the header beside the X.
   Widget _body(bool isDark, Map<String, dynamic> d) {
     final l = lm(d['lead']);
@@ -426,7 +426,8 @@ class _LeadPageState extends State<LeadPage> {
           ]),
           if (can['act'] == true && const ['meeting', 'reschedule'].contains(l['stage']))
             _wideBtn(isDark, tr('تسجيل الحضور'), Icons.where_to_vote_rounded, () async => _after(await leadCheckIn(context, isDark, l)), color: Ar.green),
-          // «تم الاجتماع» (owner 2026-12-25): its form is the next step — saving it moves the client to «متابعة بعد الاجتماع»
+          // «تم الاجتماع» (owner 2026-12-25): its form is the next step — saving it moves the client to «متابعة بعد الاجتماع».
+          // Only here: no button for it on the other stages (the form itself stays in «استمارات»)
           if (!AppNav.partner && l['stage'] == 'met')
             _wideBtn(isDark, tr('استمارة تعارف'), Icons.person_search_rounded, () => _intro(l, phone), color: Ar.green),
         ]),
@@ -492,7 +493,7 @@ class _LeadPageState extends State<LeadPage> {
           LeadExtra(key: ValueKey('$_tab-${l['id']}-${l['lastActionAt']}'), isDark: isDark, lead: l, meta: _meta, canWork: can['act'] == true, part: _tab),
           ]),
         )),
-        // ------------------------------------------------ F. the other actions: three a row, then «استمارة تعارف»
+        // ------------------------------------------------ F. the other actions: three a row
         const SizedBox(height: 16),
         Column(key: const ValueKey('lead-more-actions'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (var i = 0; i < more.length; i += 3)
@@ -508,10 +509,6 @@ class _LeadPageState extends State<LeadPage> {
                 ]),
               ),
             ),
-          // a marketing company reads the lead only; the form is every employee's (as in «استمارات»)
-          if (!AppNav.partner && l['stage'] != 'met')
-            _wideBtn(isDark, tr('استمارة تعارف'), Icons.person_search_rounded,
-                () => _intro(l, phone)),
         ]),
         // ------------------------------------------------ G. the next follow-up
         if (l['pending'] == true || l['overdue'] == true) ...[
