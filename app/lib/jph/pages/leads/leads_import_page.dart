@@ -314,12 +314,15 @@ class _LeadsImportPageState extends State<LeadsImportPage> {
         const SizedBox(height: 8),
         refPicker(context, isDark, tr('الحملة'), Icons.ads_click_rounded, camps, _campaign, _locked ? (_) {} : (v) => _changed(() => _campaign = v)),
       ],
-      const SizedBox(height: 8),
+      const SizedBox(height: 12),
+      Text(tr('العملاء دول هيروحوا على'), style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
+      const SizedBox(height: 6),
       SegmentedButton<String>(
         segments: [ButtonSegment(value: 'fresh', label: Text(tr('جديد'))), ButtonSegment(value: 'cold', label: Text(tr('مكالمات باردة')))],
         selected: {_kind},
         onSelectionChanged: _locked ? null : (s) => _changed(() => _kind = s.first),
       ),
+      if (_kind == 'cold') _note(isDark, tr('هيظهروا في «مكالمات باردة» بس — مش في «جديد»')),
       if (people.isNotEmpty) ...[
         const SizedBox(height: 8),
         JphUi.picker(

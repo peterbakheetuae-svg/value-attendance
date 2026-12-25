@@ -71,6 +71,8 @@ test('the monthly targets of the sales dashboard drive «تحقيق التارج
   for (let i = 0; i < 6; i++) await act(l2, c.ids.e1, 'following', '2026-11-10T10:00:00Z');
   await act(l1, c.ids.e1, 'meeting', '2026-11-11T10:00:00Z');
   await act(l1, c.ids.e1, 'meeting', '2026-11-12T10:00:00Z');
+  // the target's meetings: the clients whose attendance he recorded, each once (owner 2026-12-25)
+  for (const l of [l1, l1, l2]) await h.db.query(`INSERT INTO lead_checkins (lead_id, employee_id, lat, lng, created_at) VALUES ($1, $2, 30, 31, '2026-11-12T10:00:00Z')`, [l, c.ids.e1]);
   await act(l1, c.ids.e1, 'following', '2026-10-30T10:00:00Z');        // October: not this month
   await act(l1, c.ids.e1, 'reservation', '2026-11-13T10:00:00Z', true); // automatic: not an action by the salesman
   for (let i = 0; i < 12; i++) await act(l3, c.ids.e2, 'following', '2026-11-14T10:00:00Z');

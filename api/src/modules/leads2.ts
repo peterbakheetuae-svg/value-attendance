@@ -1,3 +1,4 @@
+import { introsBy, metBy } from '../lib/meetings.ts';
 import { randomBytes } from 'node:crypto';
 import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
@@ -66,11 +67,12 @@ async function progress(q: Q, ids: string[] | null, month: string) {
   const r = await q.query(`
     SELECT e.id, e.full_name,
       (SELECT count(*) FROM lead_actions x WHERE x.by_id = e.id AND x.parent_id IS NULL AND NOT x.auto AND x.created_at >= ${F(1)} AND x.created_at < ${T(2)})::int AS calls,
-      (SELECT count(*) FROM lead_actions x WHERE x.by_id = e.id AND x.stage = 'meeting' AND x.created_at >= ${F(1)} AND x.created_at < ${T(2)})::int AS meetings,
+      ${metBy('= e.id', `c.created_at >= ${F(1)} AND c.created_at < ${T(2)}`)}::int AS meetings,
+      ${introsBy('= e.id::text', `g.created_at >= ${F(1)} AND g.created_at < ${T(2)}`)}::int AS intros,
       (SELECT count(*) FROM ex_units u WHERE u.sales_id = e.id AND u.created_at >= ${F(1)} AND u.created_at < ${T(2)} AND u.status <> 'cancelled')::int AS reservations,
       (SELECT count(*) FROM ex_units u WHERE u.sales_id = e.id AND u.contracted_at >= ${F(1)} AND u.contracted_at < ${T(2)})::int AS deals,
       (SELECT COALESCE(sum(u.unit_price), 0) FROM ex_units u WHERE u.sales_id = e.id AND u.contracted_at >= ${F(1)} AND u.contracted_at < ${T(2)}) AS deals_value,
-      t.calls AS t_calls, t.meetings AS t_meetings, t.reservations AS t_reservations, t.deals AS t_deals, t.deals_value AS t_deals_value
+      t.calls AS t_calls, t.meetings AS t_meetings, t.intros AS t_intros, t.reservations AS t_reservations, t.deals AS t_deals, t.deals_value AS t_deals_value
       FROM employees e JOIN role_permissions rp ON rp.role_key = COALESCE(e.position_key, e.role_key)
       LEFT JOIN lead_targets t ON t.employee_id = e.id AND t.month = $1::date
      WHERE rp.perm_key = 'leads.own' AND e.status = 'active' AND ${notSettled('e')} AND ($3::uuid[] IS NULL OR e.id = ANY($3::uuid[]))
@@ -78,10 +80,10 @@ async function progress(q: Q, ids: string[] | null, month: string) {
   const pct = (a: number, t: unknown) => (n(t) > 0 ? Math.round(a * 100 / n(t)) : null);
   return r.rows.map((x) => ({
     id: x.id, name: x.full_name,
-    actual: { calls: x.calls, meetings: x.meetings, reservations: x.reservations, deals: x.deals, dealsValue: n(x.deals_value) },
-    target: x.t_calls == null ? null : { calls: x.t_calls, meetings: x.t_meetings, reservations: x.t_reservations, deals: x.t_deals, dealsValue: n(x.t_deals_value) },
+    actual: { calls: x.calls, meetings: x.meetings, intros: x.intros, reservations: x.reservations, deals: x.deals, dealsValue: n(x.deals_value) },
+    target: x.t_calls == null ? null : { calls: x.t_calls, meetings: x.t_meetings, intros: x.t_intros, reservations: x.t_reservations, deals: x.t_deals, dealsValue: n(x.t_deals_value) },
     pct: x.t_calls == null ? null : {
-      calls: pct(x.calls, x.t_calls), meetings: pct(x.meetings, x.t_meetings), reservations: pct(x.reservations, x.t_reservations),
+      calls: pct(x.calls, x.t_calls), meetings: pct(x.meetings, x.t_meetings), intros: pct(x.intros, x.t_intros), reservations: pct(x.reservations, x.t_reservations),
       deals: pct(x.deals, x.t_deals), dealsValue: pct(n(x.deals_value), x.t_deals_value),
     },
   }));
@@ -446,16 +448,18 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     const accuracy = num(b, 'accuracy', { optional: true, min: 0, max: 100_000 }) ?? null;
     const note = (str(b, 'note', { optional: true, max: 500 }) ?? '').trim();
     await db.tx(async (q) => {
+      // «تم الاجتماع» (140) — or straight to «متابعة بعد الاجتماع» when the client's introduction form was already made
+      const to = await one(q, `SELECT 1 FROM lead_logs WHERE lead_id = $1 AND kind = 'intro' LIMIT 1`, [l.id]) ? 'after_meeting' : 'met';
       await q.query(`INSERT INTO lead_checkins (lead_id, employee_id, lat, lng, accuracy_m, note, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
         [l.id, a.id, lat, lng, accuracy, note, now]);
       await log(q, l.id, 'checkin', a.id, { lat, lng });
       await q.query(`INSERT INTO lead_actions (lead_id, stage, answered, comment, auto, by_id, created_at, next_at)
-          VALUES ($1,'after_meeting',true,$2,true,$3,$4,$5)`,
-        [l.id, `وصل الميتنج 📍${note ? ` — ${note}` : ''}`, a.id, now, new Date(now.getTime() + 24 * 3600_000)]);
-      await q.query(`UPDATE leads SET stage = CASE WHEN stage IN ('meeting','reschedule') THEN 'after_meeting' ELSE stage END,
+          VALUES ($1,$6,true,$2,true,$3,$4,$5)`,
+        [l.id, `وصل الميتنج 📍${note ? ` — ${note}` : ''}`, a.id, now, new Date(now.getTime() + 24 * 3600_000), to]);
+      await q.query(`UPDATE leads SET stage = CASE WHEN stage IN ('meeting','reschedule') THEN $5 ELSE stage END,
           stage_changed_at = CASE WHEN stage IN ('meeting','reschedule') THEN $2 ELSE stage_changed_at END,
           next_at = CASE WHEN stage IN ('meeting','reschedule') THEN $3 ELSE next_at END, last_action_at = $2, last_action_by = $4,
-          last_comment = 'وصل الميتنج 📍', updated_at = $2 WHERE id = $1`, [l.id, now, new Date(now.getTime() + 24 * 3600_000), a.id]);
+          last_comment = 'وصل الميتنج 📍', updated_at = $2 WHERE id = $1`, [l.id, now, new Date(now.getTime() + 24 * 3600_000), a.id, to]);
     });
     return ok({ ok: true }, 201);
   });
@@ -520,14 +524,17 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
         if (!id) throw invalid('موظف مش في السيلز', { field: 'items' });
         const v = (k: string) => num(t, k, { optional: true, min: 0, max: 1_000_000, int: true }) ?? 0;
         const value = num(t, 'dealsValue', { optional: true, min: 0, max: 100_000_000_000 }) ?? 0;
-        if (!v('calls') && !v('meetings') && !v('reservations') && !v('deals') && !value) {
+        // an app from before «استمارات تعارف» does not send it: what was set stays
+        const intros = t.intros === undefined ? null : v('intros');
+        if (!v('calls') && !v('meetings') && !intros && !v('reservations') && !v('deals') && !value) {
           await q.query(`DELETE FROM lead_targets WHERE employee_id = $1 AND month = $2::date`, [id, `${month}-01`]);
           continue;
         }
-        await q.query(`INSERT INTO lead_targets (employee_id, month, calls, meetings, reservations, deals, deals_value, updated_by, updated_at)
-            VALUES ($1,$2::date,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (employee_id, month) DO UPDATE SET calls = EXCLUDED.calls, meetings = EXCLUDED.meetings,
-            reservations = EXCLUDED.reservations, deals = EXCLUDED.deals, deals_value = EXCLUDED.deals_value, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
-          [id, `${month}-01`, v('calls'), v('meetings'), v('reservations'), v('deals'), value, a.id, now]);
+        await q.query(`INSERT INTO lead_targets (employee_id, month, calls, meetings, reservations, deals, deals_value, updated_by, updated_at, intros)
+            VALUES ($1,$2::date,$3,$4,$5,$6,$7,$8,$9,COALESCE($10::int, 0)) ON CONFLICT (employee_id, month) DO UPDATE SET calls = EXCLUDED.calls, meetings = EXCLUDED.meetings,
+            reservations = EXCLUDED.reservations, deals = EXCLUDED.deals, deals_value = EXCLUDED.deals_value, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at,
+            intros = COALESCE($10::int, lead_targets.intros)`,
+          [id, `${month}-01`, v('calls'), v('meetings'), v('reservations'), v('deals'), value, a.id, now, intros]);
       }
       await audit(q, a.id, 'lead.targets', 'lead_target', null, undefined, { month, count: items.length });
     });

@@ -84,7 +84,7 @@ test('files, the client\'s request and the matching units, the check-in', async 
   assert.equal(x.request.payment, 'installments');
   assert.equal(x.checkins.length, 1);
   const d = (await h.call(c.t.e2, 'GET', `/leads/${l.id}`)).body;
-  assert.equal(d.lead.stage, 'after_meeting', 'the check-in moves the meeting on');
+  assert.equal(d.lead.stage, 'met', 'the check-in moves the meeting on (140: «تم الاجتماع»)');
   const file = (await h.call(c.t.sm1, 'GET', `/leads/attachments/${x.attachments[0].id}`)).body;
   assert.equal(Buffer.from(file.data, 'base64').length, 500);
   assert.equal((await h.call(c.t.e3, 'GET', `/leads/attachments/${x.attachments[0].id}`)).status, 404);
@@ -100,6 +100,8 @@ test('templates and targets', async () => {
   assert.equal((await h.call(c.t.acc, 'POST', '/leads/templates', { name: 'عرض سعر', body: 'أهلاً {الاسم}' })).status, 201);
   const set = await h.call(c.t.acc, 'POST', '/leads/targets', { month: '2026-11', items: [{ employeeId: c.ids.e1, calls: 10, meetings: 2, reservations: 1, deals: 1 }] });
   assert.equal(set.status, 200, JSON.stringify(set.body));
+  // «اجتماعات» = the clients whose attendance he recorded (owner 2026-12-25)
+  await h.db.query(`INSERT INTO lead_checkins (lead_id, employee_id, lat, lng, created_at) SELECT id, $1, 30, 31, '2026-11-14T13:00:00Z' FROM leads LIMIT 1`, [c.ids.e1]);
   const me = (await h.call(c.t.e1, 'GET', '/leads/targets/me?month=2026-11')).body.me;
   assert.equal(me.target.calls, 10);
   assert.equal(me.actual.calls, 1);

@@ -3,7 +3,7 @@ import { one, type Q } from '../db.ts';
 import { docNameSql } from '../lib/doc-name.ts';
 import { canSeeContact } from './employees.ts';
 import { local } from '../lib/time.ts';
-import { anyLeads, LIST_SELECT, phoneNorm, scopeSql, shape } from './leads.ts';
+import { anyLeads, introFormSaved, LIST_SELECT, phoneNorm, scopeSql, shape } from './leads.ts';
 import { r2OnlySchemaReady, storageUnavailable } from '../lib/files.ts';
 import { forbidden, invalid, notFound } from '../http/errors.ts';
 import { obj, str, isUuid } from '../http/validate.ts';
@@ -182,13 +182,17 @@ function shapeRecord(row: any) {
  * was opened from, else the newest one with the client's number. Read when the form is printed, and only among the leads
  * THIS person sees — someone who may not open the lead gets null and its fields stay blank on the paper.
  */
-async function leadFields(q: Q, a: Actor, phone: string, leadId: string | null): Promise<Record<string, string | number | null> | null> {
+async function leadRow(q: Q, a: Actor, phone: string, leadId: string | null): Promise<any | null> {
   if (!anyLeads(a)) return null;
   const params: unknown[] = [leadId, phoneNorm(phone)];
   const scope = await scopeSql(q, a, params);
-  const row = await one(q, `${LIST_SELECT}
+  return one(q, `${LIST_SELECT}
     WHERE (l.id = $1::uuid OR l.phone_norm = $2 OR EXISTS (SELECT 1 FROM unnest(l.extra_phones) x WHERE right(regexp_replace(x, '\\D', '', 'g'), 10) = right($2, 10))) AND ${scope}
     ORDER BY (l.id = $1::uuid) DESC NULLS LAST, (l.duplicate_of IS NULL) DESC, l.created_at DESC LIMIT 1`, params);
+}
+
+async function leadFields(q: Q, a: Actor, phone: string, leadId: string | null): Promise<Record<string, string | number | null> | null> {
+  const row = await leadRow(q, a, phone, leadId);
   if (!row) return null;
   const l = shape(row, new Date(), 0);
   const unit = await one(q, `SELECT unit_no FROM ex_units WHERE lead_id = $1 AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1`, [l.id]);
@@ -204,7 +208,7 @@ async function leadFields(q: Q, a: Actor, phone: string, leadId: string | null):
   };
 }
 
-export const formsModule: Module = (r, { db }) => {
+export const formsModule: Module = (r, { db, clock }) => {
   /** Employee information already in the system, to fill the form (all of it stays editable). */
   r.get('/forms/custody-receipt/prefill/:employeeId', async (req) => {
     const a = await authenticate(db, req);
@@ -317,6 +321,10 @@ export const formsModule: Module = (r, { db }) => {
       salesNameOnDocs: '',
     };
     if (types.includes('other') && !data.propertyOther) throw invalid('Write the other type', { field: 'propertyOther' });
+    // the lead it was opened from (checked against what the reader sees each time it is printed: leadFields)
+    const leadId = typeof b.leadId === 'string' && isUuid(b.leadId) ? b.leadId : null;
+    // the client's lead among the ones THIS person sees: it is told that its form was made (140)
+    const lead = await leadRow(db, a, data.phone, leadId);
     const row = await db.tx(async (q) => {
       const emp = await one(q, `SELECT e.id, e.full_name, ${docNameSql('e')} AS doc_name FROM employees e WHERE e.id = $1 AND e.status = 'active'`, [salesId]);
       if (!emp) throw invalid('Choose the sales person', { field: 'salesEmployeeId' });
@@ -324,11 +332,10 @@ export const formsModule: Module = (r, { db }) => {
       data.salesNameOnDocs = emp.doc_name; // what the printed form carries (kept with the record)
       await q.query(`SELECT pg_advisory_xact_lock(hashtext('forms:client_intro'))`);
       const number = await nextNumber(q, CLIENT_PREFIX);
-      // the lead it was opened from (checked against what the reader sees each time it is printed: leadFields)
-      const leadId = typeof b.leadId === 'string' && isUuid(b.leadId) ? b.leadId : null;
       const body = { template: 'client_intro', templateVersion: 1, number, data, leadId, createdBy: a.id, createdAt: new Date().toISOString() };
       const x = await insertForm(q, { employeeId: salesId, title: `استمارة تعارف رقم ${number} — ${data.clientName}`, fileName: `${CLIENT_PREFIX}${number}.json`, body, by: a.id });
       await audit(q, a.id, 'forms.client_intro.create', 'employee_document', x.id, undefined, { number, salesId });
+      if (lead && !a.partner) await introFormSaved(q, { leadId: lead.id, formId: x.id, number, salesId, byId: a.id, at: clock().toISOString() });
       return { ...x, created_by_name: a.fullName };
     });
     return ok({ form: shapeRecord(row) }, 201);
