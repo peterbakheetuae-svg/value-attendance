@@ -426,6 +426,9 @@ class _LeadPageState extends State<LeadPage> {
           ]),
           if (can['act'] == true && const ['meeting', 'reschedule'].contains(l['stage']))
             _wideBtn(isDark, tr('تسجيل الحضور'), Icons.where_to_vote_rounded, () async => _after(await leadCheckIn(context, isDark, l)), color: Ar.green),
+          // «تم الاجتماع» (owner 2026-12-25): its form is the next step — saving it moves the client to «متابعة بعد الاجتماع»
+          if (!AppNav.partner && l['stage'] == 'met')
+            _wideBtn(isDark, tr('استمارة تعارف'), Icons.person_search_rounded, () => _intro(l, phone), color: Ar.green),
         ]),
         // ------------------------------------------------ D. the temperature, the full width
         if (can['act'] == true || can['edit'] == true) ...[
@@ -506,9 +509,9 @@ class _LeadPageState extends State<LeadPage> {
               ),
             ),
           // a marketing company reads the lead only; the form is every employee's (as in «استمارات»)
-          if (!AppNav.partner)
+          if (!AppNav.partner && l['stage'] != 'met')
             _wideBtn(isDark, tr('استمارة تعارف'), Icons.person_search_rounded,
-                () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClientIntroPage(clientName: '${l['fullName'] ?? ''}', phone: phone, leadId: '${l['id']}')))),
+                () => _intro(l, phone)),
         ]),
         // ------------------------------------------------ G. the next follow-up
         if (l['pending'] == true || l['overdue'] == true) ...[
@@ -723,6 +726,12 @@ class _LeadPageState extends State<LeadPage> {
     ];
   }
 
+  /// «استمارة تعارف» of this client; back from it the lead is read again (it may have moved to «متابعة بعد الاجتماع»)
+  Future<void> _intro(Map<String, dynamic> l, String phone) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClientIntroPage(clientName: '${l['fullName'] ?? ''}', phone: phone, leadId: '${l['id']}')));
+    if (mounted) _after(true);
+  }
+
   List<Widget> _log(bool isDark, List<Map<String, dynamic>> logs) {
     String text(Map<String, dynamic> g) {
       final x = lm(g['data']);
@@ -733,6 +742,7 @@ class _LeadPageState extends State<LeadPage> {
             ? 'وزّعه على ${x['toName'] ?? ''}${x['mode'] == 'duplicate' ? ' (عميله القديم)' : x['turn'] == true ? ' (بالدور)' : ''}'
             : 'نقله من ${x['fromName'] ?? ''} لـ ${x['toName'] ?? ''}${x['mode'] == 'cold' ? ' — كولد كول' : x['mode'] == 'fresh' ? ' — فريش' : ''}',
         'edit' => tr('عدّل البيانات'),
+        'intro' => tr('اتعملت استمارة تعارف'),
         'view' => tr('فتح صفحة العميل'),
         'duplicate' => switch (x['resolved']) {
             'keep_old' => 'اتنجز المكرر: فضل عند ${x['toName'] ?? 'القديم'} (اتضم له ليد #${x['repeatRef'] ?? ''})',

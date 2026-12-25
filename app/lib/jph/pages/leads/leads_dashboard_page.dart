@@ -157,7 +157,8 @@ class _LeadsDashboardPageState extends State<LeadsDashboardPage> {
                       _stat(isDark, tr('مكالمات باردة'), c['cold'], Icons.ac_unit_rounded, Ar.info, 'cold'),
                       if (manager) _stat(isDark, tr('مكرر'), c['duplicated'], Icons.copy_all_rounded, Ar.tan, 'duplicated'),
                       if (can['distribute'] == true) _stat(isDark, tr('مش متوزع'), c['unassigned'], Icons.person_off_rounded, Ar.grey, 'unassigned'),
-                      for (final s in stageNames.entries)
+                      // «جديد» is the green square above (the same count): not a second time among the stages
+                      for (final s in stageNames.entries.where((s) => s.key != 'new'))
                         GestureDetector(
                           onTap: () => _open(LeadsListPage(stage: s.key)),
                           child: JphUi.stat(isDark, s.value, '${stages[s.key] ?? 0}  •  ${_pct(stages[s.key], c['total'])}', stageIcon(s.key), stageColor(s.key)),

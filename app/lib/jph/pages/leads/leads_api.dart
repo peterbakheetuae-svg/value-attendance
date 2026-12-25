@@ -85,6 +85,7 @@ Color stageColor(String? s) => _hex(stageInfo(s)?['color']) ?? switch (s) {
       'following' => Ar.amber,
       'interested' => Ar.tan,
       'meeting' => Ar.accent,
+      'met' => const Color(0xFF2FB5A0),
       'after_meeting' => const Color(0xFFB28DFF),
       'reschedule' => const Color(0xFFE38BC8),
       'cancelled' => Ar.red,
@@ -99,6 +100,7 @@ IconData stageIcon(String? s) => switch (s) {
       'following' => Icons.replay_rounded,
       'interested' => Icons.favorite_rounded,
       'meeting' => Icons.handshake_rounded,
+      'met' => Icons.where_to_vote_rounded,
       'after_meeting' => Icons.event_repeat_rounded,
       'reschedule' => Icons.update_rounded,
       'cancelled' => Icons.cancel_rounded,
@@ -111,7 +113,7 @@ IconData stageIcon(String? s) => switch (s) {
 Map<String, String> get stageNames {
   final fixed = <String, String>{
     'new': tr('جديد'), 'no_answer': tr('لا رد على المكالمة الأولى'), 'following': tr('متابعة'), 'interested': tr('مهتم'), 'meeting': tr('اجتماع'),
-    'after_meeting': tr('متابعة بعد الاجتماع'), 'reschedule': tr('إعادة جدولة الاجتماع'), 'cancelled': tr('إلغاء'), 'reservation': tr('حجز'), 'done_deal': tr('صفقة مكتملة'),
+    'met': tr('تم الاجتماع'), 'after_meeting': tr('متابعة بعد الاجتماع'), 'reschedule': tr('إعادة جدولة الاجتماع'), 'cancelled': tr('إلغاء'), 'reservation': tr('حجز'), 'done_deal': tr('صفقة مكتملة'),
   };
   final st = LeadsMeta.stages;
   if (st.isEmpty) return fixed;

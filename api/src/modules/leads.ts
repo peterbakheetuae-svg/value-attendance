@@ -21,10 +21,10 @@ import { guardCompanyChange, guardMappingWrite, withMappingGuard } from './meta_
  *  - السيلز (leads.own): his leads only — «إضافة أكشن», the reservation from the lead
  *  - leads.read_all: every lead + the reports; leads.config: channels / campaigns / cancel reasons
  */
-export const STAGES = ['new', 'no_answer', 'following', 'interested', 'meeting', 'after_meeting', 'reschedule', 'cancelled', 'reservation', 'done_deal'] as const;
+export const STAGES = ['new', 'no_answer', 'following', 'interested', 'meeting', 'met', 'after_meeting', 'reschedule', 'cancelled', 'reservation', 'done_deal'] as const;
 export type Stage = typeof STAGES[number];
 export const STAGE_AR: Record<Stage, string> = {
-  new: 'جديد', no_answer: 'لا رد على المكالمة الأولى', following: 'متابعة', interested: 'مهتم', meeting: 'اجتماع',
+  new: 'جديد', no_answer: 'لا رد على المكالمة الأولى', following: 'متابعة', interested: 'مهتم', meeting: 'اجتماع', met: 'تم الاجتماع',
   after_meeting: 'متابعة بعد الاجتماع', reschedule: 'إعادة جدولة الاجتماع', cancelled: 'إلغاء', reservation: 'حجز', done_deal: 'صفقة مكتملة',
 };
 /** the stages the salesman picks in «إضافة أكشن» (حجز / تم البيع come from the reservation and the contract) */
@@ -33,6 +33,8 @@ const CLOSED: Stage[] = ['cancelled', 'done_deal'];
 const NO_DATE: Stage[] = ['cancelled', 'reservation', 'done_deal'];
 export const OPEN_SQL = `l.stage NOT IN ('cancelled','done_deal','reservation')`;
 /** a lead is late once its follow-up time + the stage's «مدة التأخير» passed */
+/** a cold call nobody worked yet is in «مكالمات باردة», never in «جديد» (owner 2026-12-25) */
+const COLD_NEW = `(l.stage = 'new' AND l.kind = 'cold')`;
 export const LATE = (t: string) => `(l.next_at + make_interval(mins => COALESCE((SELECT st.delay_minutes FROM lead_stages st WHERE st.key = l.stage), 0)) < ${t})`;
 /** the stages as the leads settings keep them (built-in + added) */
 export async function stagesOf(q: Q, onlyActive = false): Promise<any[]> {
@@ -40,7 +42,8 @@ export async function stagesOf(q: Q, onlyActive = false): Promise<any[]> {
 }
 export const stageShape = (x: any) => ({ key: x.key, name: x.name_ar, kind: x.kind, needsDate: x.needs_date, color: x.color,
   alertMinutes: x.alert_minutes, delayMinutes: x.delay_minutes, sort: x.sort, active: x.active, builtin: x.builtin,
-  action: x.active && (x.kind === 'action' || x.kind === 'lost') });
+  // «تم الاجتماع» (140) is never picked by hand: only «تسجيل الحضور» puts a lead there
+  action: x.active && x.key !== 'met' && (x.kind === 'action' || x.kind === 'lost') });
 const SM_OF = `NULLIF(COALESCE(e.sales_manager_id, t.manager_id), e.id)`;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -165,7 +168,7 @@ export function shape(l: any, now: Date, pendingMin: number, seesDup = false) {
   const acted = l.last_action_at && assignedAt && new Date(l.last_action_at) >= assignedAt;
   return {
     id: l.id, refNo: Number(l.ref_no), fullName: l.full_name, phone: l.phone, extraPhones: l.extra_phones ?? [], email: l.email,
-    budget: l.budget == null ? null : n(l.budget), kind: l.kind, rating: l.rating ?? null, stage: l.stage, stageAr: l.stage_name ?? STAGE_AR[l.stage as Stage] ?? l.stage, stars: l.stars ?? null,
+    budget: l.budget == null ? null : n(l.budget), kind: l.kind, rating: l.rating ?? null, stage: l.stage, stageAr: l.stage === 'new' && l.kind === 'cold' ? 'مكالمات باردة' : l.stage_name ?? STAGE_AR[l.stage as Stage] ?? l.stage, stars: l.stars ?? null,
     stageChangedAt: iso(l.stage_changed_at), stageDays: Math.max(0, Math.floor((now.getTime() - new Date(l.stage_changed_at).getTime()) / 86_400_000)),
     nextAt: iso(l.next_at), overdue: !!(open && next && next.getTime() + (Number(l.stage_delay) || 0) * 60_000 < now.getTime()),
     pending: !!(open && l.assigned_to && assignedAt && !acted && now.getTime() - assignedAt.getTime() >= pendingMin * 60_000),
@@ -354,6 +357,31 @@ export async function insertLead(q: Q, a: Actor | null, x: NewLead, assignTo: st
   return { lead: l, duplicate: !!dup, to };
 }
 
+/** «متابعة بعد الاجتماع» comes after the client's introduction form (140); one who was already there may stay / come back */
+async function pastIntro(q: Q, l: any): Promise<boolean> {
+  return l.stage === 'after_meeting' || !!await one(q, `SELECT 1 FROM lead_logs WHERE lead_id = $1 AND kind = 'intro'
+    UNION ALL SELECT 1 FROM lead_actions WHERE lead_id = $1 AND stage = 'after_meeting' LIMIT 1`, [l.id]);
+}
+
+/**
+ * The client's «استمارة تعارف» was saved (forms.ts — core): his lead keeps a mark of it, and one in «تم الاجتماع» moves to
+ * «متابعة بعد الاجتماع». Before the check-in it only marks: the check-in then takes the lead straight there.
+ */
+export const introFormSaved = defineCommand<{ leadId: string; formId: string; number: number; salesId: string; byId: string; at: string }>(
+  'leads.intro_form', 'crm', async (q, { leadId, formId, number, salesId, byId, at }) => {
+  const l = await one(q, `SELECT id, stage FROM leads WHERE id = $1 FOR UPDATE`, [leadId]);
+  if (!l || await one(q, `SELECT 1 FROM lead_logs WHERE lead_id = $1 AND kind = 'intro' AND data->>'formId' = $2`, [leadId, formId])) return;
+  const now = new Date(at);
+  await q.query(`INSERT INTO lead_logs (lead_id, kind, by_id, data, created_at) VALUES ($1,'intro',$2,$3,$4)`,
+    [leadId, byId, JSON.stringify({ formId, number, salesId }), now]);
+  if (l.stage !== 'met') return;
+  const next = new Date(now.getTime() + 24 * 3600_000), text = `اتعملت استمارة تعارف رقم ${number} 📝`;
+  await q.query(`INSERT INTO lead_actions (lead_id, stage, comment, next_at, auto, by_id, created_at) VALUES ($1,'after_meeting',$2,$3,true,$4,$5)`,
+    [leadId, text, next, byId, now]);
+  await q.query(`UPDATE leads SET stage = 'after_meeting', stage_changed_at = $2, next_at = $3, reminded_at = NULL, last_action_at = $2,
+      last_action_by = $4, last_comment = $5, updated_at = $2 WHERE id = $1`, [leadId, now, next, byId, text]);
+});
+
 export const leadsModule: Module = (r, { db, clock }) => {
   const auth = async (req: Req) => {
     const a = await authenticate(db, req);
@@ -467,6 +495,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     const where = [...base];
     where.push(TABS[tab]);
     if (stage && (STAGES as readonly string[]).includes(stage)) { params.push(stage); where.push(`l.stage = $${params.length}`); }
+    if (stage === 'new' && tab !== 'cold') where.push(`l.kind = 'fresh'`);
     const size = Math.min(Math.max(Math.trunc(Number(qs.get('size'))) || 25, 5), 200);
     const page = Math.min(Math.max(Math.trunc(Number(qs.get('page'))) || 1, 1), 10000);
     const sortKey = qs.get('sort') ?? (canAll(a) || canTeam(a) ? 'created' : 'next');
@@ -483,7 +512,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       db.query(`${LIST_SELECT} WHERE ${W} ORDER BY ${order} LIMIT ${size} OFFSET ${(page - 1) * size}`, params),
       one(db, `SELECT count(*)::int AS n FROM leads l WHERE ${W}`, params),
       one(db, `SELECT ${Object.entries(TABS).map(([k, v]) => `count(*) FILTER (WHERE ${v})::int AS "${k}"`).join(', ')} FROM leads l WHERE ${base.join(' AND ')}`, params.slice(0, baseLen)),
-      db.query(`SELECT l.stage, count(*)::int AS n FROM leads l WHERE ${base.join(' AND ')} AND ${TABS[tab]} GROUP BY 1`, params.slice(0, baseLen)),
+      db.query(`SELECT l.stage, count(*)::int AS n FROM leads l WHERE ${base.join(' AND ')} AND ${TABS[tab]}${tab === 'cold' ? '' : ` AND NOT ${COLD_NEW}`} GROUP BY 1`, params.slice(0, baseLen)),
     ]);
     // the last WhatsApp message of each lead of this page (132)
     const ids = rows.rows.map((l) => l.id as string);
@@ -571,6 +600,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     const st = await one(db, `SELECT * FROM lead_stages WHERE key = $1 AND active AND kind IN ('action','lost')`, [typeof b.stage === 'string' ? b.stage : '']);
     if (!st) throw invalid('اختار المرحلة', { field: 'stage' });
     const stage: string = st.key;
+    if (stage === 'met') throw invalid('«تم الاجتماع» بتتسجل من زرار «تسجيل الحضور» بس', { field: 'stage' });
     const answered = bool(b, 'answered') ?? stage !== 'no_answer';
     // «مردّش» (owner 2026-12-15): the comment is optional — an empty one reads «مردّش»
     const comment = answered ? str(b, 'comment', { min: 1, max: 2000 })! : str(b, 'comment', { optional: true, max: 2000 })?.trim() || 'مردّش';
@@ -591,6 +621,9 @@ export const leadsModule: Module = (r, { db, clock }) => {
       if (!l || !await canSee(q, a, l.id)) throw notFound();
       if (!await canWork(q, a, l)) throw forbidden('الأكشن لسيلز العميل أو مديره');
       if (l.stage === 'done_deal') throw conflict('العميل ده اتباعله خلاص');
+      if (stage === 'after_meeting' && !await pastIntro(q, l)) {
+        throw conflict(l.stage === 'met' ? 'اعمل «استمارة تعارف» للعميل الأول — وهو هيتنقل لوحده' : 'سجّل حضور الاجتماع واعمل «استمارة تعارف» للعميل الأول');
+      }
       const reasonId = st.kind === 'lost' ? await ref(q, 'lead_cancel_reasons', b.cancelReasonId, 'cancelReasonId', 'اختار سبب الإلغاء') : null;
       if (st.kind === 'lost' && !reasonId) throw invalid('اختار سبب الإلغاء', { field: 'cancelReasonId' });
       const x = await one(q, `INSERT INTO lead_actions (lead_id, stage, answered, call_seconds, comment, next_at, meeting_kind, meeting_place, cancel_reason_id, by_id, created_at)
@@ -791,7 +824,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     scope += ` AND $${t}::timestamptz IS NOT NULL AND $${p}::int IS NOT NULL`;
     const c = await one(db, `
       SELECT count(*)::int AS total,
-             count(*) FILTER (WHERE l.stage = 'new')::int AS fresh,
+             count(*) FILTER (WHERE l.stage = 'new' AND l.kind = 'fresh')::int AS fresh,
              count(*) FILTER (WHERE l.kind = 'cold' AND ${OPEN_SQL})::int AS cold,
              count(*) FILTER (WHERE l.duplicate_of IS NOT NULL)::int AS duplicated,
              count(*) FILTER (WHERE l.assigned_to IS NULL)::int AS unassigned,
@@ -802,7 +835,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
              count(*) FILTER (WHERE ${OPEN_SQL} AND l.assigned_to IS NOT NULL AND (l.last_action_at IS NULL OR l.last_action_at < l.assigned_at)
                                 AND l.assigned_at <= $${t}::timestamptz - make_interval(mins => $${p}))::int AS pending
         FROM leads l WHERE ${scope}`, params);
-    const stages = await db.query(`SELECT l.stage, count(*)::int AS n FROM leads l WHERE ${scope} GROUP BY 1`, params);
+    const stages = await db.query(`SELECT l.stage, count(*)::int AS n FROM leads l WHERE ${scope} AND NOT ${COLD_NEW} GROUP BY 1`, params);
     const delay = await db.query(`SELECT l.stage, count(*)::int AS n FROM leads l WHERE ${scope} AND ${OPEN_SQL} AND ${LATE(`$${t}`)} GROUP BY 1`, params);
     const due = await db.query(`${LIST_SELECT} WHERE ${scope} AND ${OPEN_SQL} AND l.next_at < $${t}::timestamptz + interval '1 day'
                                   ORDER BY l.next_at LIMIT 15`, params);

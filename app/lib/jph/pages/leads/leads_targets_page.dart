@@ -53,11 +53,11 @@ class _LeadsTargetsPageState extends State<LeadsTargetsPage> {
         tooltip: tr('تصدير'),
         icon: Icon(Icons.file_download_rounded, color: JphUi.text(isDark)),
         onPressed: () => exportTable(context, 'targets', 'تارجت $_m', [
-          tr('مندوب المبيعات'), tr('مكالمات'), tr('تارجت'), tr('ميتنجات'), tr('تارجت'), tr('حجوزات'), tr('تارجت'), tr('تعاقدات'), tr('تارجت'), tr('قيمة التعاقدات'), tr('تارجت'),
+          tr('مندوب المبيعات'), tr('مكالمات'), tr('تارجت'), tr('اجتماعات'), tr('تارجت'), tr('استمارات تعارف'), tr('تارجت'), tr('حجوزات'), tr('تارجت'), tr('تعاقدات'), tr('تارجت'), tr('قيمة التعاقدات'), tr('تارجت'),
         ], [
           for (final p in _people)
             [
-              p['name'], lm(p['actual'])['calls'], lm(p['target'])['calls'], lm(p['actual'])['meetings'], lm(p['target'])['meetings'],
+              p['name'], lm(p['actual'])['calls'], lm(p['target'])['calls'], lm(p['actual'])['meetings'], lm(p['target'])['meetings'], lm(p['actual'])['intros'], lm(p['target'])['intros'],
               lm(p['actual'])['reservations'], lm(p['target'])['reservations'], lm(p['actual'])['deals'], lm(p['target'])['deals'],
               lm(p['actual'])['dealsValue'], lm(p['target'])['dealsValue'],
             ],
@@ -88,9 +88,9 @@ class _LeadsTargetsPageState extends State<LeadsTargetsPage> {
   Future<void> _edit(bool isDark, Map<String, dynamic> p) async {
     final t = lm(p['target']);
     final c = {
-      for (final k in const ['calls', 'meetings', 'reservations', 'deals', 'dealsValue']) k: TextEditingController(text: t[k] == null ? '' : '${t[k]}'),
+      for (final k in const ['calls', 'meetings', 'intros', 'reservations', 'deals', 'dealsValue']) k: TextEditingController(text: t[k] == null ? '' : '${t[k]}'),
     };
-    final labels = {'calls': tr('مكالمات (أكشنات)'), 'meetings': tr('ميتنجات'), 'reservations': tr('حجوزات'), 'deals': tr('تعاقدات'), 'dealsValue': tr('قيمة التعاقدات')};
+    final labels = {'calls': tr('مكالمات (أكشنات)'), 'meetings': tr('اجتماعات (تسجيل حضور)'), 'intros': tr('استمارات تعارف'), 'reservations': tr('حجوزات'), 'deals': tr('تعاقدات'), 'dealsValue': tr('قيمة التعاقدات')};
     final ok = await leadForm(context, isDark, 'تارجت ${p['name']} — $_m', (set) => [
           for (final e in c.entries)
             JphUi.input(isDark: isDark, label: labels[e.key]!, controller: e.value, number: true, suffix: e.key == 'dealsValue' ? tr('جنيه') : null, big: false),
@@ -111,7 +111,7 @@ class _LeadsTargetsPageState extends State<LeadsTargetsPage> {
 /// one salesman's month: each target with its bar
 Widget targetCard(bool isDark, Map<String, dynamic> p, {VoidCallback? onEdit, bool mine = false}) {
   final a = lm(p['actual']), t = lm(p['target']);
-  final rows = [('calls', tr('مكالمات')), ('meetings', tr('ميتنجات')), ('reservations', tr('حجوزات')), ('deals', tr('تعاقدات')), ('dealsValue', tr('قيمة التعاقدات'))];
+  final rows = [('calls', tr('مكالمات')), ('meetings', tr('اجتماعات')), ('intros', tr('استمارات تعارف')), ('reservations', tr('حجوزات')), ('deals', tr('تعاقدات')), ('dealsValue', tr('قيمة التعاقدات'))];
   return Container(
     margin: const EdgeInsets.only(bottom: 10),
     padding: const EdgeInsets.all(14),

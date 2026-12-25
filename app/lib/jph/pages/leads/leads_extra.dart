@@ -109,7 +109,7 @@ Future<Position?> gpsNow() async {
 Future<bool> leadCheckIn(BuildContext context, bool isDark, Map<String, dynamic> lead) async {
   final note = TextEditingController();
   return leadForm(context, isDark, tr('وصلت الميتنج 📍'), (set) => [
-        Text('هيتسجل مكانك ووقتك دلوقتي مع العميل ${lead['fullName']}، والعميل يتنقل لـ «متابعة بعد الميتنج».',
+        Text('هيتسجل مكانك ووقتك دلوقتي مع العميل ${lead['fullName']}، والعميل يتنقل لـ «تم الاجتماع». بعدها اعمل «استمارة تعارف» عشان يتنقل لـ «متابعة بعد الاجتماع».',
             style: TextStyle(color: JphUi.sub(isDark))),
         JphUi.input(isDark: isDark, label: tr('ملاحظة (اختياري)'), controller: note, icon: Icons.notes_rounded, big: false),
       ], () async {

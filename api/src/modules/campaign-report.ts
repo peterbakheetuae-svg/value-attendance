@@ -22,7 +22,7 @@ const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : d == null ? n
 const day = (d: unknown) => iso(d)?.slice(0, 10) ?? null;
 const per = (cost: number, n: number) => (cost > 0 && n > 0 ? r2(cost / n) : null);
 /** a lead that showed real interest: it reached one of these stages at some point (or a reserve / won stage) */
-const QUALIFIED = ['interested', 'meeting', 'after_meeting', 'reschedule', 'reservation', 'done_deal'];
+const QUALIFIED = ['interested', 'meeting', 'met', 'after_meeting', 'reschedule', 'reservation', 'done_deal'];
 const CAIRO = `AT TIME ZONE 'Africa/Cairo'`;
 
 export interface InsightFacts {
@@ -139,7 +139,7 @@ export const campaignReportModule: Module = (r, { db, clock }) => {
       SELECT l.assigned_to AS id, e.full_name AS name, count(*)::int AS leads,
              count(*) FILTER (WHERE ${OPEN_SQL})::int AS open_leads,
              count(*) FILTER (WHERE l.stage = ANY($4::text[]) OR EXISTS (SELECT 1 FROM lead_actions x WHERE x.lead_id = l.id AND x.stage = ANY($4::text[])))::int AS qualified,
-             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM lead_actions x WHERE x.lead_id = l.id AND x.stage = 'meeting') OR l.stage IN ('meeting', 'after_meeting'))::int AS meetings,
+             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM lead_actions x WHERE x.lead_id = l.id AND x.stage = 'meeting') OR l.stage IN ('meeting', 'met', 'after_meeting'))::int AS meetings,
              count(*) FILTER (WHERE l.stage IN ('reservation', 'done_deal'))::int AS won,
              count(*) FILTER (WHERE l.stage = 'cancelled')::int AS cancelled,
              count(*) FILTER (WHERE ${OPEN_SQL} AND l.next_at IS NOT NULL AND ${LATE('$2::timestamptz')})::int AS overdue,
