@@ -1,4 +1,4 @@
-import { addMonths, local } from '../lib/time.ts';
+import { addMonths, local, nowKey } from '../lib/time.ts';
 import { ok, type Module } from '../ctx.ts';
 import { one, type Db, type Q } from '../db.ts';
 import { AppError, forbidden, invalid, notFound } from '../http/errors.ts';
@@ -9,6 +9,8 @@ import { hasBackupToken } from '../lib/backup-token.ts';
 import { unseal } from '../lib/secretbox.ts';
 import { graph } from './meta_sync.ts';
 import { isClosed } from './kpi-periods.ts';
+import { buildMonth, fetchMonthMany, type MonthSummary } from './attendance-calc.ts';
+import { foreign } from '../split/outbox.ts';
 import { introsBy, metBy } from '../lib/meetings.ts';
 import { Budget, eachWithin, passComplete, SCHEDULED_BUDGET_MS } from '../lib/meta-sync-limits.ts';
 import { grantedScopes, insightsGranted, isPermissionError, isRateLimited, isUnreadableObject, safeMetaError } from '../lib/meta-oauth.ts';
@@ -152,7 +154,22 @@ export async function runInsightsClaimed(db: Db, now: Date, pass: (db: Db, now: 
  * keeps; none is used until the owner maps it to a definition AND approves it (kpi_definitions.calc_approved_at).
  * Period = the KPI month, in Cairo time.
  */
-interface Calculator { label: string; formula: string; sql: string }
+interface Calculator { label: string; formula: string; sql: string;
+  /** used instead of `sql` (then empty) where the source is not one statement: the value of each of these employees (null: nothing to measure) */
+  many?: (q: Q, employeeIds: string[], period: string, now: Date) => Promise<Map<string, number | null>> }
+/** from the attendance month itself (attendance-calc.ts: holidays, leaves, permissions and grace as everywhere in the app);
+ *  somebody who does not use check-in has nothing to measure */
+const fromAttendance = (value: (s: MonthSummary, days: number) => number | null): NonNullable<Calculator['many']> => async (q, ids, period, now) => {
+  const months = await fetchMonthMany(q, ids, period);
+  const exempt = new Set((await q.query(`SELECT id FROM employees WHERE id = ANY($1::uuid[]) AND attendance_exempt`, [ids])).rows.map((r: any) => r.id as string));
+  return new Map(ids.map((id) => {
+    const data = months.get(id);
+    if (!data || exempt.has(id)) return [id, null];
+    const { days, summary } = buildMonth(data, period, nowKey(now));
+    return [id, value(summary, days.filter((d) => d.attendance).length)];
+  }));
+};
+const pct1 = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
 const IN_MONTH = (col: string) => `${col} >= ($2::date::timestamp AT TIME ZONE 'Africa/Cairo') AND ${col} < (($2::date + interval '1 month')::timestamp AT TIME ZONE 'Africa/Cairo')`;
 const VALID_UNIT = `u.contracted_at IS NOT NULL AND (u.status = 'contracted' OR (u.status = 'cancel_pending' AND u.previous_status = 'contracted'))`;
 const VALID_BROKERAGE = `b.status IN ('approved', 'collected') AND b.decided_at IS NOT NULL`;
@@ -182,7 +199,16 @@ export function targetPct(members: string, only: ('c' | 'mt' | 'i' | 'r' | 'd' |
 }
 export const KPI_CALCULATORS: Record<string, Calculator> = {
   lead_actions: { label: 'كل الإجراءات اليدوية على الليدز', formula: 'count(lead_actions) by the employee, not automatic, in the month',
-    sql: `SELECT count(*)::int n FROM lead_actions WHERE by_id = $1 AND NOT auto AND ${IN_MONTH('created_at')}` },
+    sql: `SELECT count(*)::int n FROM lead_actions WHERE by_id = $1 AND parent_id IS NULL AND NOT auto AND ${IN_MONTH('created_at')}` },
+  // 2026-12-25 (owner, in chat): the sales KPIs work themselves out — follow-ups, meetings, attendance, punctuality
+  follow_up_actions: { label: 'أكشنات المتابعة', formula: "count(lead_actions) by the employee at stage 'following' or 'after_meeting', not automatic, in the month",
+    sql: `SELECT count(*)::int n FROM lead_actions WHERE by_id = $1 AND parent_id IS NULL AND NOT auto AND stage IN ('following', 'after_meeting') AND ${IN_MONTH('created_at')}` },
+  meetings_attended: { label: 'اجتماعات حصلت (تسجيل الحضور)', formula: 'distinct clients whose attendance the employee recorded in the month — as the monthly targets count them',
+    sql: `SELECT ${metBy('= $1', IN_MONTH('c.created_at'))} AS n` },
+  attendance_rate: { label: 'نسبة الحضور', formula: 'days attended (or on a mission) ÷ the working days so far less the approved leaves × 100',
+    sql: '', many: fromAttendance((s) => pct1(s.attendedDays, s.workingDays - s.approvedAbsenceDays)) },
+  punctuality_rate: { label: 'نسبة الأيام من غير تأخير', formula: 'days attended without lateness (after the grace and the approved permissions) ÷ days attended × 100',
+    sql: '', many: fromAttendance((s, days) => pct1(days - s.lateArrivals, days)) },
   answered_calls: { label: 'مكالمات اترد عليها', formula: 'count(lead_actions) by the employee with answered = true, in the month',
     sql: `SELECT count(*)::int n FROM lead_actions WHERE by_id = $1 AND answered IS TRUE AND ${IN_MONTH('created_at')}` },
   meetings_set: { label: 'ميتنجات اتحددت', formula: "count(lead_actions) by the employee moving a lead to stage 'meeting', in the month",
@@ -258,8 +284,12 @@ export async function runAutoKpis(db: Q, period: string, now: Date) {
     const calc = KPI_CALCULATORS[d.calc_source];
     const rows = (await db.query(`SELECT id, employee_id FROM kpi_results WHERE kpi_id = $1 AND period = $2 AND state <> 'completed'
         AND (source = 'auto' OR (actual IS NULL AND entered_by IS NULL))`, [d.id, period])).rows;
+    if (!rows.length) continue;
+    // the records are the salesmen's (crm, finance): read there, also while a month is being closed in core's transaction
+    const read = foreign(db);
+    const many = calc.many ? await calc.many(read, rows.map((r) => r.employee_id as string), period, now) : null;
     for (const r of rows) {
-      const raw = (await one(db, calc.sql, [r.employee_id, period]))?.n ?? null;
+      const raw = many ? many.get(r.employee_id) ?? null : (await one(read, calc.sql, [r.employee_id, period]))?.n ?? null;
       // no value (e.g. no task was due): the row stays as it is — missing data is never written as zero
       if (raw === null) continue;
       const n = Number(raw);

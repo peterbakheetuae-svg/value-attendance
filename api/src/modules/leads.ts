@@ -1038,7 +1038,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
        GROUP BY rs.name ORDER BY n DESC`, P);
     const funnel = await db.query(`SELECT l.stage, count(*)::int AS n FROM leads l WHERE l.created_at >= ${F} AND l.created_at < ${T} AND ${scope} ${K4} GROUP BY 1`, P);
     const delays = await db.query(`
-      SELECT e.full_name, l.id, l.full_name AS lead_name, l.stage, l.next_at,
+      SELECT e.full_name, l.id, l.full_name AS lead_name, l.phone, l.stage, l.next_at,
              round(extract(epoch FROM ($4::timestamptz - l.next_at)) / 3600) AS hours
         FROM leads l JOIN employees e ON e.id = l.assigned_to
        WHERE ${OPEN_SQL} AND ${LATE('$4')} AND ${scope} AND $1::date IS NOT NULL AND $2::date IS NOT NULL
@@ -1058,7 +1058,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
           cpl: leads ? r2(cost / leads) : null, cpa: deals ? r2(cost / deals) : null, roi: cost ? r2((commission - cost) / cost * 100) : null };
       }),
       cancelReasons: reasons.rows, funnel: Object.fromEntries(funnel.rows.map((x) => [x.stage, x.n])),
-      delays: delays.rows.map((x) => ({ salesName: x.full_name, leadId: x.id, leadName: x.lead_name, stage: x.stage, stageAr: names.get(x.stage) ?? STAGE_AR[x.stage as Stage] ?? x.stage,
+      delays: delays.rows.map((x) => ({ salesName: x.full_name, leadId: x.id, leadName: x.lead_name, phone: x.phone, stage: x.stage, stageAr: names.get(x.stage) ?? STAGE_AR[x.stage as Stage] ?? x.stage,
         nextAt: iso(x.next_at), hours: n(x.hours) })),
     });
   });
