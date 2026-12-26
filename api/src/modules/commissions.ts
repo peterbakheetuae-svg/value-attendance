@@ -530,6 +530,58 @@ export const commissionsModule: Module = (r, { db, clock }) => {
     return ok({ ok: true });
   });
 
+  /**
+   * The squares of «العمولات» (owner 2026-12-26):
+   *  المحتملة — the salesperson's and his sales manager's shares of every open reservation (not a contract yet);
+   *  المستحقة — approved commissions (salespeople and sales managers) not received yet: unpaid, or handed over and not confirmed;
+   *  المستلمة — received (confirmed), or paid inside an older payroll sheet. Together the two are every approved commission.
+   * commission.read_all sees everyone's; anyone else — a sales manager too (owner 2026-12-26) — his own only.
+   */
+  r.get('/commissions/summary', async (req) => {
+    const a = await authenticate(db, req);
+    const scope = canAll(a) ? 'all' : 'mine';
+    const vals = scope === 'all' ? [] : [a.id];
+    const who = scope === 'all' ? 'true' : 'e.id = $1';
+    const held = await db.query(`
+      SELECT u.id, p.name AS project_name, u.unit_no, s.role, s.name AS employee_name, round(u.unit_price * s.pct / 100, 2) AS amount,
+             to_char(u.expected_contract_date, 'YYYY-MM-DD') AS expected_on
+        FROM ex_units u JOIN commission_projects p ON p.id = u.project_id
+        JOIN employees e ON e.id = u.sales_id LEFT JOIN teams t ON t.id = e.team_id
+        LEFT JOIN employees m ON m.id = ${SM_OF} AND m.status = 'active' -- as at the contract
+        CROSS JOIN LATERAL (VALUES ('sales', e.id, e.full_name, u.sales_pct), ('manager', m.id, m.full_name, u.manager_pct)) s(role, person, name, pct)
+       WHERE u.status IN ('reserving', 'reserved', 'contract_pending') AND s.person IS NOT NULL AND u.unit_price * s.pct > 0
+         AND ${scope === 'all' ? 'true' : 's.person = $1'}
+         -- a deal commission already approved for this unit is due, not potential: never counted twice
+         AND NOT EXISTS (SELECT 1 FROM commission_requests cr WHERE cr.project_id = u.project_id AND cr.status = 'approved'
+                            AND lower(trim(cr.unit_no)) = lower(trim(u.unit_no)))
+       ORDER BY u.expected_contract_date NULLS LAST, u.created_at DESC, s.role DESC`, vals);
+    const deals = await brokerageInstalled(db);
+    const owed = await db.query(`
+      SELECT ce.*, e.full_name AS employee_name, po.id AS payout_id, po.status AS payout_status, po.received_at,
+             ${deals ? `COALESCE(p.name, CASE bd.kind WHEN 'resale' THEN 'إعادة بيع' ELSE 'إيجار' END) AS project_name, COALESCE(cr.unit_no, bd.property) AS unit_no`
+                     : `p.name AS project_name, cr.unit_no`}
+        FROM commission_entitlements ce
+        JOIN employees e ON e.id = ce.employee_id
+        LEFT JOIN commission_requests cr ON cr.id = ce.request_id
+        LEFT JOIN commission_projects p ON p.id = cr.project_id
+        ${deals ? `LEFT JOIN brokerage_shares bs ON bs.id = ce.brokerage_share_id LEFT JOIN brokerage_deals bd ON bd.id = bs.deal_id` : ''}
+        LEFT JOIN payouts po ON po.commission_entitlement_id = ce.id AND po.status <> 'cancelled'
+       WHERE ce.status = 'active' AND ${who}
+       ORDER BY ce.period, e.full_name`, vals);
+    // what an older payroll sheet already paid inside the salary is not owed again
+    const inPayroll = await payrollCoverage(db, owed.rows);
+    const ents = owed.rows.map((x) => shapeEntitlement({ ...x, covered_in_payroll: inPayroll.get(x.id) ?? 0 }));
+    const list = (amount: (x: (typeof ents)[number]) => number) => ents.map((x) => ({ id: x.id, projectName: x.projectName, unitNo: x.unitNo,
+      employeeName: x.employeeName, role: x.role, amount: amount(x), period: x.period, payment: x.payment, receivedAt: x.receivedAt })).filter((x) => x.amount > 0.009);
+    const due = list((x) => (x.payment === 'handed' ? x.amount : x.leftToPay));
+    const received = list((x) => (x.payment === 'paid' ? x.amount : Math.min(x.coveredInPayroll, x.amount))).reverse(); // the newest first
+    const potential = held.rows.map((x) => ({ id: x.id, projectName: x.project_name, unitNo: x.unit_no, employeeName: x.employee_name,
+      role: x.role, amount: Number(x.amount), expectedOn: x.expected_on }));
+    const total = (l: { amount: number }[]) => Math.round(l.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+    return ok({ currency: 'EGP', scope, potential: { total: total(potential), items: potential }, due: { total: total(due), items: due },
+      received: { total: total(received), items: received } });
+  });
+
   // ------------------------------------------------------------------ payroll entitlements (HR)
   r.get('/commissions/entitlements', async (req) => {
     const a = await authenticate(db, req);
