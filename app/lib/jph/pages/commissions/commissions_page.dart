@@ -491,7 +491,7 @@ class _MineTabState extends State<_MineTab> {
   bool _loading = true;
   List<Map<String, dynamic>> _reqs = [];
   List<Map<String, dynamic>> _ents = [];
-  /// المحتملة / المستحقة: everyone's for the management, the team's for a sales manager, else one's own (null: not read)
+  /// المحتملة / المستحقة: everyone's for the management, else one's own (null: not read)
   Map<String, dynamic>? _sum;
 
   @override
@@ -599,7 +599,6 @@ class _MineTabState extends State<_MineTab> {
         const SizedBox(height: 8),
         Text(switch (_sum?['scope']) {
           'all' => 'المحتملة والمستحقة لكل السيلز — اضغط على المربع للتفاصيل',
-          'team' => 'المحتملة والمستحقة ليك ولفريقك — اضغط على المربع للتفاصيل',
           'mine' => 'اضغط على المحتملة أو المستحقة للتفاصيل',
           _ => 'مش قادر أحمّل المحتملة والمستحقة — اسحب لتحت وحاول تاني',
         }, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),

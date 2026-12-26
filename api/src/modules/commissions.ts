@@ -534,18 +534,18 @@ export const commissionsModule: Module = (r, { db, clock }) => {
    * The squares of «العمولات» (owner 2026-12-26):
    *  المحتملة — the salesperson's share of every open reservation (not a contract yet);
    *  المستحقة — approved commissions (salespeople and sales managers) not paid yet.
-   * commission.read_all sees everyone's, a sales manager his team's and his own, anyone else his own.
+   * commission.read_all sees everyone's; anyone else — a sales manager too (owner 2026-12-26) — his own only.
    */
   r.get('/commissions/summary', async (req) => {
     const a = await authenticate(db, req);
-    const scope = canAll(a) ? 'all' : canTeam(a) ? 'team' : 'mine';
+    const scope = canAll(a) ? 'all' : 'mine';
     const vals = scope === 'all' ? [] : [a.id];
-    const who = scope === 'all' ? 'true' : scope === 'team' ? `(e.id = $1 OR ${SM_OF} = $1)` : 'e.id = $1';
+    const who = scope === 'all' ? 'true' : 'e.id = $1';
     const held = await db.query(`
       SELECT u.id, p.name AS project_name, u.unit_no, e.full_name AS employee_name, round(u.unit_price * u.sales_pct / 100, 2) AS amount,
              to_char(u.expected_contract_date, 'YYYY-MM-DD') AS expected_on
         FROM ex_units u JOIN commission_projects p ON p.id = u.project_id
-        JOIN employees e ON e.id = u.sales_id LEFT JOIN teams t ON t.id = e.team_id
+        JOIN employees e ON e.id = u.sales_id
        WHERE u.status IN ('reserving', 'reserved', 'contract_pending') AND u.unit_price * u.sales_pct > 0 AND ${who}
          -- a deal commission already approved for this unit is due, not potential: never counted twice
          AND NOT EXISTS (SELECT 1 FROM commission_requests cr WHERE cr.project_id = u.project_id AND cr.status = 'approved'
@@ -557,7 +557,7 @@ export const commissionsModule: Module = (r, { db, clock }) => {
              ${deals ? `COALESCE(p.name, CASE bd.kind WHEN 'resale' THEN 'إعادة بيع' ELSE 'إيجار' END) AS project_name, COALESCE(cr.unit_no, bd.property) AS unit_no`
                      : `p.name AS project_name, cr.unit_no`}
         FROM commission_entitlements ce
-        JOIN employees e ON e.id = ce.employee_id LEFT JOIN teams t ON t.id = e.team_id
+        JOIN employees e ON e.id = ce.employee_id
         LEFT JOIN commission_requests cr ON cr.id = ce.request_id
         LEFT JOIN commission_projects p ON p.id = cr.project_id
         ${deals ? `LEFT JOIN brokerage_shares bs ON bs.id = ce.brokerage_share_id LEFT JOIN brokerage_deals bd ON bd.id = bs.deal_id` : ''}

@@ -32,9 +32,9 @@ test('المحتملة: every reservation\'s sales share, each person within his
   assert.equal(all.due.total, 0);
   const e1 = await sum(c.t.e1);
   assert.deepEqual([e1.scope, e1.potential.total, e1.potential.items.map((x: any) => x.unitNo)], ['mine', 6000, ['S-1']]);
-  // team A's manager: e1's unit, never team B's
+  // e1's sales manager: his own commissions only, never his team's
   const sm = await sum(c.t.sm1);
-  assert.deepEqual([sm.scope, sm.potential.items.map((x: any) => x.unitNo)], ['team', ['S-1']]);
+  assert.deepEqual([sm.scope, sm.potential.items], ['mine', []]);
   await set(u1, 'cancelled');
   assert.equal((await sum(c.t.owner)).potential.total, 12000);
   await set(u1, 'reserved');
@@ -49,6 +49,7 @@ test('at the contract it moves from المحتملة to المستحقة, and le
   assert.deepEqual(all.due.items.map((x: any) => [x.role, x.amount]).sort(), [['manager', 1500], ['sales', 6000]]);
   assert.equal(all.due.total, 7500);
   assert.equal((await sum(c.t.e1)).due.total, 6000, 'his own only');
+  assert.deepEqual((await sum(c.t.sm1)).due.items.map((x: any) => [x.role, x.amount]), [['manager', 1500]], 'the manager: his share, not e1\'s');
   assert.equal((await sum(c.t.e3)).due.total, 0);
   await h.db.query(`UPDATE commission_entitlements SET status = 'cancelled', cancelled_at = now() WHERE role = 'manager'`);
   assert.equal((await sum(c.t.owner)).due.total, 6000, 'a cancelled commission is not owed');
