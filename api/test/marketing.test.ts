@@ -458,6 +458,8 @@ test('G. dashboard: management only; filters; spend unknown without insights, su
   const t = r.body.totals, sum = (k: string) => r.body.campaigns.reduce((s: number, x: any) => s + x[k], 0);
   assert.equal(t.open + t.won + t.lost, t.leads);
   assert.equal(r.body.noCampaign.leads + sum('leads'), t.leads);
+  assert.equal(r.body.byDay.reduce((s: number, x: any) => s + x.leads, 0), t.leads, 'the days add up to the period');
+  assert.ok(r.body.byDay.every((x: any) => x.day >= '2026-11-01' && x.day <= '2026-11-30'));
   assert.equal(r.body.noCampaign.lost + sum('lost'), t.lost);
   const again = async () => (await h.call(c.t.owner, 'GET', '/marketing/overview?from=2026-11-01&to=2026-11-30')).body;
   const cost = async (n: number) => { await h.db.query(`UPDATE lead_campaigns SET cost = $2 WHERE id = $1`, [campaign, n]); return (await again()).campaigns.find((x: any) => x.id === campaign).expenses; };
