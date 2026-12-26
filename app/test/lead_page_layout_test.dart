@@ -1,6 +1,6 @@
 // The lead's page layout (Sales Lead Details) and the floating-label fields:
 //  - the sections come in the agreed order: client → main actions → temperature → follow-up → other actions
-//    (three a row) → next follow-up → the lead's data (with its number);
+//    (three a row) + «استمارة تعارف» → next follow-up → the lead's data (with its number);
 //  - «تعديل» sits in the header beside the X, only for whoever may edit;
 //  - only the newest comment shows, «المزيد» opens the rest;
 //  - every action stays behind the same permission as before;
@@ -135,9 +135,12 @@ void main() {
     expect(r('بيع / إيجار عقار').width, greaterThan(r('حجز').width), reason: 'a longer label gets a wider button');
   });
 
-  testWidgets('«استمارة تعارف» has no button outside «تم الاجتماع»', (tester) async {
+  testWidgets('«استمارة تعارف» outside «تم الاجتماع»: under the other actions, full width', (tester) async {
     await open(tester);
-    expect(find.text('استمارة تعارف'), findsNothing);
+    Rect r(String t) => tester.getRect(find.ancestor(of: find.text(t), matching: find.byWidgetPredicate((w) => w is OutlinedButton)).first);
+    expect(find.text('استمارة تعارف'), findsOneWidget);
+    expect(r('استمارة تعارف').width, closeTo(tester.getRect(find.byKey(const ValueKey('lead-more-actions'))).width, 1));
+    expect(r('استمارة تعارف').top, greaterThan(r('مهمة').top));
   });
 
   testWidgets('«استمارة تعارف» in «تم الاجتماع»: with the main actions, full width', (tester) async {
@@ -145,6 +148,7 @@ void main() {
     addTearDown(() => stage = 'follow_up');
     await open(tester);
     final main = find.byKey(const ValueKey('lead-main-actions'));
+    expect(find.text('استمارة تعارف'), findsOneWidget, reason: 'one button, not two');
     expect(find.descendant(of: main, matching: find.text('استمارة تعارف')), findsOneWidget);
     final b = find.ancestor(of: find.text('استمارة تعارف'), matching: find.byWidgetPredicate((w) => w is OutlinedButton)).first;
     expect(tester.getRect(b).width, closeTo(tester.getRect(main).width, 1));
@@ -190,7 +194,7 @@ void main() {
     }
     expect(find.byKey(const ValueKey('lead-temperature')), findsNothing);
     // what everybody had before stays
-    for (final t in ['اتصال', 'مهمة']) {
+    for (final t in ['اتصال', 'مهمة', 'استمارة تعارف']) {
       expect(find.text(t), findsOneWidget, reason: t);
     }
   });
