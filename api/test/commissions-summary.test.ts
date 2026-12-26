@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness, cast, asLead, confirmPayout, type Harness } from './helpers.ts';
 
-/** «العمولات»: المحتملة (the salesperson's share of the open reservations) and المستحقة (approved, not paid yet). */
+/** «العمولات»: المحتملة (the salesperson's and his manager's shares of the open reservations) and المستحقة (approved, not paid yet). */
 let h: Harness; let c: Awaited<ReturnType<typeof cast>>; let pid = '';
 before(async () => {
   h = await harness('2026-12-10T10:00:00Z'); c = await cast(h);
@@ -23,20 +23,21 @@ const reserve = async (t: string, id: string, no: string, price: number) => {
 };
 const set = (id: string, status: string) => h.db.query(`UPDATE ex_units SET status = $2 WHERE id = $1`, [id, status]);
 
-test('المحتملة: every reservation\'s sales share, each person within his own view; a cancelled one is out', async () => {
+test('المحتملة: every reservation\'s shares, each person within his own view; a cancelled one is out', async () => {
   const u1 = await reserve(c.t.e1, c.ids.e1, 'S-1', 1_000_000);
   await reserve(c.t.e3, c.ids.e3, 'S-2', 2_000_000);
   const all = await sum(c.t.owner);
   assert.equal(all.scope, 'all');
-  assert.equal(all.potential.total, 18000, '6,000 + 12,000');
+  assert.equal(all.potential.total, 22500, '6,000 + 1,500 and 12,000 + 3,000');
   assert.equal(all.due.total, 0);
   const e1 = await sum(c.t.e1);
   assert.deepEqual([e1.scope, e1.potential.total, e1.potential.items.map((x: any) => x.unitNo)], ['mine', 6000, ['S-1']]);
-  // e1's sales manager: his own commissions only, never his team's
+  // e1's sales manager: his own share of e1's reservation — never e1's share, nor another team's
   const sm = await sum(c.t.sm1);
-  assert.deepEqual([sm.scope, sm.potential.items], ['mine', []]);
+  assert.deepEqual([sm.scope, sm.potential.items.map((x: any) => [x.unitNo, x.role, x.amount])], ['mine', [['S-1', 'manager', 1500]]]);
   await set(u1, 'cancelled');
-  assert.equal((await sum(c.t.owner)).potential.total, 12000);
+  assert.equal((await sum(c.t.owner)).potential.total, 15000);
+  assert.equal((await sum(c.t.sm1)).potential.total, 0);
   await set(u1, 'reserved');
 });
 
@@ -45,7 +46,8 @@ test('at the contract it moves from المحتملة to المستحقة, and le
   const k = await h.call(c.t.owner, 'POST', `/exclusive/units/${id}/contract`, { paymentType: 'cash' });
   assert.ok([200, 201].includes(k.status), JSON.stringify(k.body));
   const all = await sum(c.t.owner);
-  assert.equal(all.potential.total, 12000, 'only S-2 is still a reservation');
+  assert.equal(all.potential.total, 15000, 'only S-2 is still a reservation');
+  assert.equal((await sum(c.t.sm1)).potential.total, 0, 'the manager\'s share moved too');
   assert.deepEqual(all.due.items.map((x: any) => [x.role, x.amount]).sort(), [['manager', 1500], ['sales', 6000]]);
   assert.equal(all.due.total, 7500);
   assert.equal((await sum(c.t.e1)).due.total, 6000, 'his own only');
@@ -67,5 +69,5 @@ test('a reservation whose deal commission was approved early is due, not potenti
   await h.db.query(`INSERT INTO commission_requests (project_id, employee_id, unit_no, price_per_m2, area_m2, unit_value, total_pct, sales_pct, manager_pct, company_pct,
       sales_amount, manager_amount, company_amount, note, status, period, decided_by, decided_at)
     VALUES ($1, $2, ' s-2 ', 2000000, 1, 2000000, 3, 0.6, 0.15, 2.25, 12000, 3000, 45000, '', 'approved', '2026-12-01', $3, now())`, [pid, c.ids.e3, c.ids.owner]);
-  assert.equal((await sum(c.t.owner)).potential.total, before.potential.total - 12000);
+  assert.equal((await sum(c.t.owner)).potential.total, before.potential.total - 15000);
 });

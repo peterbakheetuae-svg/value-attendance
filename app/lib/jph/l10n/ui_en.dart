@@ -2594,7 +2594,7 @@ const Map<String, String> uiEn = {
   'المحتملة والمستحقة لكل السيلز — اضغط على المربع للتفاصيل': 'Potential and due are for all salespeople — tap a square for details',
   'اضغط على المحتملة أو المستحقة للتفاصيل': 'Tap potential or due for details',
   'مش قادر أحمّل المحتملة والمستحقة — اسحب لتحت وحاول تاني': 'Could not load potential and due — pull down to try again',
-  'عمولة السيلز من الحجوزات اللي لسه ما بقتش تعاقد': 'The salespeople\'s share of reservations not yet contracted',
+  'عمولات الحجوزات اللي لسه ما بقتش تعاقد': 'Commissions of reservations not yet contracted',
   'عمولات معتمدة ولسه ما اتصرفتش': 'Approved commissions not paid yet',
   'مفيش عمولات مستحقة': 'No commissions due',
   'عمولة مدير مبيعات': 'Sales manager commission',

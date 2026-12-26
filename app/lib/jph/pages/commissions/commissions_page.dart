@@ -549,7 +549,7 @@ class _MineTabState extends State<_MineTab> {
                 Text(JphUi.money(d['total']), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JphUi.ink(isDark, color))),
               ]),
               const SizedBox(height: 4),
-              Text(key == 'potential' ? 'عمولة السيلز من الحجوزات اللي لسه ما بقتش تعاقد' : 'عمولات معتمدة ولسه ما اتصرفتش',
+              Text(key == 'potential' ? 'عمولات الحجوزات اللي لسه ما بقتش تعاقد' : 'عمولات معتمدة ولسه ما اتصرفتش',
                   style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
               const SizedBox(height: 14),
               if (items.isEmpty)
