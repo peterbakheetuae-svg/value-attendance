@@ -25,6 +25,10 @@ export async function loadRules(q: Q): Promise<PayrollRules> {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** SQL: the advance (alias of advance_requests) was handed over — approved alone is no money, so nothing comes off a salary */
+export const advanceHandedSql = (ar: string) =>
+  `(${ar}.paid_outside OR EXISTS (SELECT 1 FROM payouts hp WHERE hp.advance_id = ${ar}.id AND hp.status <> 'cancelled'))`;
+
 /**
  * Simple rule: late ≥ 60 min → per hour (proportional); late > N min → fixed amount; else nothing.
  * An amount left empty (0) falls back to the employee's own pay for the late minutes, so a late
@@ -85,10 +89,10 @@ export async function fetchPayrollMany(q: Q, ids: string[], period: string): Pro
                FROM salary_adjustments WHERE employee_id = ANY($1::uuid[]) AND period = $2 AND status = 'approved' GROUP BY employee_id`, P),
     q.query(`SELECT x.id AS employee_id,
         COALESCE((SELECT sum(ar.amount_egp) FROM advance_requests ar
-                   WHERE ar.employee_id = x.id AND ar.period = $2 AND ar.status = 'confirmed' AND ar.kind = 'advance'
+                   WHERE ar.employee_id = x.id AND ar.period = $2 AND ar.status = 'confirmed' AND ar.kind = 'advance' AND ${advanceHandedSql('ar')}
                      AND NOT EXISTS (SELECT 1 FROM advance_deductions d WHERE d.advance_id = ar.id AND d.status = 'active')), 0)
-      + COALESCE((SELECT sum(d.amount_egp) FROM advance_deductions d
-                   WHERE d.employee_id = x.id AND d.period = $2 AND d.status = 'active'), 0) AS advances,
+      + COALESCE((SELECT sum(d.amount_egp) FROM advance_deductions d JOIN advance_requests ar ON ar.id = d.advance_id
+                   WHERE d.employee_id = x.id AND d.period = $2 AND d.status = 'active' AND ${advanceHandedSql('ar')}), 0) AS advances,
         COALESCE((SELECT sum(amount_egp) FROM advance_requests
                    WHERE employee_id = x.id AND period = $2 AND status = 'confirmed' AND kind = 'work_expense'), 0) AS expenses
         FROM unnest($1::uuid[]) AS x(id)`, P),
@@ -201,10 +205,17 @@ export function buildPayroll(data: PayrollData, period: string, now: string, rul
   const earnedDays = summary.attendedDays + summary.approvedAbsenceDays - summary.unpaidAbsenceDays;
   const nothingEarned = !exempt && earnedDays <= 0;
   let attendanceSalary: number | null = null;
+  // what the unexcused / unpaid days took off the salary: already missing from attendanceSalary, so for display only —
+  // never subtracted again
+  let absenceUnpaidAmt = 0;
   if (base !== null && dayWage !== null) {
     if (exempt) attendanceSalary = summary.complete && fullMonth ? base : Math.min(base, elapsed * dayWage);
     else if (nothingEarned) attendanceSalary = 0;
-    else attendanceSalary = summary.complete && fullMonth && absentDays + unpaidDays === 0 ? base : Math.min(base, paidDays * dayWage);
+    else {
+      const withoutAbsence = summary.complete && fullMonth ? base : Math.min(base, elapsed * dayWage);
+      attendanceSalary = absentDays + unpaidDays === 0 ? withoutAbsence : Math.min(base, paidDays * dayWage);
+      absenceUnpaidAmt = Math.max(0, r2(withoutAbsence) - r2(attendanceSalary));
+    }
   }
   // the absent day itself is already unpaid above; the penalty adds only the extra days (e.g. 2 = one more day)
   const absenceAmt = dayWage === null ? 0 : absentDays * Math.max(0, rules.absencePenaltyDays - 1) * dayWage;
@@ -230,7 +241,7 @@ export function buildPayroll(data: PayrollData, period: string, now: string, rul
       // the deducted late days (none when the automatic deductions are off for him / the company)
       byDay: auto ? lateByDay.filter((x) => x.amount > 0).map((x) => ({ ...x, amount: r2(x.amount) })) : [] },
     early: { days: earlyDays, minutes: earlyMin, amount: auto ? r2(earlyAmt) : 0 },
-    absence: { days: absentDays, amount: auto ? r2(absenceAmt) : 0 },
+    absence: { days: absentDays, amount: auto ? r2(absenceAmt) : 0, unpaidAmount: r2(absenceUnpaidAmt) },
     unauthorizedExit: { incidents: data.exits?.count ?? 0, amount: auto ? r2(exitAmt) : 0 },
     unpaid: { days: unpaidDays, amount: auto ? r2(unpaidAmt) : 0 },
     adminDeductions: adminDed, bonuses, commissions: r2(commissions), advances, workExpenses,

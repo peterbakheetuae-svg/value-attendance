@@ -6,7 +6,7 @@ import { assertCanRead, authenticate, has, readableIds, requireCan, teamMemberId
 import { addMonths, local, nowKey } from '../lib/time.ts';
 import { workbook, XLSX_MIME, type Cell } from '../lib/xlsx.ts';
 import { docNameSql } from '../lib/doc-name.ts';
-import { arrearsBefore, computePayroll, loadRules } from './payroll-calc.ts';
+import { advanceHandedSql, arrearsBefore, computePayroll, loadRules } from './payroll-calc.ts';
 import { computeMonth, type MonthSummary } from './attendance-calc.ts';
 import { ensurePeriod, loadPeriod } from './kpi.ts';
 import { overall } from './evaluations.ts';
@@ -219,11 +219,11 @@ export const reportsModule: Module = (r, { db, clock }) => {
       db.query(`SELECT kind, amount_egp::float AS amount, reason AS note, created_at AS at FROM salary_adjustments
                  WHERE employee_id = $1 AND period = $2 AND status = 'approved' ORDER BY created_at`, P),
       db.query(`SELECT 'advance' AS kind, ar.amount_egp::float AS amount, ar.note, ar.created_at AS at FROM advance_requests ar
-                 WHERE ar.employee_id = $1 AND ar.period = $2 AND ar.status = 'confirmed' AND ar.kind = 'advance'
+                 WHERE ar.employee_id = $1 AND ar.period = $2 AND ar.status = 'confirmed' AND ar.kind = 'advance' AND ${advanceHandedSql('ar')}
                    AND NOT EXISTS (SELECT 1 FROM advance_deductions d WHERE d.advance_id = ar.id AND d.status = 'active')
                 UNION ALL
-                SELECT 'installment', d.amount_egp::float, d.note, d.created_at FROM advance_deductions d
-                 WHERE d.employee_id = $1 AND d.period = $2 AND d.status = 'active' ORDER BY 4`, P),
+                SELECT 'installment', d.amount_egp::float, d.note, d.created_at FROM advance_deductions d JOIN advance_requests ar ON ar.id = d.advance_id
+                 WHERE d.employee_id = $1 AND d.period = $2 AND d.status = 'active' AND ${advanceHandedSql('ar')} ORDER BY 4`, P),
       db.query(`SELECT 'work_expense' AS kind, amount_egp::float AS amount, note, created_at AS at FROM advance_requests
                  WHERE employee_id = $1 AND period = $2 AND status = 'confirmed' AND kind = 'work_expense' ORDER BY created_at`, P),
       db.query(`SELECT ce.role AS kind, ce.amount_egp::float AS amount,

@@ -11,8 +11,8 @@ before(async () => {
   await h.call(c.t.owner, 'POST', '/employees', { code: 'GM1', fullName: 'المدير العام', role: 'manager' });
   await h.db.query(`UPDATE employees SET must_change_password = false, password_hash = (SELECT password_hash FROM employees WHERE code = 'E1') WHERE code = 'GM1'`);
   tGm = await h.login('GM1', PW);
-  await h.db.query(`INSERT INTO advance_requests (employee_id, kind, period, amount_egp, status, created_by, decided_by, decided_at)
-                    VALUES ($1,'advance','2026-03-01',3000,'confirmed',$1,$2,now())`, [c.ids.e1, c.ids.owner]);
+  await h.db.query(`INSERT INTO advance_requests (employee_id, kind, period, amount_egp, status, created_by, decided_by, decided_at, paid_outside)
+                    VALUES ($1,'advance','2026-03-01',3000,'confirmed',$1,$2,now(),true)`, [c.ids.e1, c.ids.owner]);
 });
 after(async () => { await h.close(); });
 
