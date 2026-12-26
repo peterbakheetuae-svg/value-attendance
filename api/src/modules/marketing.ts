@@ -485,6 +485,7 @@ export const marketingModule: Module = (r, { db, clock }) => {
         count(*) FILTER (WHERE l.stage = 'cancelled')::int lost, count(*) FILTER (WHERE l.campaign_id IS NULL)::int own,
         count(*) FILTER (WHERE l.campaign_id IS NULL AND l.stage IN ('reservation', 'done_deal'))::int own_won,
         count(*) FILTER (WHERE l.campaign_id IS NULL AND l.stage = 'cancelled')::int own_lost FROM leads l WHERE ${where}`, p))!;
+    const byDay = (await db.query(`SELECT (l.created_at AT TIME ZONE 'Africa/Cairo')::date::text AS day, count(*)::int AS leads FROM leads l WHERE ${where} GROUP BY 1 ORDER BY 1`, p)).rows;
     const campaigns = camps.map((c) => {
       const mine = ins.filter((x) => (c.meta_campaign_ids ?? []).map(String).includes(String(x.meta_campaign_id)));
       const currencies = [...new Set(mine.map((x) => x.account_currency).filter(Boolean))];
@@ -516,7 +517,7 @@ export const marketingModule: Module = (r, { db, clock }) => {
         lastError: it?.last_error ? safeMetaError(it.last_error) : null },
       totals: { leads: Object.values(byQuality).reduce((s: number, n: any) => s + n, 0), byQuality, bySource,
         open: stages.n - stages.won - stages.lost, won: stages.won, lost: stages.lost },
-      noCampaign: { leads: stages.own, won: stages.own_won, lost: stages.own_lost }, wrongMetaId,
+      noCampaign: { leads: stages.own, won: stages.own_won, lost: stages.own_lost }, wrongMetaId, byDay,
       campaigns, employees, kpi: { period: month, ...kpi } });
   });
 };

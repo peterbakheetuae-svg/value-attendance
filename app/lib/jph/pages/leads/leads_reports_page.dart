@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../services/app_controller.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/report_bars.dart';
 import '../../widgets/stat_grid.dart';
 import 'campaign_spend_page.dart';
 import 'lead_page.dart';
@@ -58,9 +59,9 @@ class _LeadsReportsPageState extends State<LeadsReportsPage> {
   ];
 
   bool _isDark = true;
-  Color get _open => _isDark ? const Color(0xFF3987E5) : const Color(0xFF2A78D6);
-  Color get _won => _isDark ? const Color(0xFF2FA36B) : const Color(0xFF1B8A57);
-  Color get _lost => _isDark ? const Color(0xFF85837D) : const Color(0xFFB8B3AA);
+  Color get _open => barOpen(_isDark);
+  Color get _won => barWon(_isDark);
+  Color get _lost => barLost(_isDark);
   Color get _hand => _isDark ? const Color(0xFFD95926) : const Color(0xFFD9531E);
   TextStyle get _sub => TextStyle(fontSize: 12.5, color: JphUi.sub(_isDark));
   TextStyle get _bold => TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(_isDark));
@@ -265,50 +266,9 @@ class _LeadsReportsPageState extends State<LeadsReportsPage> {
         ]),
       );
 
-  Widget _fill(num v, num max, Color c, {double h = 14}) => Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: FractionallySizedBox(
-          widthFactor: max <= 0 || v <= 0 ? 0 : (v / max).clamp(0.012, 1).toDouble(),
-          child: Container(height: h, decoration: BoxDecoration(color: c, borderRadius: const BorderRadiusDirectional.horizontal(end: Radius.circular(4)))),
-        ),
-      );
+  Widget _measure(String label, num v, num max, Color c, {String? note}) => barMeasure(_isDark, label, v, max, c, note: note);
 
-  /// a measure: its name and number, its bar under them
-  Widget _measure(String label, num v, num max, Color c, {String? note}) => Padding(
-        padding: const EdgeInsets.only(bottom: 11),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Expanded(
-              child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Text(label, style: TextStyle(color: JphUi.text(_isDark))),
-                if (note != null) Text(note, style: _sub),
-              ]),
-            ),
-            const SizedBox(width: 8),
-            Text(_s(v), style: _bold.copyWith(fontSize: 16)),
-          ]),
-          const SizedBox(height: 4),
-          _fill(v, max, c),
-        ]),
-      );
-
-  /// one line of a comparison: the name, its bar, its number at the end of it
-  Widget _rank(String label, num v, num max, {VoidCallback? onTap, bool on = false}) => InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: onTap == null ? 34 : 42),
-          child: Row(children: [
-            Expanded(
-              flex: 4,
-              child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, fontWeight: on ? FontWeight.w900 : FontWeight.w600, color: on ? Ar.accent : JphUi.text(_isDark))),
-            ),
-            const SizedBox(width: 8),
-            Expanded(flex: 6, child: _fill(v, max, _open)),
-            SizedBox(width: 46, child: Text(_s(v), textAlign: TextAlign.end, style: _bold)),
-          ]),
-        ),
-      );
+  Widget _rank(String label, num v, num max, {VoidCallback? onTap, bool on = false}) => barRank(_isDark, label, v, max, onTap: onTap, on: on);
 
   Widget _versus(String label, String v, String others) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
@@ -319,13 +279,7 @@ class _LeadsReportsPageState extends State<LeadsReportsPage> {
         ]),
       );
 
-  /// parts of one whole, a thin gap between them
-  Widget _split(List<(num, Color)> parts, {double h = 12}) => Row(children: [
-        for (final (i, p) in parts.where((x) => x.$1 > 0).indexed) ...[
-          if (i > 0) const SizedBox(width: 2),
-          Expanded(flex: math.max(1, p.$1.round()), child: Container(height: h, color: p.$2)),
-        ],
-      ]);
+  Widget _split(List<(num, Color)> parts, {double h = 12}) => barSplit(parts, h: h);
 
   Widget _dot(Color c, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 9, height: 9, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3))),
@@ -333,35 +287,7 @@ class _LeadsReportsPageState extends State<LeadsReportsPage> {
         Flexible(child: Text(label, style: _sub)),
       ]);
 
-  Widget _columns(List<num> v, List<String> labels, {bool allNumbers = true}) {
-    final max = v.fold<num>(0, (a, b) => b > a ? b : a);
-    return Column(children: [
-      SizedBox(
-        height: 150,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          for (final x in v)
-            Expanded(
-              child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                if (x > 0 && (allNumbers || x == max))
-                  SizedBox(height: 20, child: FittedBox(fit: BoxFit.scaleDown, child: Text(_s(x), style: _bold.copyWith(fontSize: 12.5)))),
-                Container(
-                  height: max == 0 || x == 0 ? 0 : math.max(2, 126 * x / max).toDouble(),
-                  constraints: const BoxConstraints(maxWidth: 24),
-                  margin: const EdgeInsets.symmetric(horizontal: 1),
-                  decoration: BoxDecoration(color: _open, borderRadius: const BorderRadius.vertical(top: Radius.circular(4))),
-                ),
-              ]),
-            ),
-        ]),
-      ),
-      Container(height: 1, color: JphUi.sub(_isDark).withOpacity(0.4)),
-      const SizedBox(height: 5),
-      Row(children: [
-        for (final l in labels)
-          Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: FittedBox(fit: BoxFit.scaleDown, child: Text(l, style: _sub.copyWith(fontSize: 11.5))))),
-      ]),
-    ]);
-  }
+  Widget _columns(List<num> v, List<String> labels, {bool allNumbers = true}) => barColumns(_isDark, v, labels, allNumbers: allNumbers);
 
   Widget _note(IconData icon, String title, String body, {String? action, VoidCallback? onTap}) => Container(
         margin: const EdgeInsets.only(bottom: 10),
