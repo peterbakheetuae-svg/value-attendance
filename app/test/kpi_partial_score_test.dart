@@ -51,6 +51,13 @@ void main() {
     await t.tap(find.text('أداء الموظفين'));
     await settle();
     expect(find.text('من 75% من الوزن'), findsOneWidget, reason: 'the whole one says nothing');
+    // readable on the background it is on, dark or light (WCAG AA: 4.5)
+    final dark = Provider.of<AppController>(t.element(find.byType(KpiPage)), listen: false).isDark;
+    for (final s in ['من 75% من الوزن', 'سيلز']) {
+      final l = t.widget<RichText>(find.descendant(of: find.text(s).first, matching: find.byType(RichText))).text.style!.color!.computeLuminance();
+      final b = (dark ? const Color(0xFF3A3A36) : Colors.white).computeLuminance();
+      expect(((l > b ? l : b) + 0.05) / ((l > b ? b : l) + 0.05), greaterThan(4.5), reason: s);
+    }
     await t.tap(find.text('سيلز ناقص'));
     await settle();
     expect(find.text('محسوبة من 75% بس من الوزن — الباقي لسه ما اتقيّمش'), findsOneWidget);

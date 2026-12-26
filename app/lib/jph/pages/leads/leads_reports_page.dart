@@ -60,7 +60,7 @@ class _LeadsReportsPageState extends State<LeadsReportsPage> {
   bool _isDark = true;
   Color get _open => _isDark ? const Color(0xFF3987E5) : const Color(0xFF2A78D6);
   Color get _won => _isDark ? const Color(0xFF2FA36B) : const Color(0xFF1B8A57);
-  Color get _lost => _isDark ? const Color(0xFF85837D) : const Color(0xFF8F8D86);
+  Color get _lost => _isDark ? const Color(0xFF85837D) : const Color(0xFFB8B3AA);
   Color get _hand => _isDark ? const Color(0xFFD95926) : const Color(0xFFD9531E);
   TextStyle get _sub => TextStyle(fontSize: 12.5, color: JphUi.sub(_isDark));
   TextStyle get _bold => TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(_isDark));

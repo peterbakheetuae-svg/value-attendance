@@ -10,6 +10,7 @@ import '../../widgets/company_selector_sheet.dart';
 import '../../services/api_service.dart';
 import '../../widgets/glass_dialog.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/jph_form_ui.dart';
 
 /// Advances management screen — list, submit, approve/reject advance requests.
 ///
@@ -161,7 +162,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
             const CircularProgressIndicator(),
             const SizedBox(height: 16),
             Text(AppLocalizations.of(context, 'loading_advances'),
-                style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+                style: TextStyle(color: JphUi.subOf(context))),
           ],
         ),
       );
@@ -179,7 +180,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
                   ? _errorMessage
                   : AppLocalizations.of(context, 'error_occurred'),
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.onSurfaceVariantLight),
+              style: TextStyle(color: JphUi.subOf(context)),
             ),
             const SizedBox(height: 16),
             PrimaryButton(
@@ -198,11 +199,11 @@ class _AdvancesPageState extends State<AdvancesPage> {
           children: [
             Icon(Icons.payments_outlined,
                 size: 48,
-                color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+                color: JphUi.subOf(context).withOpacity(0.5)),
             const SizedBox(height: 12),
             Text(
               AppLocalizations.of(context, 'no_advances'),
-              style: TextStyle(color: AppColors.onSurfaceVariantLight),
+              style: TextStyle(color: JphUi.subOf(context)),
             ),
           ],
         ),

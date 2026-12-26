@@ -226,10 +226,10 @@ class _PositionsTabState extends State<_PositionsTab> {
                   if (set == null)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
-                      child: Text('لسه مفيش مؤشرات للوظيفة دي', style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+                      child: Text('لسه مفيش مؤشرات للوظيفة دي', style: TextStyle(color: JphUi.subOf(context))),
                     )
                   else ...[
-                    Text('${set['name']} • نسخة ${set['version']}', style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariantLight)),
+                    Text('${set['name']} • نسخة ${set['version']}', style: TextStyle(fontSize: 12, color: JphUi.subOf(context))),
                     const SizedBox(height: 8),
                     ...items.map((i) => Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),
@@ -293,7 +293,7 @@ class _PositionsTabState extends State<_PositionsTab> {
       builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
         final total = chosen.values.fold<double>(0, (s, c) => s + (double.tryParse(c.$1.text) ?? 0));
         return _sheet(ctx, 'مؤشرات وظيفة ${pos['name_ar']}', [
-          Text('اختار المؤشرات وحدد الوزن (المجموع 100%) والهدف الشهري', style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+          Text('اختار المؤشرات وحدد الوزن (المجموع 100%) والهدف الشهري', style: TextStyle(color: JphUi.subOf(context))),
           const SizedBox(height: 8),
           ..._defs.map((d) {
             final id = '${d['id']}';
@@ -407,7 +407,7 @@ class _PerformanceTabState extends State<_PerformanceTab> {
           _monthBar(),
           const SizedBox(height: 12),
           if (_loading) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
-          if (!_loading && _rows.isEmpty) Center(child: Text('مفيش موظفين للعرض', style: TextStyle(color: AppColors.onSurfaceVariantLight))),
+          if (!_loading && _rows.isEmpty) Center(child: Text('مفيش موظفين للعرض', style: TextStyle(color: JphUi.subOf(context)))),
           ..._rows.map((x) {
             final e = (x['employee'] as Map).cast<String, dynamic>();
             final score = x['weightedScore'];
@@ -423,13 +423,13 @@ class _PerformanceTabState extends State<_PerformanceTab> {
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${e['full_name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
                       Text('${e['position_name'] ?? e['job_title'] ?? ''}${e['team_name'] != null ? ' • ${e['team_name']}' : ''}',
-                          style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariantLight)),
+                          style: TextStyle(fontSize: 12, color: JphUi.subOf(context))),
                     ])),
                     Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                       Text(x['kpiCount'] == 0 ? 'بدون مؤشرات' : score == null ? 'لم يُقيَّم' : '${_num(score)}%',
                           style: TextStyle(fontWeight: FontWeight.w800, color: color)),
                       if (score != null && kpiPartial(x['evaluatedWeight']))
-                        Text('من ${_num(x['evaluatedWeight'])}% من الوزن', style: TextStyle(fontSize: 11, color: AppColors.onSurfaceVariantLight)),
+                        Text('من ${_num(x['evaluatedWeight'])}% من الوزن', style: TextStyle(fontSize: 11, color: JphUi.subOf(context))),
                     ]),
                   ]),
                 ),
@@ -500,7 +500,7 @@ class _EmployeeKpiViewState extends State<_EmployeeKpiView> {
     if (items.isEmpty) {
       return GlassCard(child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Text('مفيش مؤشرات أداء محددة لوظيفة الموظف ده', textAlign: TextAlign.center, style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+        child: Text('مفيش مؤشرات أداء محددة لوظيفة الموظف ده', textAlign: TextAlign.center, style: TextStyle(color: JphUi.subOf(context))),
       ));
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -660,7 +660,7 @@ class _EvaluationsTabState extends State<_EvaluationsTab> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           children: [
             if (_loading) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
-            if (!_loading && _rows.isEmpty) Center(child: Text('مفيش تقييمات لسه', style: TextStyle(color: AppColors.onSurfaceVariantLight))),
+            if (!_loading && _rows.isEmpty) Center(child: Text('مفيش تقييمات لسه', style: TextStyle(color: JphUi.subOf(context)))),
             ..._rows.map((e) {
               final pub = e['status'] == 'published';
               final kind = {'manager': 'المدير المباشر', 'hr': 'الموارد البشرية', 'owner': 'المالك'}[e['evaluator_kind']] ?? '';
@@ -675,7 +675,7 @@ class _EvaluationsTabState extends State<_EvaluationsTab> {
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${e['employee_name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
                         Text('${_monthLabel('${e['period']}'.substring(0, 7))} • $kind: ${e['evaluator_name']}${pub ? '' : ' • مسودة'}',
-                            style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariantLight)),
+                            style: TextStyle(fontSize: 12, color: JphUi.subOf(context))),
                       ])),
                       Text(e['overallPercent'] == null ? '—' : '${_num(e['overallPercent'])}%',
                           style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),

@@ -454,6 +454,27 @@ test('G. dashboard: management only; filters; spend unknown without insights, su
   assert.equal(camp.costPerLead, Math.round((stored / camp.leads) * 100) / 100);
   assert.equal(camp.currency, 'EGP');
   assert.ok(r.body.totals.bySource.meta_webhook >= 1);
+  // 2026-12-26: what needs a person first — the stages add up, the leads outside campaigns, the expenses, a wrong Meta ID
+  const t = r.body.totals, sum = (k: string) => r.body.campaigns.reduce((s: number, x: any) => s + x[k], 0);
+  assert.equal(t.open + t.won + t.lost, t.leads);
+  assert.equal(r.body.noCampaign.leads + sum('leads'), t.leads);
+  assert.equal(r.body.noCampaign.lost + sum('lost'), t.lost);
+  const again = async () => (await h.call(c.t.owner, 'GET', '/marketing/overview?from=2026-11-01&to=2026-11-30')).body;
+  const cost = async (n: number) => { await h.db.query(`UPDATE lead_campaigns SET cost = $2 WHERE id = $1`, [campaign, n]); return (await again()).campaigns.find((x: any) => x.id === campaign).expenses; };
+  const before = Number((await h.db.query(`SELECT cost FROM lead_campaigns WHERE id = $1`, [campaign])).rows[0].cost ?? 0);
+  assert.equal(await cost(0), null, 'nothing recorded is not «0»');
+  assert.equal(await cost(900), 900);
+  await cost(before);
+  const err = (await h.db.query(`SELECT last_error FROM integrations WHERE source = 'meta'`)).rows[0].last_error;
+  const wrong = async (e: string | null) => { await h.db.query(`UPDATE integrations SET last_error = $1 WHERE source = 'meta'`, [e]); return (await again()).wrongMetaId.map((x: any) => x.id); };
+  const has777 = (await h.db.query(`SELECT id FROM lead_campaigns WHERE active AND '777' = ANY(meta_campaign_ids) ORDER BY name`)).rows.map((x) => x.id);
+  assert.ok(has777.length > 0);
+  assert.deepEqual(await wrong('Insights 777 (x): Meta has no campaign with this ID'), has777);
+  assert.deepEqual(await wrong('Insights 424242 (x): corrected since'), []);
+  await wrong(err);
+  const list = await h.call(c.t.owner, 'GET', '/leads?activity=unreviewed&from=2026-11-01&to=2026-11-30');
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.equal(list.body.total ?? list.body.leads.length, t.byQuality.unreviewed ?? 0, 'the list behind «صنّف» is the number shown');
   const q = await h.call(c.t.owner, 'GET', '/marketing/overview?from=2026-11-01&to=2026-11-30&quality=unreachable');
   assert.equal(q.body.totals.leads, 1);
   assert.equal((await h.call(c.t.owner, 'GET', '/marketing/overview?quality=bogus')).status, 400);

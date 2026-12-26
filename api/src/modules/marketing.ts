@@ -470,18 +470,27 @@ export const marketingModule: Module = (r, { db, clock }) => {
     const bySource = Object.fromEntries((await db.query(`SELECT COALESCE(l.attribution_source, 'unknown') s, count(*)::int n FROM leads l WHERE ${where} GROUP BY 1`, p)).rows.map((x) => [x.s, x.n]));
     const camps = (await db.query(`SELECT c.id, c.name, c.marketing_company_id, mc.name AS company, c.meta_campaign_ids,
         count(l.id)::int leads, count(l.id) FILTER (WHERE l.quality = 'qualified')::int qualified,
-        count(l.id) FILTER (WHERE l.stage = 'reservation')::int reservations, count(l.id) FILTER (WHERE l.stage = 'done_deal')::int won
+        count(l.id) FILTER (WHERE l.stage = 'reservation')::int reservations, count(l.id) FILTER (WHERE l.stage = 'done_deal')::int won,
+        count(l.id) FILTER (WHERE l.stage = 'cancelled')::int lost, c.cost AS typed_cost
       FROM lead_campaigns c LEFT JOIN marketing_companies mc ON mc.id = c.marketing_company_id
       JOIN leads l ON l.campaign_id = c.id AND ${where}
       GROUP BY c.id, mc.name ORDER BY leads DESC LIMIT 100`, p)).rows;
     // spend: Meta's daily snapshots of each campaign's Meta campaigns in the range (account currency); none stored = unknown
     const ins = (await db.query(`SELECT meta_campaign_id, account_currency, spend, impressions, clicks, leads FROM meta_insights_daily WHERE day BETWEEN $1 AND $2`, [from, to])).rows;
+    // what was paid for each: its posted cashbox expenses (finance), else the cost typed on it; nothing at all = null
+    const paid = new Map<string, number>(camps.filter((c) => Number(c.typed_cost ?? 0) > 0).map((c) => [String(c.id), Number(c.typed_cost)]));
+    for (const x of (await db.query(`SELECT campaign_id, sum(amount_egp)::float AS s FROM cash_expenses WHERE status = 'posted' AND campaign_id = ANY($1::uuid[]) GROUP BY 1`,
+      [camps.map((c) => c.id)])).rows) if (x.s > 0) paid.set(String(x.campaign_id), x.s);
+    const stages = (await one(db, `SELECT count(*)::int n, count(*) FILTER (WHERE l.stage IN ('reservation', 'done_deal'))::int won,
+        count(*) FILTER (WHERE l.stage = 'cancelled')::int lost, count(*) FILTER (WHERE l.campaign_id IS NULL)::int own,
+        count(*) FILTER (WHERE l.campaign_id IS NULL AND l.stage IN ('reservation', 'done_deal'))::int own_won,
+        count(*) FILTER (WHERE l.campaign_id IS NULL AND l.stage = 'cancelled')::int own_lost FROM leads l WHERE ${where}`, p))!;
     const campaigns = camps.map((c) => {
       const mine = ins.filter((x) => (c.meta_campaign_ids ?? []).map(String).includes(String(x.meta_campaign_id)));
       const currencies = [...new Set(mine.map((x) => x.account_currency).filter(Boolean))];
       const spend = currencies.length > 1 ? null : sumOrNull(mine.map((x) => (x.spend === null ? null : Number(x.spend))));
       return { id: c.id, name: c.name, companyId: c.marketing_company_id, company: c.company ?? null, officeDirect: !c.marketing_company_id,
-        leads: c.leads, qualified: c.qualified, reservations: c.reservations, won: c.won,
+        leads: c.leads, qualified: c.qualified, reservations: c.reservations, won: c.won, lost: c.lost, expenses: paid.get(String(c.id)) ?? null,
         spend, currency: currencies.length === 1 ? currencies[0] : null, mixedCurrencies: currencies.length > 1,
         impressions: sumOrNull(mine.map((x) => (x.impressions === null ? null : Number(x.impressions)))),
         metaLeads: sumOrNull(mine.map((x) => (x.leads === null ? null : Number(x.leads)))),
@@ -493,6 +502,9 @@ export const marketingModule: Module = (r, { db, clock }) => {
       .map((x) => ({ id: x.id, name: x.full_name, leads: x.leads, qualified: x.qualified, won: x.won }));
     const it = await one(db, `SELECT active, access_token IS NOT NULL AS connected, last_error, last_at, meta_sync_at, insights_synced_through, meta_scopes FROM integrations WHERE source = 'meta'`);
     const pages = (await one(db, `SELECT count(*)::int n, count(*) FILTER (WHERE subscribed)::int subscribed FROM meta_pages`)) ?? { n: 0, subscribed: 0 };
+    // the campaign whose Meta ID the last Insights run could not find — gone from here as soon as its ID is corrected
+    const badId = /^Insights (\d+) \(/.exec(String(it?.last_error ?? ''))?.[1] ?? null;
+    const wrongMetaId = badId ? (await db.query(`SELECT id, name FROM lead_campaigns WHERE active AND $1 = ANY(meta_campaign_ids) ORDER BY name`, [badId])).rows : [];
     const month = `${to.slice(0, 7)}-01`;
     const kpi = (await one(db, `SELECT count(*) FILTER (WHERE source = 'auto')::int auto, count(*) FILTER (WHERE source = 'manual' AND actual IS NOT NULL)::int manual,
         count(*) FILTER (WHERE actual IS NULL)::int empty FROM kpi_results WHERE period = $1`, [month])) ?? { auto: 0, manual: 0, empty: 0 };
@@ -502,7 +514,9 @@ export const marketingModule: Module = (r, { db, clock }) => {
         // true / false from the token's granted permissions; null = not known yet (read at the next Insights run)
         insightsAvailable: !it?.connected ? false : it?.meta_scopes ? insightsGranted(it.meta_scopes) : null,
         lastError: it?.last_error ? safeMetaError(it.last_error) : null },
-      totals: { leads: Object.values(byQuality).reduce((s: number, n: any) => s + n, 0), byQuality, bySource },
+      totals: { leads: Object.values(byQuality).reduce((s: number, n: any) => s + n, 0), byQuality, bySource,
+        open: stages.n - stages.won - stages.lost, won: stages.won, lost: stages.lost },
+      noCampaign: { leads: stages.own, won: stages.own_won, lost: stages.own_lost }, wrongMetaId,
       campaigns, employees, kpi: { period: month, ...kpi } });
   });
 };
