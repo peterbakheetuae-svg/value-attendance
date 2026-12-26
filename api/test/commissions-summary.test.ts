@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { harness, cast, asLead, confirmPayout, type Harness } from './helpers.ts';
 
-/** «العمولات»: المحتملة (the salesperson's and his manager's shares of the open reservations) and المستحقة (approved, not paid yet). */
+/** «العمولات»: المحتملة (the salesperson's and his manager's shares of the open reservations) المستحقة (approved, not received yet) and المستلمة. */
 let h: Harness; let c: Awaited<ReturnType<typeof cast>>; let pid = '';
 before(async () => {
   h = await harness('2026-12-10T10:00:00Z'); c = await cast(h);
@@ -61,7 +61,15 @@ test('at the contract it moves from المحتملة to المستحقة, and le
   await confirmPayout(h, c.t.hr, c.t.owner, fund.body.payout.id);
   const paid = await h.call(c.t.hr, 'POST', '/payouts', { kind: 'commission', employeeId: c.ids.e1, amount: 6000, month: '2026-12', entitlementId: s.id });
   assert.equal(paid.status, 201, JSON.stringify(paid.body));
-  assert.equal((await sum(c.t.owner)).due.total, 0, 'handed over: no longer due');
+  const handed = await sum(c.t.owner);
+  assert.deepEqual([handed.due.total, handed.due.items[0].payment, handed.received.total], [6000, 'handed', 0], 'handed over but not confirmed: still due');
+  const done = await confirmPayout(h, c.t.e1, c.t.hr, paid.body.payout.id);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  for (const t of [c.t.owner, c.t.e1]) {
+    const s2 = await sum(t);
+    assert.deepEqual([s2.due.total, s2.received.total, s2.received.items.length], [0, 6000, 1], 'confirmed: due → received');
+  }
+  assert.equal((await sum(c.t.sm1)).received.total, 0, 'his own only');
 });
 
 test('a reservation whose deal commission was approved early is due, not potential too', async () => {

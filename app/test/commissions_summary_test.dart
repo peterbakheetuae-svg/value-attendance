@@ -1,4 +1,4 @@
-// «العمولات» (owner 2026-12-26): four squares; المحتملة and المستحقة open their lists; a failed read shows «—», never 0.
+// «العمولات» (owner 2026-12-26): five squares; المحتملة, المستحقة and المستلمة open their lists; a failed read shows «—», never 0.
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +27,9 @@ final client = MockClient((r) async {
       ]},
       'due': {'total': 7500, 'items': [
         {'id': 'c', 'projectName': 'كيان', 'unitNo': 'A-1', 'employeeName': 'مدير المبيعات', 'role': 'manager', 'amount': 7500, 'period': '2026-12'},
+      ]},
+      'received': {'total': 4200, 'items': [
+        {'id': 'd', 'projectName': 'كيان', 'unitNo': 'A-2', 'employeeName': 'سيلز أول', 'role': 'sales', 'amount': 4200, 'period': '2026-11', 'receivedAt': '2026-12-01T10:00:00Z'},
       ]},
     });
   }
@@ -61,12 +64,15 @@ void main() {
   });
 
   for (final w in [320.0, 400.0, 1280.0]) {
-    testWidgets('four squares at $w: two a row on the phone, four on the computer; nothing overflows', (t) async {
+    testWidgets('five squares at $w: two a row on the phone (the last one full width), three on the computer; nothing overflows', (t) async {
       await open(t, w);
       final tops = [for (final s in ['عمولاتي المعتمدة', 'طلبات مستنية', 'العمولات المحتملة', 'العمولات المستحقة']) t.getRect(find.text(s)).top];
       expect(tops[1], closeTo(tops[0], 1));
-      expect(tops[3], closeTo(tops[2], 1));
+      expect((tops[3] - tops[2]).abs() < 1, w < 700);
       expect(tops[2] > tops[0] + 1, w < 700);
+      expect(t.getRect(find.text('العمولات المستلمة')).top, greaterThan(tops[0] + 1));
+      if (w < 700) expect(t.getCenter(find.text('العمولات المستلمة')).dx, closeTo(w / 2, 1));
+      expect(find.textContaining('4,200'), findsOneWidget);
       expect(find.textContaining('18,000'), findsOneWidget);
       expect(find.textContaining('7,500'), findsOneWidget);
       expect(t.takeException(), isNull);
@@ -84,13 +90,18 @@ void main() {
     await t.tap(find.text('العمولات المستحقة'));
     await settle(t);
     expect(find.text('عمولة مدير مبيعات'), findsOneWidget);
+    await t.tapAt(const Offset(200, 20));
+    await settle(t);
+    await t.tap(find.text('العمولات المستلمة'));
+    await settle(t);
+    expect(find.textContaining('اتسلمت:'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
   testWidgets('a failed read shows «—» and says so, never a zero', (t) async {
     summaryDown = true;
     await open(t, 400);
-    expect(find.text('—'), findsNWidgets(2));
+    expect(find.text('—'), findsNWidgets(3));
     expect(find.textContaining('مش قادر أحمّل المحتملة'), findsOneWidget);
   });
 }

@@ -491,7 +491,7 @@ class _MineTabState extends State<_MineTab> {
   bool _loading = true;
   List<Map<String, dynamic>> _reqs = [];
   List<Map<String, dynamic>> _ents = [];
-  /// المحتملة / المستحقة: everyone's for the management, else one's own (null: not read)
+  /// المحتملة / المستحقة / المستلمة: everyone's for the management, else one's own (null: not read)
   Map<String, dynamic>? _sum;
 
   @override
@@ -517,7 +517,16 @@ class _MineTabState extends State<_MineTab> {
     });
   }
 
-  /// one of the two squares with a list behind it («—» when it could not be read: never a false zero)
+  /// two a row on the phone (an odd last one takes the whole row), three on the computer
+  Widget _squares(List<Widget> boxes) => LayoutBuilder(builder: (context, c) {
+        final cols = c.maxWidth > 700 ? 3 : 2;
+        final w = (c.maxWidth - (cols - 1) * 8) / cols;
+        return Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (i, b) in boxes.indexed) SizedBox(width: cols == 2 && i == boxes.length - 1 && i.isEven ? c.maxWidth : w, child: b),
+        ]);
+      });
+
+  /// one of the three squares with a list behind it («—» when it could not be read: never a false zero)
   Widget _sumBox(String key, String label, IconData icon, Color color) {
     final d = _sum?[key] as Map?;
     return Semantics(
@@ -549,11 +558,15 @@ class _MineTabState extends State<_MineTab> {
                 Text(JphUi.money(d['total']), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JphUi.ink(isDark, color))),
               ]),
               const SizedBox(height: 4),
-              Text(key == 'potential' ? 'عمولات الحجوزات اللي لسه ما بقتش تعاقد' : 'عمولات معتمدة ولسه ما اتصرفتش',
+              Text(switch (key) {
+                'potential' => 'عمولات الحجوزات اللي لسه ما بقتش تعاقد',
+                'due' => 'عمولات معتمدة ولسه ما اتسلمتش',
+                _ => 'عمولات اتصرفت واتأكد استلامها',
+              },
                   style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
               const SizedBox(height: 14),
               if (items.isEmpty)
-                Padding(padding: const EdgeInsets.all(24), child: Text(key == 'potential' ? 'مفيش حجوزات مفتوحة' : 'مفيش عمولات مستحقة',
+                Padding(padding: const EdgeInsets.all(24), child: Text(switch (key) { 'potential' => 'مفيش حجوزات مفتوحة', 'due' => 'مفيش عمولات مستحقة', _ => 'مفيش عمولات مستلمة' },
                     textAlign: TextAlign.center, style: TextStyle(color: JphUi.sub(isDark)))),
               for (final x in items)
                 Container(
@@ -567,6 +580,8 @@ class _MineTabState extends State<_MineTab> {
                         Text('${x['projectName']} — وحدة ${x['unitNo']}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
                         if (x['role'] == 'manager') Text('عمولة مدير مبيعات', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
                         if (x['expectedOn'] != null) Text('التعاقد المتوقع: ${JphUi.date(x['expectedOn'])}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
+                        if (x['payment'] == 'handed') Text(paymentStatus('handed').$1, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JphUi.ink(isDark, Ar.amber))),
+                        if (x['receivedAt'] != null) Text('اتسلمت: ${JphUi.date(x['receivedAt'])}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
                         if (x['period'] != null) Text('مرتب ${JphUi.monthAr('${x['period']}')}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
                       ]),
                     ),
@@ -590,22 +605,20 @@ class _MineTabState extends State<_MineTab> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 100), children: [
-        JphUi.statGrid([
+        _squares([
           JphUi.stat(isDark, 'عمولاتي المعتمدة', JphUi.money(approved), Icons.verified_rounded, Ar.green),
           JphUi.stat(isDark, 'طلبات مستنية', '${_reqs.where((x) => x['status'] == 'pending').length}', Icons.hourglass_top_rounded, Ar.amber),
           _sumBox('potential', 'العمولات المحتملة', Icons.bookmark_added_rounded, Ar.info),
           _sumBox('due', 'العمولات المستحقة', Icons.payments_rounded, Ar.accent),
+          _sumBox('received', 'العمولات المستلمة', Icons.price_check_rounded, Ar.green),
+          if (_ents.isNotEmpty) JphUi.stat(isDark, 'عمولاتي كمدير مبيعات', JphUi.money(mgr), Icons.groups_rounded, Ar.accent),
         ]),
         const SizedBox(height: 8),
         Text(switch (_sum?['scope']) {
-          'all' => 'المحتملة والمستحقة لكل السيلز — اضغط على المربع للتفاصيل',
-          'mine' => 'اضغط على المحتملة أو المستحقة للتفاصيل',
-          _ => 'مش قادر أحمّل المحتملة والمستحقة — اسحب لتحت وحاول تاني',
+          'all' => 'المحتملة والمستحقة والمستلمة لكل السيلز — اضغط على المربع للتفاصيل',
+          'mine' => 'اضغط على المحتملة أو المستحقة أو المستلمة للتفاصيل',
+          _ => 'مش قادر أحمّل المحتملة والمستحقة والمستلمة — اسحب لتحت وحاول تاني',
         }, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
-        if (_ents.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          JphUi.stat(isDark, 'عمولاتي كمدير مبيعات', JphUi.money(mgr), Icons.groups_rounded, Ar.accent),
-        ],
         const SizedBox(height: 14),
         if (_reqs.isEmpty && _ents.isEmpty)
           Padding(padding: const EdgeInsets.all(30), child: Text('مفيش طلبات عمولة لسه — اطلبها من صفحة المالية ← عمولة صفقة',
