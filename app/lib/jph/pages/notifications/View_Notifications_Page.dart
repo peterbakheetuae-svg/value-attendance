@@ -9,6 +9,7 @@ import '../../theme/app_colors.dart';
 import 'Send_Notifications_Page.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/jph_form_ui.dart';
 
 class SentNotificationsPage extends StatefulWidget {
   final String uid;
@@ -199,9 +200,6 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
                               count: _totalCount,
                               icon: Icons.send_rounded,
                               iconColor: Ar.info,
-                              bgColor: isDark
-                                  ? Ar.info.withOpacity(0.3)
-                                  : Ar.info.shade50,
                               isDark: isDark,
                             ),
                           ),
@@ -215,9 +213,6 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
                                   .length,
                               icon: Icons.check_circle_rounded,
                               iconColor: Ar.green,
-                              bgColor: isDark
-                                  ? Ar.green.withOpacity(0.3)
-                                  : Ar.green.shade50,
                               isDark: isDark,
                             ),
                           ),
@@ -231,9 +226,6 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
                                   .length,
                               icon: Icons.error_rounded,
                               iconColor: Ar.red,
-                              bgColor: isDark
-                                  ? Ar.red.withOpacity(0.3)
-                                  : Ar.red.shade50,
                               isDark: isDark,
                             ),
                           ),
@@ -261,54 +253,9 @@ class _SentNotificationsPageState extends State<SentNotificationsPage> {
     required int count,
     required IconData icon,
     required Color iconColor,
-    required Color bgColor,
     required bool isDark,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 6,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: Glass.tile(isDark, r: 10),
-            child: Icon(icon, color: iconColor, size: 20),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white70 : Ar.grey.shade700,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            count.toString(),
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              color: iconColor,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  }) =>
+      JphUi.stat(isDark, title, '$count', icon, iconColor, size: 22);
 
   Widget _buildNotificationsList(bool isDark, bool isRTL) {
     final textColor = isDark ? Colors.white : Colors.black;
