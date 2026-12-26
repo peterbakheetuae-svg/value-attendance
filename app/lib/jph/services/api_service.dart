@@ -519,7 +519,7 @@ class JphRouter {
           return _ok({'message': 'تم تعديل المواعيد ✅'});
         case 'cash_get':
           final cg = '${p['path'] ?? ''}';
-          if (!const ['/brokerage/', '/campaigns/', '/cash/', '/sales', '/payroll-batches', '/advances', '/finance/', '/insights/', '/payroll/employee/', '/forms/', '/payouts', '/commissions/', '/custody', '/exclusive/', '/marketing-companies', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/dashboard/presence', '/wallet/'].any(cg.startsWith)) return _fail('bad path');
+          if (!const ['/brokerage/', '/campaigns/', '/cash/', '/sales', '/payroll-batches', '/advances', '/finance/', '/insights/', '/payroll/employee/', '/forms/', '/payouts', '/commissions/', '/custody', '/exclusive/', '/marketing-companies', '/marketing/overview', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/dashboard/presence', '/wallet/'].any(cg.startsWith)) return _fail('bad path');
           final cq = ((p['query'] as Map?) ?? const {}).map((k, v) => MapEntry('$k', v == null || '$v'.isEmpty ? null : '$v'));
           return _ok((await _api.get(cg, cq.cast<String, String?>())).cast<String, dynamic>());
         case 'cash_post':

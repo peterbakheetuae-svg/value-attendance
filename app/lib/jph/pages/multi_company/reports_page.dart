@@ -9,6 +9,7 @@ import '../../widgets/primary_button.dart';
 import '../../widgets/company_selector_sheet.dart';
 import '../../services/api_service.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/jph_form_ui.dart';
 
 /// Multi-company reports screen with three tabs:
 ///
@@ -260,7 +261,7 @@ class _ReportsPageState extends State<ReportsPage>
           bottom: TabBar(
             controller: _tabController,
             labelColor: AppColors.primary,
-            unselectedLabelColor: AppColors.onSurfaceVariantLight,
+            unselectedLabelColor: JphUi.subOf(context),
             indicatorColor: AppColors.primary,
             tabs: [
               Tab(text: txs(AppLocalizations.of(context, 'report_tab_company'))),
@@ -404,7 +405,7 @@ class _ReportsPageState extends State<ReportsPage>
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.onSurfaceVariantLight,
+                  color: JphUi.subOf(context),
                 ),
               ),
               const SizedBox(height: 8),
@@ -540,7 +541,7 @@ class _ReportsPageState extends State<ReportsPage>
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.onSurfaceVariantLight,
+                      color: JphUi.subOf(context),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -556,7 +557,7 @@ class _ReportsPageState extends State<ReportsPage>
                     '${AppLocalizations.of(context, 'consolidated_company_count')}: ${data['companyCount'] ?? companies.length}',
                     style: TextStyle(
                       fontSize: 13,
-                      color: AppColors.onSurfaceVariantLight,
+                      color: JphUi.subOf(context),
                     ),
                   ),
                 ],
@@ -765,7 +766,7 @@ class _ReportsPageState extends State<ReportsPage>
           const SizedBox(height: 16),
           Text(
             message,
-            style: TextStyle(color: AppColors.onSurfaceVariantLight),
+            style: TextStyle(color: JphUi.subOf(context)),
           ),
         ],
       ),
@@ -786,7 +787,7 @@ class _ReportsPageState extends State<ReportsPage>
                   ? message
                   : AppLocalizations.of(context, 'error_occurred'),
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.onSurfaceVariantLight),
+              style: TextStyle(color: JphUi.subOf(context)),
             ),
             const SizedBox(height: 16),
             PrimaryButton(
@@ -806,11 +807,11 @@ class _ReportsPageState extends State<ReportsPage>
         children: [
           Icon(icon,
               size: 48,
-              color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+              color: JphUi.subOf(context).withOpacity(0.5)),
           const SizedBox(height: 12),
           Text(
             message,
-            style: TextStyle(color: AppColors.onSurfaceVariantLight),
+            style: TextStyle(color: JphUi.subOf(context)),
           ),
         ],
       ),

@@ -122,7 +122,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           const CircularProgressIndicator(),
           const SizedBox(height: 16),
-          Text(AppLocalizations.of(context, 'loading_data'), style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+          Text(AppLocalizations.of(context, 'loading_data'), style: TextStyle(color: JphUi.subOf(context))),
         ]),
       );
     }
@@ -132,7 +132,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
           Icon(Icons.error_outline, size: 48, color: AppColors.error),
           const SizedBox(height: 12),
           Text(_errorMessage.isNotEmpty ? _errorMessage : AppLocalizations.of(context, 'error_occurred'),
-              textAlign: TextAlign.center, style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+              textAlign: TextAlign.center, style: TextStyle(color: JphUi.subOf(context))),
         ]),
       );
     }
@@ -211,7 +211,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text('لسه محددتش مكان المكتب. الموظفين مش هيتتبعوا لحد ما تضيف مكتب.',
-                    textAlign: TextAlign.center, style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+                    textAlign: TextAlign.center, style: TextStyle(color: JphUi.subOf(context))),
               ),
             ),
           ..._offices.map((o) => Padding(
@@ -329,7 +329,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
                 ? 'دوس على أركان المكتب على الخريطة واحد ورا التاني بالترتيب حوالين المكتب (3 نقط على الأقل). '
                     'الحضور بيتقبل لما موقع الموبايل يكون جوه الحدود ودقة الـ GPS كويسة.'
                 : 'دوس على الخريطة لتحديد مكان المكتب، واكتب نصف قطر الدايرة.',
-            style: TextStyle(color: AppColors.onSurfaceVariantLight, height: 1.4),
+            style: TextStyle(color: JphUi.subOf(context), height: 1.4),
           ),
           const SizedBox(height: 6),
           ClipRRect(
@@ -409,7 +409,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
           Text('الموبايل اللي متصل بشبكة من دول، أو سامعها بإشارة قوية حتى لو مش متصل، يتحسب جوه المكتب جنب الـ GPS '
               '(مفيد جوه المبنى لما الـ GPS يضعف). وانت جوه المكتب دوس «ضيف شبكات المكتب اللي حواليا» واختار شبكات المكتب كلها '
               '(كل راوتر بيظهر أكتر من مرة: 2.4 و5 جيجا).',
-              style: TextStyle(color: AppColors.onSurfaceVariantLight, height: 1.4)),
+              style: TextStyle(color: JphUi.subOf(context), height: 1.4)),
           for (final w in wifi)
             ListTile(
               dense: true,

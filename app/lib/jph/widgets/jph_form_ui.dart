@@ -1,6 +1,8 @@
 import 'side_sheet.dart';
 import 'package:flutter/material.dart' hide Text;
+import 'package:provider/provider.dart';
 import 'glass_ui.dart';
+import '../services/app_controller.dart';
 
 import '../pages/attendance/attendance_filters.dart';
 import '../theme/app_colors.dart';
@@ -17,6 +19,24 @@ class JphUi {
 
   static Color text(bool isDark) => isDark ? AppColors.onSurfaceDark : AppColors.onSurfaceLight;
   static Color sub(bool isDark) => isDark ? AppColors.onSurfaceVariantDark : AppColors.onSurfaceVariantLight;
+  /// [sub] where only a context is at hand
+  static Color subOf(BuildContext context) => sub(Provider.of<AppController>(context, listen: false).isDark);
+
+  /// a data colour as text or an icon: the palette is made for the dark background — on the light one the same colour is
+  /// darkened until it reads (WCAG AA, 4.5 on the light square of [stat])
+  static Color ink(bool isDark, Color c) {
+    if (isDark) return c;
+    final bg = statFill(false, c).computeLuminance() + 0.05;
+    var h = HSLColor.fromColor(c.withOpacity(1));
+    while (h.lightness > 0.05 && bg / (h.toColor().computeLuminance() + 0.05) < 4.6) {
+      h = h.withLightness(h.lightness - 0.02);
+    }
+    return h.toColor();
+  }
+
+  /// the square of [stat]: a wash of its colour — solid on the light background, or the page's picture shows through it
+  static Color statFill(bool isDark, Color c) => isDark ? c.withOpacity(0.2) : Color.alphaBlend(c.withOpacity(0.14), const Color(0xFFFCFBF9));
+
   static Color primary(bool isDark) => isDark ? AppColors.primaryLight : AppColors.primary;
 
   /// R7: a read that failed for a reason other than permission (no connection, server error) — its message, or null.
@@ -467,7 +487,8 @@ class JphUi {
   static Widget stat(bool isDark, String label, String value, IconData icon, Color color) => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: color.withOpacity(isDark ? 0.2 : 0.1),
+          color: statFill(isDark, color),
+          border: isDark ? null : Border.all(color: color.withOpacity(0.45)),
           borderRadius: BorderRadius.circular(16),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 6, offset: const Offset(0, 3))],
         ),
@@ -475,15 +496,15 @@ class JphUi {
           Container(
             width: 36, height: 36,
             decoration: Glass.tile(isDark, r: 10),
-            child: Icon(icon, color: color, size: 20),
+            child: Icon(icon, color: ink(isDark, color), size: 20),
           ),
           const SizedBox(height: 8),
           Text(label, textAlign: TextAlign.center, maxLines: 2,
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : Ar.grey.shade700)),
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : text(false))),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: CountUpText(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
+            child: CountUpText(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink(isDark, color))),
           ),
         ]),
       );

@@ -9,6 +9,7 @@ import '../../widgets/primary_button.dart';
 import '../../services/api_service.dart';
 import '../../widgets/glass_dialog.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/jph_form_ui.dart';
 
 /// Platform Owner dashboard — plans, subscriptions, and billing events.
 ///
@@ -338,13 +339,13 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
                 children: [
                   Icon(Icons.lock_outline,
                       size: 48,
-                      color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+                      color: JphUi.subOf(context).withOpacity(0.5)),
                   const SizedBox(height: 12),
                   Text(
                     AppLocalizations.of(context, 'permission_required_action'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        color: AppColors.onSurfaceVariantLight),
+                        color: JphUi.subOf(context)),
                   ),
                 ],
               ),
@@ -371,7 +372,7 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
           bottom: TabBar(
             controller: _tabController,
             labelColor: AppColors.primary,
-            unselectedLabelColor: AppColors.onSurfaceVariantLight,
+            unselectedLabelColor: JphUi.subOf(context),
             indicatorColor: AppColors.primary,
             tabs: [
               Tab(text: txs(AppLocalizations.of(context, 'platform_plans'))),
@@ -502,7 +503,7 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
                                 'billing_synthetic_note'),
                             style: TextStyle(
                               fontSize: 12,
-                              color: AppColors.onSurfaceVariantLight,
+                              color: JphUi.subOf(context),
                             ),
                           ),
                         ],
@@ -595,7 +596,7 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
           const CircularProgressIndicator(),
           const SizedBox(height: 16),
           Text(message,
-              style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+              style: TextStyle(color: JphUi.subOf(context))),
         ],
       ),
     );
@@ -615,7 +616,7 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
                   ? message
                   : AppLocalizations.of(context, 'error_occurred'),
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.onSurfaceVariantLight),
+              style: TextStyle(color: JphUi.subOf(context)),
             ),
             const SizedBox(height: 16),
             PrimaryButton(
@@ -635,10 +636,10 @@ class _PlatformDashboardPageState extends State<PlatformDashboardPage>
         children: [
           Icon(icon,
               size: 48,
-              color: AppColors.onSurfaceVariantLight.withOpacity(0.5)),
+              color: JphUi.subOf(context).withOpacity(0.5)),
           const SizedBox(height: 12),
           Text(message,
-              style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+              style: TextStyle(color: JphUi.subOf(context))),
         ],
       ),
     );

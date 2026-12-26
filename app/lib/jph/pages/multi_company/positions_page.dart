@@ -144,7 +144,7 @@ class _PositionsPageState extends State<PositionsPage> {
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                       children: [
                         Text('أي وظيفة جديدة بتظهر هنا تلقائياً وبتبدأ بنفس صلاحيات الدور اللي بتتبعه بالظبط. تعديل الصلاحيات نفسها من «الإعدادات ← الصلاحيات».',
-                            style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariantLight)),
+                            style: TextStyle(fontSize: 12, color: JphUi.subOf(context))),
                         const SizedBox(height: 12),
                         ..._roles.map(_card),
                       ],

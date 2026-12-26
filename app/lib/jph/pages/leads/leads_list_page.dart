@@ -22,7 +22,9 @@ class LeadsListPage extends StatefulWidget {
   final String? stage, rating;
   /// one number of the dashboard's strip (calls / whatsapp / created / answered / noAnswer / responded) and its label
   final String? activity, activityTitle;
-  const LeadsListPage({super.key, this.tab = 'all', this.stage, this.rating, this.activity, this.activityTitle});
+  /// the days the activity is of (yyyy-MM-dd) — the marketing board's «لسه ما اتصنفش»
+  final String? from, to;
+  const LeadsListPage({super.key, this.tab = 'all', this.stage, this.rating, this.activity, this.activityTitle, this.from, this.to});
 
   @override
   State<LeadsListPage> createState() => _LeadsListPageState();
@@ -63,7 +65,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
     final seq = ++_seq;
     setState(() => _loading = true);
     final r = await lget('/leads', {
-      'tab': _tab, 'stage': _stage, 'projectId': _project, 'channelId': _channel, 'campaignId': _campaign, 'assignedTo': _person, 'rating': _rating, 'activity': _activity, 'source': _source,
+      'tab': _tab, 'stage': _stage, 'projectId': _project, 'channelId': _channel, 'campaignId': _campaign, 'assignedTo': _person, 'rating': _rating, 'activity': _activity, 'source': _source, if (_activity != null) ...{'from': widget.from, 'to': widget.to},
       'q': _q.text.trim(), 'page': '$_page', 'size': '30',
     });
     if (!mounted || seq != _seq) return; // a late answer for an older filter
@@ -466,7 +468,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
     final rows = <List<Object?>>[];
     for (var page = 1; page <= 25; page++) {
       final r = await lget('/leads', {
-        'tab': _tab, 'stage': _stage, 'projectId': _project, 'channelId': _channel, 'campaignId': _campaign, 'assignedTo': _person, 'rating': _rating, 'activity': _activity, 'source': _source,
+        'tab': _tab, 'stage': _stage, 'projectId': _project, 'channelId': _channel, 'campaignId': _campaign, 'assignedTo': _person, 'rating': _rating, 'activity': _activity, 'source': _source, if (_activity != null) ...{'from': widget.from, 'to': widget.to},
         'q': _q.text.trim(), 'page': '$page', 'size': '200',
       });
       final got = ll(r['leads']);

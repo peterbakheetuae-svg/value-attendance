@@ -466,6 +466,8 @@ export const leadsModule: Module = (r, { db, clock }) => {
     };
     const activity = qs.get('activity') ?? '';
     if (ACTIVITY[activity]) add(ACTIVITY[activity], now);
+    // «لوحة التسويق» → the leads nobody classified yet (of its days: from / to above)
+    if (activity === 'unreviewed') base.push(`l.quality = 'unreviewed'`);
     const search = (qs.get('q') ?? '').trim();
     if (search) {
       const digits = phoneNorm(search);
