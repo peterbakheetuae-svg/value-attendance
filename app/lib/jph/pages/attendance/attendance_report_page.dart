@@ -292,14 +292,17 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
       errorMessage = null;
     });
 
+    // an answer for an employee / month that is no longer the chosen one is dropped
+    final uid = selectedUid!, year = selYear, month = selMonth;
+    bool stale() => !mounted || uid != selectedUid || year != selYear || month != selMonth;
     try {
       final res = await AttendanceReportMonthlyApi.fetch(
-        uid: selectedUid!, // 🔥 استخدام الموظف المختار
+        uid: uid, // 🔥 استخدام الموظف المختار
         year: selYear,
         month: _monthNameAr(selMonth),
       );
 
-      if (!mounted) return;
+      if (stale()) return;
 
       if (res["success"] == true) {
         setState(() {
@@ -324,6 +327,7 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
         }
       }
     } catch (e) {
+      if (stale()) return;
       setState(() {
         monthly = {};
         loading = false;
@@ -350,14 +354,16 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
       errorMessage = null;
     });
 
+    final uid = selectedUid!, start = rangeStart, end = rangeEnd;
+    bool stale() => !mounted || uid != selectedUid || start != rangeStart || end != rangeEnd;
     try {
       final res = await AttendanceReportDailyExpandedApi.fetch(
-        uid: selectedUid!, // 🔥 استخدام الموظف المختار
+        uid: uid, // 🔥 استخدام الموظف المختار
         from: _fmtDateIso(rangeStart),
         to: _fmtDateIso(rangeEnd),
       );
 
-      if (!mounted) return;
+      if (stale()) return;
 
       if (res["success"] == true) {
         setState(() {
@@ -391,6 +397,7 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
         }
       }
     } catch (e) {
+      if (stale()) return;
       setState(() {
         daily = [];
         loading = false;
@@ -485,7 +492,10 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
       content: Text('${r['message'] ?? (r['success'] == true ? 'تم ✅' : 'حصلت مشكلة')}'),
       backgroundColor: r['success'] == true ? Ar.green : Ar.red,
     ));
-    if (r['success'] == true) loadDailyReport();
+    if (r['success'] == true) {
+      monthly = {}; // the corrected day changes the month's figures too
+      loadDailyReport();
+    }
   }
 
   // 🔥 دالة لتغيير حالة البطاقة
@@ -560,6 +570,9 @@ class _AttendanceReportPageState extends State<AttendanceReportPage> {
                         setState(() {
                           selectedUid = newUid;
                           selectedEmployeeName = newName;
+                          // both tabs: the other one must not keep the previous employee's figures under the new name
+                          monthly = {};
+                          daily = [];
                         });
                         if (isMonthly) {
                           loadMonthlyReport();

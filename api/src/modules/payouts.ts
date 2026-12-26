@@ -98,6 +98,36 @@ async function itemLeftToPay(q: Q, employeeId: string, period: string, itemId: s
 }
 
 /**
+ * An advance is deducted only once it is handed over. When that happens after a month it was to come off was already
+ * settled (its salary paid, or its payroll sheet submitted), that part moves to the employee's next open month — else
+ * nobody would ever deduct it.
+ */
+async function carrySettledDeductions(q: Q, advanceId: string, actorId: string) {
+  const adv = await one(q, `SELECT id, employee_id, period, amount_egp FROM advance_requests WHERE id = $1`, [advanceId]);
+  const rows = (await q.query(`SELECT id, period, amount_egp FROM advance_deductions WHERE advance_id = $1 AND status = 'active'`, [advanceId])).rows;
+  const month = (d: unknown) => String(d).slice(0, 10);
+  const settled = async (p: string) => !!(await one(q, `SELECT 1 FROM payouts WHERE employee_id = $1 AND period = $2 AND kind = 'salary' AND status <> 'cancelled'
+      UNION ALL SELECT 1 FROM payroll_batch_lines l JOIN payroll_batches b ON b.id = l.batch_id
+                 WHERE l.employee_id = $1 AND b.period = $2 AND b.status IN ('pending_approval','approved') LIMIT 1`, [adv.employee_id, p]));
+  const plan = rows.length ? rows : [{ id: null, period: adv.period, amount_egp: adv.amount_egp }];
+  const late: any[] = [];
+  for (const x of plan) if (await settled(month(x.period))) late.push(x);
+  if (!late.length) return;
+  const taken = new Set(plan.map((x) => month(x.period)));
+  let to = month(adv.period);
+  do {
+    const [y, m] = to.split('-').map(Number);
+    to = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`;
+  } while (taken.has(to) || await settled(to));
+  const amount = late.reduce((s, x) => s + Math.round(Number(x.amount_egp) * 100), 0) / 100;
+  await q.query(`UPDATE advance_deductions SET status = 'cancelled', cancelled_by = $2, cancelled_at = now() WHERE id = ANY($1::uuid[])`,
+    [late.map((x) => x.id).filter(Boolean), actorId]);
+  await q.query(`INSERT INTO advance_deductions (advance_id, employee_id, period, amount_egp, note, created_by) VALUES ($1,$2,$3,$4,$5,$6)`,
+    [adv.id, adv.employee_id, to, amount, 'السلفة اتصرفت بعد تقفيل مرتب شهرها', actorId]);
+  await audit(q, actorId, 'advance.deduction', 'advance_request', adv.id, undefined, { month: to.slice(0, 7), amount, carried: true });
+}
+
+/**
  * صرف مالية: HR pays salary / advances / commissions / work expenses out of the cash the manager or owner
  * handed over; every payout is confirmed by the person who got it ("تم الاستلام").
  */
@@ -207,6 +237,7 @@ export const payoutsModule: Module = (r, { db, clock }) => {
       const p = await one(q, `INSERT INTO payouts (employee_id, kind, amount_egp, period, note, advance_id, created_by, commission_entitlement_id)
                               VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [employeeId, kind, amount, period, note, advanceId, a.id, entitlementId]);
       await audit(q, a.id, 'payout.create', 'payout', p.id, undefined, { kind, amount, employeeId, period });
+      if (kind === 'advance') await carrySettledDeductions(q, advanceId!, a.id);
       await tellRecipient(q, p, a.fullName);
       return p;
     });

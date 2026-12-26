@@ -1888,6 +1888,8 @@ class JphRouter {
       pay = (r['payroll'] as Map).cast<String, dynamic>();
     } catch (_) {/* no salary rights: attendance figures only */}
     num amt(String k) => (((pay[k] as Map?)?['amount']) as num?) ?? 0;
+    // the absent days are not in attendanceSalary: shown as pay on one side and «خصم الغياب» on the other (same net)
+    final absentPay = ((pay['absence'] as Map?)?['unpaidAmount'] as num?) ?? 0;
     // each box counts exactly the days its filter opens (attendance_expandable_cards.dart dayMatches)
     return _ok({'report': {
       'employeeNameOnDocs': nameOnDocs, // الاسم القانوني — on the printed payslip only
@@ -1899,7 +1901,7 @@ class JphRouter {
       'absent': sm['unapprovedAbsenceDays'] ?? 0,
       'lateHours': _hhmm(sm['lateMinutes'] as num?),
       'lateAmount': amt('late'),
-      'attendSalary': pay['attendanceSalary'] ?? pay['baseSalary'] ?? 0,
+      'attendSalary': ((pay['attendanceSalary'] ?? pay['baseSalary'] ?? 0) as num) + absentPay,
       'allowance': 0,
       'bonus': pay['bonuses'] ?? 0,
       // عمولة المبيعات: approved deal commissions of this payroll month (salesperson / sales manager share)
@@ -1907,7 +1909,7 @@ class JphRouter {
       'workExpenses': pay['workExpenses'] ?? 0,
       // خصومات = only what was recorded on the علاوة / خصم page (late / absence have their own boxes)
       'deduction': (pay['adminDeductions'] as num?) ?? 0,
-      'absentDeduction': amt('absence') + amt('unpaid'),
+      'absentDeduction': amt('absence') + amt('unpaid') + absentPay,
       'advance': pay['advances'] ?? 0,
       'received': ((pay['salaryPaid'] as num?) ?? 0) + ((pay['commissionPaid'] as num?) ?? 0),
       'dueSalary': pay['net'] ?? 0,

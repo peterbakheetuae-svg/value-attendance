@@ -5,7 +5,7 @@ import { local } from '../lib/time.ts';
 import { isUuid, monthParam } from '../http/validate.ts';
 import { authenticate, has, can } from '../auth/context.ts';
 import { cashSummary, canHrView, canOffice } from './cash.ts';
-import { computePayrollMany, loadRules } from './payroll-calc.ts';
+import { advanceHandedSql, computePayrollMany, loadRules } from './payroll-calc.ts';
 
 /**
  * Financial system, phase 5 — dashboards, the employee account report, and monthly employee indicators.
@@ -172,7 +172,7 @@ export const financeDashboardModule: Module = (r, { db, clock }) => {
         FROM advance_requests ar
         LEFT JOIN LATERAL (SELECT sum(x.amount_egp) AS done FROM advance_deductions x
                             WHERE x.advance_id = ar.id AND x.status = 'active' AND x.period < $1) d ON true
-       WHERE ar.kind = 'advance' AND ar.status = 'confirmed'
+       WHERE ar.kind = 'advance' AND ar.status = 'confirmed' AND ${advanceHandedSql('ar')}
          AND (EXISTS (SELECT 1 FROM advance_deductions y WHERE y.advance_id = ar.id AND y.status = 'active') OR ar.period >= $1)`, [period]);
     const inst = await one(db, `
       WITH lines AS (${INSTALLMENT_LINES})
@@ -300,7 +300,7 @@ export const financeDashboardModule: Module = (r, { db, clock }) => {
             FROM advance_requests ar JOIN employees e ON e.id = ar.employee_id
             LEFT JOIN LATERAL (SELECT sum(x.amount_egp) AS done FROM advance_deductions x
                                 WHERE x.advance_id = ar.id AND x.status = 'active' AND x.period < $1) d ON true
-           WHERE ar.kind = 'advance' AND ar.status = 'confirmed'
+           WHERE ar.kind = 'advance' AND ar.status = 'confirmed' AND ${advanceHandedSql('ar')}
              AND (EXISTS (SELECT 1 FROM advance_deductions y WHERE y.advance_id = ar.id AND y.status = 'active') OR ar.period >= $1)
            ORDER BY e.full_name`, [period]))
           .filter((x) => n(x.left_amount) > 0)

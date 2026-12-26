@@ -7,6 +7,7 @@ import { isUuid, num, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, can, has, isOwner, type Actor } from '../auth/context.ts';
 import { local } from '../lib/time.ts';
 import { canOffice, cashOverview, ownerBalancesAt, ownerIds } from './cash.ts';
+import { advanceHandedSql } from './payroll-calc.ts';
 import { pinTo } from '../split/outbox.ts';
 
 /**
@@ -218,7 +219,7 @@ export async function yearFigures(q: Q, a: Actor, y: number) {
     SELECT ar.employee_id, e.full_name, max(${docNameSql('e')}) AS doc_name, sum(GREATEST(ar.amount_egp - COALESCE(d.done, 0), 0)) AS left
       FROM advance_requests ar JOIN employees e ON e.id = ar.employee_id
       LEFT JOIN LATERAL (SELECT sum(x.amount_egp) AS done FROM advance_deductions x WHERE x.advance_id = ar.id AND x.status = 'active' AND x.period <= $1::date) d ON true
-     WHERE ar.kind = 'advance' AND ar.status = 'confirmed' AND ar.period <= $1::date
+     WHERE ar.kind = 'advance' AND ar.status = 'confirmed' AND ar.period <= $1::date AND ${advanceHandedSql('ar')}
        AND EXISTS (SELECT 1 FROM advance_deductions y WHERE y.advance_id = ar.id AND y.status = 'active')
      GROUP BY 1, 2 HAVING sum(GREATEST(ar.amount_egp - COALESCE(d.done, 0), 0)) > 0 ORDER BY 4 DESC`, [`${y}-12-01`]);
   const com = await q.query(`
