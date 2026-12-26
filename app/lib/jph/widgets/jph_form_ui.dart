@@ -6,6 +6,7 @@ import '../services/app_controller.dart';
 
 import '../pages/attendance/attendance_filters.dart';
 import '../theme/app_colors.dart';
+import '../theme/appearance.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
 /// The app's own building blocks (same look as "طلب سلفة / مصاريف" and "صرف مالية"):
@@ -36,6 +37,11 @@ class JphUi {
 
   /// the square of [stat]: a wash of its colour — solid on the light background, or the page's picture shows through it
   static Color statFill(bool isDark, Color c) => isDark ? c.withOpacity(0.2) : Color.alphaBlend(c.withOpacity(0.14), const Color(0xFFFCFBF9));
+
+  /// a small tinted box (a status chip, an icon's tile) and what is written on it, where no isDark is at hand: solid and
+  /// readable on the light background, the wash it always was on the dark one
+  static Color wash(Color c, [double dark = 0.14]) => Appearance.dark ? c.withOpacity(dark) : statFill(false, c);
+  static Color on(Color c) => ink(Appearance.dark, c);
 
   static Color primary(bool isDark) => isDark ? AppColors.primaryLight : AppColors.primary;
 
@@ -151,8 +157,8 @@ class JphUi {
 
   static Widget iconTile(bool isDark, IconData icon, Color color) => Container(
         width: 44, height: 44,
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: color.withOpacity(isDark ? 0.2 : 0.1)),
-        child: Icon(icon, color: color, size: 22),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: statFill(isDark, color)),
+        child: Icon(icon, color: ink(isDark, color), size: 22),
       );
 
   /// THE data-entry field of the app (2026-12-07) — the design of «اسم المستخدم» / «كلمة المرور» on the login screen,
@@ -478,13 +484,13 @@ class JphUi {
   /// Status chip used in lists.
   static Widget chip(String label, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(color: color.withOpacity(0.14), borderRadius: BorderRadius.circular(20),
+        decoration: BoxDecoration(color: wash(color), borderRadius: BorderRadius.circular(20),
             border: Border.all(color: color.withOpacity(0.5))),
-        child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 12)),
+        child: Text(label, style: TextStyle(color: on(color), fontWeight: FontWeight.w800, fontSize: 12)),
       );
 
   /// The summary box of the app (as in ملخص المالية): tinted card, icon in a small square, title, value in the colour.
-  static Widget stat(bool isDark, String label, String value, IconData icon, Color color) => Container(
+  static Widget stat(bool isDark, String label, String value, IconData icon, Color color, {double size = 17}) => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: statFill(isDark, color),
@@ -504,7 +510,7 @@ class JphUi {
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: CountUpText(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: ink(isDark, color))),
+            child: CountUpText(value, style: TextStyle(fontSize: size, fontWeight: FontWeight.w900, color: ink(isDark, color))),
           ),
         ]),
       );

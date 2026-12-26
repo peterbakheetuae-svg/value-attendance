@@ -916,7 +916,7 @@ class _ReportRecordCard extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.15),
+                    color: JphUi.wash(statusColor, 0.15),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -924,7 +924,7 @@ class _ReportRecordCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: statusColor,
+                      color: JphUi.on(statusColor),
                     ),
                   ),
                 ),

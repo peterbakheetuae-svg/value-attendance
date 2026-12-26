@@ -146,8 +146,8 @@ Color _statusColor(String s) => switch (s) {
 
 Widget _pill(String t, Color c) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: c.withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
-      child: Text(t, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: c)),
+      decoration: BoxDecoration(color: JphUi.wash(c, 0.14), borderRadius: BorderRadius.circular(20)),
+      child: Text(t, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: JphUi.on(c))),
     );
 
 /// A bottom sheet with fields and one save button; returns true when saved.
@@ -371,13 +371,13 @@ class _Terms {
         if (deposit > 0)
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Ar.green.withOpacity(0.10), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: JphUi.wash(Ar.green, 0.10), borderRadius: BorderRadius.circular(14)),
             child: Row(children: [
-              const Icon(Icons.lock_rounded, color: Ar.green, size: 20),
+              Icon(Icons.lock_rounded, color: JphUi.on(Ar.green), size: 20),
               const SizedBox(width: 8),
               Expanded(child: Text('مبلغ الحجز (العربون) — مايتغيرش، وبيتخصم من المقدم',
                   style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark)))),
-              CountUpText(_money(deposit), style: const TextStyle(fontWeight: FontWeight.w900, color: Ar.green)),
+              CountUpText(_money(deposit), style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.on(Ar.green))),
             ]),
           ),
         SegmentedButton<String>(

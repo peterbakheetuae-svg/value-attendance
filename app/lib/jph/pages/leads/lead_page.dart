@@ -516,9 +516,9 @@ class _LeadPageState extends State<LeadPage> {
           Container(
             key: const ValueKey('lead-next'),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Ar.red.withOpacity(0.10), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(color: JphUi.wash(Ar.red, 0.10), borderRadius: BorderRadius.circular(14)),
             child: Text(l['pending'] == true ? tr('الليد اتوزع ولسه محدش عمل عليه أكشن') : 'معاد المتابعة عدّى: ${followUpWhen(next)}',
-                style: const TextStyle(color: Ar.red, fontWeight: FontWeight.w800)),
+                style: TextStyle(color: JphUi.on(Ar.red), fontWeight: FontWeight.w800)),
           ),
         ] else if (next != null && open) ...[
           sectionLabel(tr('المتابعة الجاية'), isDark),

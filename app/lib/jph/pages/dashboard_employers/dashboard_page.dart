@@ -49,6 +49,7 @@ import '../../widgets/windows_attendance_card.dart';
 import '../../widgets/presence_box.dart';
 import '../../../core/platform_info.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
+import '../../widgets/jph_form_ui.dart';
 
 class DashboardPage extends StatefulWidget {
   final String uid;
@@ -1106,7 +1107,7 @@ class _DashboardPageState extends State<DashboardPage>
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: typeColor.withOpacity(0.1),
+                      color: JphUi.wash(typeColor, 0.1),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: typeColor.withOpacity(0.3),
@@ -1118,7 +1119,7 @@ class _DashboardPageState extends State<DashboardPage>
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: typeColor,
+                        color: JphUi.on(typeColor),
                       ),
                     ),
                   ),
