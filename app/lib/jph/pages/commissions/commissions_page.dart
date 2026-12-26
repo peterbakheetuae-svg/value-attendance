@@ -8,6 +8,7 @@ import '../../services/api_service.dart';
 import '../../services/app_controller.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/side_sheet.dart';
 import '../../widgets/swipe_tabs.dart';
 import 'commission_project_page.dart';
 import 'project_form_page.dart';
@@ -490,6 +491,8 @@ class _MineTabState extends State<_MineTab> {
   bool _loading = true;
   List<Map<String, dynamic>> _reqs = [];
   List<Map<String, dynamic>> _ents = [];
+  /// المحتملة / المستحقة: everyone's for the management, the team's for a sales manager, else one's own (null: not read)
+  Map<String, dynamic>? _sum;
 
   @override
   void initState() {
@@ -498,16 +501,84 @@ class _MineTabState extends State<_MineTab> {
   }
 
   Future<void> _load() async {
-    final r = await ApiService.post({'action': 'commission_requests', 'scope': 'mine'});
-    final e = await ApiService.post({'action': 'commission_entitlements', 'scope': 'mine'});
+    final [r, e, s] = await Future.wait([
+      ApiService.post({'action': 'commission_requests', 'scope': 'mine'}),
+      ApiService.post({'action': 'commission_entitlements', 'scope': 'mine'}),
+      ApiService.post({'action': 'commission_summary'}),
+    ]);
     if (!mounted) return;
     setState(() {
       _loading = false;
+      _sum = s['success'] == true ? s : null;
       _reqs = ((r['requests'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
       // entitlements from other people's deals (sales manager share) are listed too
       _ents = ((e['entitlements'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>())
           .where((x) => x['role'] == 'manager').toList();
     });
+  }
+
+  /// one of the two squares with a list behind it («—» when it could not be read: never a false zero)
+  Widget _sumBox(String key, String label, IconData icon, Color color) {
+    final d = _sum?[key] as Map?;
+    return Semantics(
+      button: d != null,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: d == null ? null : () => _openSum(key, label, d, color),
+        child: JphUi.stat(widget.isDark, label, d == null ? '—' : JphUi.money(d['total']), icon, color),
+      ),
+    );
+  }
+
+  void _openSum(String key, String label, Map d, Color color) {
+    final isDark = widget.isDark;
+    final items = ((d['items'] as List?) ?? const []).whereType<Map>().toList();
+    showAppSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
+        child: Container(
+          decoration: Glass.sheet(isDark),
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 20, 16, 28), children: [
+              Row(children: [
+                Expanded(child: Text(label, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JphUi.text(isDark)))),
+                Text(JphUi.money(d['total']), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JphUi.ink(isDark, color))),
+              ]),
+              const SizedBox(height: 4),
+              Text(key == 'potential' ? 'عمولة السيلز من الحجوزات اللي لسه ما بقتش تعاقد' : 'عمولات معتمدة ولسه ما اتصرفتش',
+                  style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
+              const SizedBox(height: 14),
+              if (items.isEmpty)
+                Padding(padding: const EdgeInsets.all(24), child: Text(key == 'potential' ? 'مفيش حجوزات مفتوحة' : 'مفيش عمولات مستحقة',
+                    textAlign: TextAlign.center, style: TextStyle(color: JphUi.sub(isDark)))),
+              for (final x in items)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: JphUi.box(isDark),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${x['employeeName']}', style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
+                        Text('${x['projectName']} — وحدة ${x['unitNo']}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
+                        if (x['role'] == 'manager') Text('عمولة مدير مبيعات', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
+                        if (x['expectedOn'] != null) Text('التعاقد المتوقع: ${JphUi.date(x['expectedOn'])}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
+                        if (x['period'] != null) Text('مرتب ${JphUi.monthAr('${x['period']}')}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
+                      ]),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(JphUi.money(x['amount']), style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
+                  ]),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -519,11 +590,19 @@ class _MineTabState extends State<_MineTab> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 100), children: [
-        Row(children: [
-          Expanded(child: JphUi.stat(isDark, 'عمولاتي المعتمدة', JphUi.money(approved), Icons.verified_rounded, Ar.green)),
-          const SizedBox(width: 10),
-          Expanded(child: JphUi.stat(isDark, 'طلبات مستنية', '${_reqs.where((x) => x['status'] == 'pending').length}', Icons.hourglass_top_rounded, Ar.amber)),
+        JphUi.statGrid([
+          JphUi.stat(isDark, 'عمولاتي المعتمدة', JphUi.money(approved), Icons.verified_rounded, Ar.green),
+          JphUi.stat(isDark, 'طلبات مستنية', '${_reqs.where((x) => x['status'] == 'pending').length}', Icons.hourglass_top_rounded, Ar.amber),
+          _sumBox('potential', 'العمولات المحتملة', Icons.bookmark_added_rounded, Ar.info),
+          _sumBox('due', 'العمولات المستحقة', Icons.payments_rounded, Ar.accent),
         ]),
+        const SizedBox(height: 8),
+        Text(switch (_sum?['scope']) {
+          'all' => 'المحتملة والمستحقة لكل السيلز — اضغط على المربع للتفاصيل',
+          'team' => 'المحتملة والمستحقة ليك ولفريقك — اضغط على المربع للتفاصيل',
+          'mine' => 'اضغط على المحتملة أو المستحقة للتفاصيل',
+          _ => 'مش قادر أحمّل المحتملة والمستحقة — اسحب لتحت وحاول تاني',
+        }, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
         if (_ents.isNotEmpty) ...[
           const SizedBox(height: 10),
           JphUi.stat(isDark, 'عمولاتي كمدير مبيعات', JphUi.money(mgr), Icons.groups_rounded, Ar.accent),

@@ -572,6 +572,8 @@ class JphRouter {
         case 'commission_void':
           await _api.post('/commissions/requests/${p['id']}/void', {'reason': p['reason']});
           return _ok({'message': 'تم إلغاء العمولة'});
+        case 'commission_summary':
+          return _ok((await _api.get('/commissions/summary')).cast<String, dynamic>());
         case 'commission_entitlements':
           return _ok((await _api.get('/commissions/entitlements', <String, String?>{
             if (p['scope'] != null) 'scope': '${p['scope']}',
