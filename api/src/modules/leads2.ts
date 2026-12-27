@@ -9,6 +9,7 @@ import { assertDelegable, assertNotOwnProfile } from '../auth/permission-admin.t
 import type { Req } from '../http/router.ts';
 import { notify } from './notify.ts';
 import { deliverLead, onlineAmong } from './lead_routing.ts';
+import { pushWanted } from './wanted.ts';
 import { isHeic, readFileBytes, signedFileLink, storeFile, unsupportedFile } from '../lib/files.ts';
 import {
   anyLeads, assignable, canAll, canConfig, canDistribute, canSee, canTeam, canWork, insertLead, log, OPEN_SQL, phoneNorm, readLead, ref,
@@ -432,6 +433,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
       // a monthly rent is not his budget
       if (x.maxPrice && x.purpose === 'buy') await q.query(`UPDATE leads SET budget = COALESCE(budget, $2) WHERE id = $1`, [l.id, x.maxPrice]);
       await log(q, l.id, 'request', a.id, {});
+      await pushWanted(q, [l.id]);
     });
     const rq = await one(db, `SELECT * FROM lead_requests WHERE lead_id = $1`, [l.id]);
     return ok({ matches: await matches(db, rq) });
@@ -448,6 +450,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
         [l.id, open, clock(), a.id]);
       if (!u.rowCount) throw notFound();
       await log(q, l.id, 'request', a.id, { open });
+      await pushWanted(q, [l.id]);
     });
     return ok({ ok: true });
   });
