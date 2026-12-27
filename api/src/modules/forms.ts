@@ -199,7 +199,7 @@ async function leadFields(q: Q, a: Actor, phone: string, leadId: string | null):
   const day = (v: string | null) => (v ? local(new Date(v)).date : null);
   return {
     lead_ref: String(l.refNo), lead_project: l.project?.name ?? l.listing?.name ?? (l.projectPending ? 'هيتحدد بعد المكالمة' : null),
-    lead_unit: unit?.unit_no ?? null, lead_channel: l.channel?.name ?? null, lead_campaign: l.campaign?.name ?? null,
+    lead_unit: unit?.unit_no ?? null, lead_channel: [l.channel?.name, l.referredBy ? `بواسطة ${l.referredBy}` : null].filter(Boolean).join(' ') || null, lead_campaign: l.campaign?.name ?? null,
     lead_kind: l.kind === 'cold' ? 'مكالمات باردة' : 'جديد', lead_stage: l.stageAr,
     lead_rating: ({ hot: 'ساخن', warm: 'دافي', cold: 'بارد' } as Record<string, string>)[l.rating ?? ''] ?? null,
     lead_budget: l.budget, lead_email: l.email || null, lead_extra_phones: l.extraPhones.join(' - ') || null,

@@ -597,7 +597,7 @@ export const APP_DOC_TYPES: AppDocType[] = [
       TICK('property', 'pt_medical', 'طبي'), TICK('property', 'pt_operational', 'تشغيل'), TICK('property', 'pt_other', 'أخرى'),
       C('property', 'property_other', 'نوع آخر', 'النوع لو «أخرى»'),
       L('lead_project', 'المشروع', 'المشروع (أو العقار) المهتم بيه'), L('lead_unit', 'الوحدة المحجوزة', 'رقم الوحدة لو حجز'),
-      L('lead_channel', 'القناة', 'جه منين (فيسبوك، ترشيح …)'), L('lead_campaign', 'الحملة', 'اسم الحملة'),
+      L('lead_channel', 'القناة', 'جه منين (فيسبوك …)، ولو ترشيح من عميل: بواسطة مين'), L('lead_campaign', 'الحملة', 'اسم الحملة'),
       L('lead_ref', 'رقم العميل', 'رقم الليد في النظام'), L('lead_kind', 'نوع الليد', 'جديد / مكالمات باردة'),
       L('lead_stage', 'المرحلة', 'مرحلة العميل يوم الطباعة'), L('lead_rating', 'التقييم', 'ساخن / دافي / بارد'),
       L('lead_budget', 'الميزانية', 'ميزانية العميل', 'money'), L('lead_email', 'الإيميل', 'إيميل العميل'),
