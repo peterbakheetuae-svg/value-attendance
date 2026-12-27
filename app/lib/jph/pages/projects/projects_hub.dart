@@ -6,7 +6,9 @@ part of '../exclusive/exclusive_projects_page.dart';
 
 // ==================================================================== المشاريع
 class ProjectsPage extends StatelessWidget {
-  const ProjectsPage({super.key});
+  /// opens on «مطلوب» (its notification)
+  final bool wanted;
+  const ProjectsPage({super.key, this.wanted = false});
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +22,7 @@ class ProjectsPage extends StatelessWidget {
           body: SafeArea(
             child: Column(children: [
               JphUi.header(context, isDark: app.isDark, isRTL: true, title: 'المشاريع'),
-              Expanded(child: ProjectsList(isDark: app.isDark)),
+              Expanded(child: ProjectsList(isDark: app.isDark, wanted: wanted)),
             ]),
           ),
         ),
@@ -30,8 +32,8 @@ class ProjectsPage extends StatelessWidget {
 }
 
 class ProjectsList extends StatefulWidget {
-  final bool isDark;
-  const ProjectsList({super.key, required this.isDark});
+  final bool isDark, wanted;
+  const ProjectsList({super.key, required this.isDark, this.wanted = false});
 
   @override
   State<ProjectsList> createState() => _ProjectsListState();
@@ -40,9 +42,9 @@ class ProjectsList extends StatefulWidget {
 class _ProjectsListState extends State<ProjectsList> {
   bool _loading = true, _manage = false;
   List<Map<String, dynamic>> _items = [];
-  String _kind = ''; // '' = المشاريع (الكل)
+  late String _kind = widget.wanted && _seesKind() ? 'marketing' : ''; // '' = المشاريع (الكل)
   /// المشاريع / إعادة بيع / إيجار / مطلوب — the GM / admin officer get it under «تسويق», the sales people always
-  int _section = 0;
+  late int _section = widget.wanted ? 3 : 0;
   /// «إضافة عقار» in the header (GM / administrative officer): bumps this, the embedded BrokeragePage opens its form
   final ValueNotifier<int> _addListing = ValueNotifier(0);
   static bool get _brokerage => ApiService.can('cash.office') || ApiService.can('exclusive.reserve') ||
