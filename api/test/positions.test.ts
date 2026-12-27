@@ -61,7 +61,14 @@ test('positions can be renamed and disabled safely; built-ins cannot be disabled
   assert.equal((await h.call(c.t.hr, 'PATCH', `/roles/${extra.body.role.key}`, { active: false })).status, 200);
   assert.ok(!(await h.call(c.t.e1, 'GET', '/positions')).body.positions.some((x: any) => x.key === extra.body.role.key));
   assert.equal((await h.call(c.t.hr, 'POST', '/employees', { code: 'TR1', fullName: 'متدرب', position: extra.body.role.key })).status, 400, 'disabled position');
-  await assert.rejects(h.db.query(`DELETE FROM roles WHERE key = $1`, [extra.body.role.key]));
+  // stopped = gone from every list of positions (its row stays), and its name is free again
+  const gone = extra.body.role.key;
+  assert.ok(!(await h.call(c.t.owner, 'GET', '/roles')).body.roles.some((x: any) => x.key === gone));
+  assert.ok(!(await h.call(c.t.owner, 'GET', '/permissions/roles')).body.roles.some((x: any) => x.key === gone));
+  const board = (await h.call(c.t.owner, 'GET', '/leads/permissions')).body.roles;
+  assert.ok(board.some((x: any) => x.key === pos) && !board.some((x: any) => x.key === gone));
+  assert.equal((await h.call(c.t.hr, 'POST', '/roles', { nameAr: 'مستشار تحت التدريب', baseKey: 'sales_employee' })).status, 201);
+  await assert.rejects(h.db.query(`DELETE FROM roles WHERE key = $1`, [gone]));
 });
 
 test('each position gets its own KPI set; the employee dashboard picks it automatically', async () => {

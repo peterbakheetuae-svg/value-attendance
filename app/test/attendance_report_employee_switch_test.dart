@@ -27,7 +27,7 @@ final client = MockClient((r) async {
   if (path == '/employees') {
     return _json({'employees': [
       {'id': a, 'code': a, 'full_name': 'الأول', 'role_key': 'employee', 'status': 'active'},
-      {'id': b, 'code': b, 'full_name': 'التاني', 'role_key': 'employee', 'status': 'active'},
+      {'id': b, 'code': b, 'full_name': 'التاني', 'role_key': 'accountant', 'position_key': 'admin_officer', 'position_name_ar': 'مسؤول إداري', 'status': 'active'},
     ]});
   }
   if (path.startsWith('/payroll/employee/')) {
@@ -95,5 +95,14 @@ void main() {
     pick(t, b);
     await settle(t);
     expect(shown(t)['absent'], 2);
+  });
+
+  testWidgets('the list names each person by his position, not by the role it is built on', (t) async {
+    await open(t);
+    await settle(t);
+    await t.tap(find.byIcon(Icons.badge_rounded).first);
+    await settle(t);
+    expect(find.text('التاني — مسؤول إداري'), findsOneWidget);
+    expect(find.textContaining('محاسب'), findsNothing);
   });
 }

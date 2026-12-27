@@ -896,7 +896,7 @@ class JphRouter {
       'uid': _s(e['code']),
       'employeeId': id,
       'name': _s(e['full_name']),
-      'role': roleAr[role] ?? role,
+      'role': id == JphBridge.myId ? myTitle(role) : _s(e['position_name_ar'], roleAr[role] ?? role),
       'email': _s(e['email']),
       'nationalIdNo': _s(lf['nationalIdNo'], ''),
       'birthDate': _s(lf['birthDate'], ''),

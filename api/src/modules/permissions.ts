@@ -38,7 +38,8 @@ export const permissionsModule: Module = (r, { db }) => {
              COALESCE((SELECT array_agg(rp.perm_key ORDER BY rp.perm_key) FROM role_permissions rp WHERE rp.role_key = r.key), '{}') AS perms,
              (SELECT count(*)::int FROM employees e WHERE ${activeSql('e')} AND COALESCE(e.position_key, e.role_key) = r.key) AS employees
         FROM roles r LEFT JOIN roles b ON b.key = r.base_key
-       ORDER BY r.active DESC, COALESCE(b.rank, r.rank) DESC, r.builtin DESC, r.name_ar`);
+       WHERE r.active
+       ORDER BY COALESCE(b.rank, r.rank) DESC, r.builtin DESC, r.name_ar`);
     return ok({
       roles: rows.rows.map((x) => ({
         key: x.key, nameAr: x.name_ar, nameEn: x.name_en, baseKey: x.base_key, baseNameAr: x.base_name_ar, builtin: x.builtin,
