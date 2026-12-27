@@ -2,25 +2,56 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../services/app_controller.dart';
-import '../../widgets/app_background.dart';
 import '../../widgets/glass_ui.dart';
+import '../../widgets/app_background.dart';
 import '../../widgets/filter_tab.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../widgets/pick_squares.dart';
 import '../leads/connection_path.dart' show pathSub, pathText;
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
-/// قوالب الـ KPI حسب الوظيفة (100) — GET /kpi/templates, POST /kpi/templates/:id/apply.
+/// «KPI ← المؤشرات ← ابدأ من قالب» (100) — GET /kpi/templates, POST /kpi/templates/:id/apply.
 /// A template is only a suggestion: the person gives every weight and target (the server invents none), only the
 /// template's own KPIs can be used, an inactive KPI cannot be (it stays inactive — activate it from the KPI screen),
 /// and applying creates the position's new KPI set (weights total 100). The server is the only judge: its refusal is
 /// shown as it says it.
-/// One position at a time, its weights and targets on the page itself (owner, 2026-12-27).
-class KpiTemplatesPage extends StatefulWidget {
-  const KpiTemplatesPage({super.key});
+/// Opened from the position it is for, its weights and targets on the page itself (owner, 2026-12-27).
+class KpiTemplatesView extends StatefulWidget {
+  const KpiTemplatesView({super.key, required this.roleKey, this.current = 0, this.onApplied});
+
+  /// this position's templates only
+  final String roleKey;
+
+  /// how many KPIs the position has now: applying replaces them, so it is asked first
+  final int current;
+  final VoidCallback? onApplied;
 
   @override
-  State<KpiTemplatesPage> createState() => _KpiTemplatesPageState();
+  State<KpiTemplatesView> createState() => _KpiTemplatesViewState();
+}
+
+/// «ابدأ من قالب»: opened from a position on «KPI»; closes with true once applied
+class KpiTemplatePage extends StatelessWidget {
+  final String roleKey, roleName;
+  final int current;
+  const KpiTemplatePage({super.key, required this.roleKey, required this.roleName, this.current = 0});
+
+  @override
+  Widget build(BuildContext context) => AppBackground(
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              title: Text('قالب مؤشرات: $roleName', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
+            ),
+            body: KpiTemplatesView(roleKey: roleKey, current: current, onApplied: () => Navigator.of(context).pop(true)),
+          ),
+        ),
+      );
 }
 
 /// one KPI line of the apply form
@@ -49,7 +80,7 @@ bool kpiTemplateReady(List<KpiTemplateLine> lines) {
   return kpiTemplateTotal(lines) == 100;
 }
 
-class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
+class _KpiTemplatesViewState extends State<KpiTemplatesView> {
   bool _loading = true, _installed = false, _busy = false, _showOff = false;
   String? _loadError, _id;
   List<Map<String, dynamic>> _templates = const [];
@@ -77,7 +108,7 @@ class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
         return;
       }
       _installed = r['installed'] == true;
-      _templates = ((r['templates'] as List?) ?? const []).whereType<Map>().map((t) => t.cast<String, dynamic>()).toList();
+      _templates = ((r['templates'] as List?) ?? const []).whereType<Map>().map((t) => t.cast<String, dynamic>()).where((t) => t['role_key'] == widget.roleKey).toList();
       for (final t in _templates) {
         _lines['${t['id']}'] ??= [
           for (final i in ((t['items'] as List?) ?? const []).whereType<Map>())
@@ -90,6 +121,20 @@ class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
   Future<void> _send(Map<String, dynamic> t) async {
     final id = '${t['id']}', lines = _lines[id]!;
     if (_busy || !kpiTemplateReady(lines)) return; // one request at a time
+    if (widget.current > 0) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('القالب هيبدّل المؤشرات الحالية'),
+          content: Text('الوظيفة دي عليها ${widget.current} مؤشر شغال. لو طبّقت القالب هيتبدّلوا باللي اخترته هنا. الشهور اللي فاتت بتفضل زي ما هي.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+            ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('بدّلها')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     setState(() => _busy = true);
     final r = await ApiService.post({
       'action': 'kpi_template_apply',
@@ -105,51 +150,29 @@ class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
       backgroundColor: r['success'] == true ? Ar.green : Ar.red,
     ));
     if (r['success'] != true) return;
-    _lines.remove(id);
-    await _load();
+    widget.onApplied?.call(); // closes the page: it is still drawn while it slides away, so nothing is cleared
   }
-
-  void _about() => showDialog<void>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('إزاي القوالب بتشتغل؟'),
-          content: const Text('القالب اقتراح بس: إنت اللي بتحدد الأوزان والمستهدف، ومجموع الأوزان لازم يبقى 100%. '
-              'التطبيق بيعمل مجموعة مؤشرات جديدة للوظيفة، والشهور اللي فاتت بتفضل زي ما هي.'),
-          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('تمام'))],
-        ),
-      );
 
   @override
   Widget build(BuildContext context) {
     final isDark = Provider.of<AppController>(context).isDark;
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Text('قوالب الـ KPI حسب الوظيفة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
-          actions: [IconButton(tooltip: txs('إزاي القوالب بتشتغل؟'), icon: const Icon(Icons.info_outline_rounded), onPressed: _about)],
+    if (_loading && _templates.isEmpty) return const Center(child: CircularProgressIndicator());
+    if (_loadError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_loadError!, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: _load, child: const Text('حاول تاني')),
+          ]),
         ),
-        body: _loading && _templates.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : _loadError != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(_loadError!, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
-                        OutlinedButton(onPressed: _load, child: const Text('حاول تاني')),
-                      ]),
-                    ),
-                  )
-                : !_installed || _templates.isEmpty
-                    ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('مفيش قوالب KPI على السيرفر', textAlign: TextAlign.center)))
-                    : ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 32), children: _content(isDark)),
-      ),
-    );
+      );
+    }
+    if (!_installed || _templates.isEmpty) {
+      return const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('مفيش قوالب KPI على السيرفر', textAlign: TextAlign.center)));
+    }
+    return ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 32), children: _content(isDark));
   }
 
   List<Widget> _content(bool isDark) {
@@ -158,7 +181,7 @@ class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
     final chosen = lines.where((l) => l.use).toList(), ready = kpiTemplateReady(lines);
     final role = '${t['role_name'] ?? t['role_key']}';
     return [
-      PickSquares(isDark: isDark, minTile: 112, items: [
+      if (_templates.length > 1) PickSquares(isDark: isDark, minTile: 112, items: [
         for (final x in _templates)
           PickSquare('${x['name']}', '${_lines['${x['id']}']!.where((l) => l.active).length} جاهز من ${_lines['${x['id']}']!.length}', PickSquares.roleIcon(x['role_key']),
               selected: x == t, onTap: () => setState(() => _id = '${x['id']}')),
@@ -175,7 +198,7 @@ class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
         FilterTab(isDark: isDark, expand: true, selected: true, icon: Icons.check_rounded, label: _busy ? 'لحظة…' : 'طبّق على «$role»', onTap: ready && !_busy ? () => _send(t) : null),
       ]),
       const SizedBox(height: 6),
-      pathSub(isDark, ready ? 'هيعمل مجموعة مؤشرات جديدة لوظيفة «$role» بدل الحالية.' : 'علشان تطبّق: كل مؤشر تختاره ليه وزن ومستهدف، والمجموع 100%.'),
+      pathSub(isDark, ready ? widget.current > 0 ? 'هيبدّل الـ ${widget.current} مؤشر الشغالين على «$role».' : 'هيعمل مؤشرات «$role» من القالب ده.' : 'علشان تطبّق: كل مؤشر تختاره ليه وزن ومستهدف، والمجموع 100%.'),
     ];
   }
 

@@ -106,7 +106,7 @@ class AlertCenter with WidgetsBindingObserver {
     if (type.startsWith('advance_') || type == 'finance_awaiting') return go(AdvanceRequestPage(uid: uid, name: name, role: role));
     if (type.startsWith('commission_')) return go(const CommissionsPage(requestsOnly: true));
     if (type.startsWith('exclusive_') || type == 'sale_awaiting') return go(const SalesHubPage());
-    if (type == 'evaluation_published') return go(const KpiPage());
+    if (type == 'evaluation_published') return go(const KpiPage(section: KpiSection.evaluations));
     if ((type.startsWith('cash') || type.startsWith('payout') || type == 'payroll_batch') && CashboxHubPage.canCash) {
       return go(CashboxHubPage(uid: uid, name: name, role: role));
     }
