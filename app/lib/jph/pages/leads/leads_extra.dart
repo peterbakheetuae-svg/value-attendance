@@ -10,6 +10,7 @@ import '../../../core/save_file.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../widgets/app_nav.dart';
+import 'buyer_request.dart';
 import 'leads_api.dart';
 import 'leads_whatsapp.dart';
 import 'quote_pdf.dart';
@@ -415,22 +416,30 @@ class _LeadExtraState extends State<LeadExtra> {
           if (rq == null) Text(tr('لسه ماتسجلش طلب العميل'), style: TextStyle(color: JphUi.sub(isDark))),
           if (rq != null)
             Wrap(spacing: 6, runSpacing: 6, children: [
+              JphUi.chip(tr(requestPurposes[rq['purpose']] ?? 'شراء'), requestColor(rq['purpose'])),
+              if (rq['closed'] == true) JphUi.chip(tr('اتقفل'), Ar.grey),
               if (rq['projectName'] != null) JphUi.chip('${rq['projectName']}', Ar.accent),
               if ('${rq['unitType'] ?? ''}'.isNotEmpty) JphUi.chip('${rq['unitType']}', Ar.info),
+              if ('${rq['place'] ?? ''}'.isNotEmpty) JphUi.chip('${rq['place']}', Ar.info),
               if ('${rq['floor'] ?? ''}'.isNotEmpty) JphUi.chip('دور ${rq['floor']}', Ar.info),
-              if (rq['minArea'] != null || rq['maxArea'] != null) JphUi.chip('${rq['minArea'] ?? '…'} - ${rq['maxArea'] ?? '…'} م²', Ar.tan),
+              if (requestArea(rq).isNotEmpty) JphUi.chip(requestArea(rq), Ar.tan),
               if (rq['maxPrice'] != null) JphUi.chip('لحد ${fmt(rq['maxPrice'])}', Ar.green),
-              JphUi.chip(pay, Ar.amber),
+              if ((rq['purpose'] ?? 'buy') == 'buy') JphUi.chip(pay, Ar.amber),
             ]),
           if ('${rq?['notes'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${rq!['notes']}', style: TextStyle(color: JphUi.sub(isDark)))),
           if (widget.canWork) ...[
             const SizedBox(height: 10),
             leadBtn(isDark, rq == null ? tr('سجّل طلب العميل') : tr('عدّل الطلب'), Icons.manage_search_rounded, () => _editRequest(rq), outline: true),
+            if (rq != null)
+              TextButton(
+                onPressed: () async { if (await setRequestOpen(context, widget.lead['id'], rq['closed'] == true)) _load(); },
+                child: Text(rq['closed'] == true ? tr('افتحه تاني') : tr('اقفل الطلب')),
+              ),
           ],
         ]),
       ),
       const SizedBox(height: 12),
-      if (rq != null) ...[
+      if (rq != null && (rq['purpose'] ?? 'buy') == 'buy') ...[
         Text('وحدات متاحة مناسبة (${units.length})', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: JphUi.text(isDark))),
         const SizedBox(height: 6),
         if (units.isEmpty) Text(tr('مفيش وحدة متاحة بالمواصفات دي دلوقتي'), style: TextStyle(color: JphUi.sub(isDark))),
@@ -440,40 +449,7 @@ class _LeadExtraState extends State<LeadExtra> {
   }
 
   Future<void> _editRequest(Map<String, dynamic>? rq) async {
-    String? project = rq?['projectId']?.toString() ?? lm(widget.lead['project'])['id']?.toString();
-    String payment = '${rq?['payment'] ?? 'any'}';
-    final type = TextEditingController(text: '${rq?['unitType'] ?? ''}'), floor = TextEditingController(text: '${rq?['floor'] ?? ''}'),
-        minA = TextEditingController(text: rq?['minArea'] == null ? '' : '${rq!['minArea']}'),
-        maxA = TextEditingController(text: rq?['maxArea'] == null ? '' : '${rq!['maxArea']}'),
-        price = TextEditingController(text: rq?['maxPrice'] == null ? '' : '${rq!['maxPrice']}'),
-        notes = TextEditingController(text: '${rq?['notes'] ?? ''}');
-    final ok = await leadForm(context, isDark, tr('طلب العميل'), (set) => [
-          refPicker(context, isDark, tr('المشروع'), Icons.apartment_rounded, ll(widget.meta['projects']), project, (v) => set(() => project = v)),
-          JphUi.input(isDark: isDark, label: tr('نوع الوحدة (محل / عيادة / شقة …)'), controller: type, icon: Icons.category_rounded, big: false),
-          JphUi.input(isDark: isDark, label: tr('الدور (اختياري)'), controller: floor, icon: Icons.layers_rounded, big: false),
-          Row(children: [
-            Expanded(child: JphUi.input(isDark: isDark, label: tr('أقل مساحة'), controller: minA, number: true, suffix: tr('م²'), big: false)),
-            const SizedBox(width: 8),
-            Expanded(child: JphUi.input(isDark: isDark, label: tr('أقصى مساحة'), controller: maxA, number: true, suffix: tr('م²'), big: false)),
-          ]),
-          JphUi.input(isDark: isDark, label: tr('أقصى سعر'), controller: price, number: true, suffix: tr('جنيه'), icon: Icons.payments_rounded, big: false),
-          SegmentedButton<String>(
-            segments: [ButtonSegment(value: 'any', label: Text(tr('أي طريقة'))), ButtonSegment(value: 'cash', label: Text(tr('كاش'))),
-              ButtonSegment(value: 'installments', label: Text(tr('تقسيط')))],
-            selected: {payment},
-            onSelectionChanged: (s) => set(() => payment = s.first),
-          ),
-          JphUi.input(isDark: isDark, label: tr('ملاحظات'), controller: notes, icon: Icons.notes_rounded, big: false),
-        ], () async {
-      num? n(TextEditingController c) => num.tryParse(c.text.replaceAll(',', '').trim());
-      final r = await lpost('/leads/${widget.lead['id']}/request', {
-        'projectId': project, 'unitType': type.text.trim(), 'floor': floor.text.trim(), 'minArea': n(minA), 'maxArea': n(maxA),
-        'maxPrice': n(price), 'payment': payment, 'notes': notes.text.trim(),
-      }, ok: tr('اتحفظ الطلب ✅'));
-      if (mounted) JphUi.toast(context, r);
-      return r['success'] == true;
-    });
-    if (ok) _load();
+    if (await editBuyerRequest(context, isDark, lead: widget.lead, request: rq)) _load();
   }
 
   // ---------------------------------------------------------------- check-ins
