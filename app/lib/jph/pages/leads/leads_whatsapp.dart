@@ -8,6 +8,7 @@ import '../../widgets/glass_ui.dart';
 import '../../widgets/filter_tab.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../services/uuid_v4.dart';
+import 'connection_path.dart';
 import 'leads_api.dart';
 import 'leads_routing.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
@@ -306,8 +307,9 @@ class _WhatsAppNumbersCardState extends State<WhatsAppNumbersCard> {
           JphUi.input(isDark: isDark, label: tr('اسم الشركة'), controller: company, icon: Icons.business_rounded, big: false),
           if (n == null) JphUi.input(isDark: isDark, label: 'Phone Number ID', controller: phoneId, icon: Icons.tag_rounded, big: false),
           JphUi.input(isDark: isDark, label: 'WhatsApp Business Account ID', controller: waba, icon: Icons.tag_rounded, big: false),
-          JphUi.input(isDark: isDark, label: n?['hasToken'] == true ? tr('Access Token جديد (سيبه فاضي لو مش هتغيّره)') : 'Access Token', controller: token,
+          JphUi.input(isDark: isDark, label: n?['hasToken'] == true ? tr('Access Token جديد') : 'Access Token', controller: token,
               icon: Icons.key_rounded, big: false, obscure: true),
+          if (n?['hasToken'] == true) pathSub(isDark, tr('سيبه فاضي لو مش هتغيّر الـ Access Token.')),
           refPicker(context, isDark, tr('المشروع'), Icons.apartment_rounded, ll(_meta['projects']), project, (v) => set(() => project = v)),
           refPicker(context, isDark, tr('القناة'), Icons.campaign_rounded, ll(_meta['channels']), channel, (v) => set(() => channel = v)),
           SwitchListTile(
@@ -376,34 +378,68 @@ class _WhatsAppNumbersCardState extends State<WhatsAppNumbersCard> {
     _load();
   }
 
-  Widget _number(Map<String, dynamic> n) => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(border: Border.all(color: JphUi.sub(isDark).withValues(alpha: 0.25)), borderRadius: BorderRadius.circular(12)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text('${n['companyName']}', style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-            pill(n['active'] == true ? tr('شغال') : tr('موقوف'), n['active'] == true ? Ar.green : Ar.grey),
-            if (n['hasToken'] != true) pill(tr('ناقص Access Token'), Ar.amber),
+  bool _advanced = false;
+  String? _open;
+
+  /// one number: is it receiving, who gets its leads, its welcome — the rest of its actions open under it
+  PathStep _number(Map<String, dynamic> n) {
+    final on = n['active'] == true, hasToken = n['hasToken'] == true, err = '${n['lastError'] ?? ''}';
+    final ids = [for (final x in (n['assignees'] as List? ?? const [])) '$x'];
+    final sent = (n['sentThisMonth'] as num?) ?? 0, nearLimit = sent >= freeRepliesMonth * 0.9;
+    final open = _open == '${n['id']}';
+    void connect() => _do('numbers/${n['id']}/connect', {}, tr('الرقم متوصل ✅'));
+    return PathStep(
+      icon: Icons.phone_android_rounded,
+      state: err.isNotEmpty || !hasToken ? PathState.bad : !on ? PathState.off : ids.isEmpty || nearLimit ? PathState.wait : PathState.ok,
+      title: '${n['companyName']}',
+      sub: [
+        on ? tr('شغال') : tr('موقوف'),
+        // the number reads left to right inside the Arabic line
+        if ('${n['displayPhone'] ?? ''}'.isNotEmpty) '\u2066${n['displayPhone']}\u2069',
+      ].join(' · '),
+      open: open,
+      onToggle: () => setState(() => _open = open ? null : '${n['id']}'),
+      children: [
+        if (!hasToken) pathFault(isDark, tr('ناقص Access Token'), fix: tr('تعديل'), icon: Icons.key_rounded, onFix: () => _edit(n)),
+        if (err.isNotEmpty) pathFault(isDark, err, fix: tr('فحص وتفعيل'), icon: Icons.link_rounded, onFix: connect),
+        pathTile(isDark, [
+          _info(Icons.schedule_rounded, tr('آخر استلام'), n['lastInAt'] == null ? tr('لسه موصلش حاجة') : whenAr(n['lastInAt'])),
+          _info(Icons.outgoing_mail, tr('رسايل البرنامج الشهر ده'), '$sent / $freeRepliesMonth', color: nearLimit ? pathColor(isDark, PathState.wait) : null),
+          _info(Icons.waving_hand_rounded, tr('رسالة ترحيب تلقائية'), n['welcomeOn'] == true ? tr('شغالة') : tr('مقفولة')),
+        ]),
+        pathTile(isDark, state: ids.isEmpty ? PathState.wait : null, [
+          Row(children: [
+            Icon(Icons.groups_rounded, size: 22, color: ids.isEmpty ? pathColor(isDark, PathState.wait) : JphUi.sub(isDark)),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (ids.isNotEmpty) pathText(isDark, '${tr('السيلز اللي بيستقبلوا')}: ${ids.length}'),
+              pathSub(isDark, routeSummary('${n['mode']}', ids, widget.people)),
+            ])),
+            pathIcon(isDark, Icons.edit_rounded, tr('التوزيع'), () => _route(n)),
           ]),
-          const SizedBox(height: 4),
-          Text([if ('${n['displayPhone'] ?? ''}'.isNotEmpty) '${n['displayPhone']}', 'ID ${n['phoneNumberId']}'].join(' · '), style: TextStyle(color: JphUi.sub(isDark))),
-          Text(routeSummary('${n['mode']}', [for (final x in (n['assignees'] as List? ?? const [])) '$x'], widget.people), style: TextStyle(color: JphUi.sub(isDark))),
-          Text('${tr('آخر استلام')}: ${n['lastInAt'] == null ? tr('لسه موصلش حاجة') : whenAr(n['lastInAt'])}', style: TextStyle(color: JphUi.sub(isDark))),
-          if (((n['sentThisMonth'] as num?) ?? 0) > 0)
-            Text('${tr('رسايل اتبعتت من البرنامج الشهر ده')}: ${n['sentThisMonth']} / $freeRepliesMonth',
-                style: TextStyle(
-                    fontWeight: FontWeight.w700, color: (n['sentThisMonth'] as num) >= freeRepliesMonth * 0.9 ? Ar.red : JphUi.sub(isDark))),
-          if ('${n['lastError'] ?? ''}'.isNotEmpty) Text('${n['lastError']}', style: const TextStyle(color: Ar.red, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            filterTabBtn(isDark, tr('فحص وتفعيل'), Icons.link_rounded, () => _do('numbers/${n['id']}/connect', {}, tr('الرقم متوصل ✅')), primary: true),
-            filterTabBtn(isDark, tr('التوزيع'), Icons.switch_account_rounded, () => _route(n)),
+        ]),
+        if (open) ...[
+          const SizedBox(height: 10),
+          pathSub(isDark, 'ID ${n['phoneNumberId']}'),
+          const SizedBox(height: 6),
+          Wrap(children: [
+            filterTabBtn(isDark, tr('فحص وتفعيل'), Icons.link_rounded, connect),
             filterTabBtn(isDark, tr('تعديل'), Icons.edit_rounded, () => _edit(n)),
-            filterTabBtn(isDark, n['active'] == true ? tr('إيقاف') : tr('تشغيل'), Icons.power_settings_new_rounded,
-                () => _do('numbers', {'id': n['id'], 'active': n['active'] != true}, tr('اتحفظ ✅'))),
+            filterTabBtn(isDark, on ? tr('إيقاف') : tr('تشغيل'), Icons.power_settings_new_rounded, () => _do('numbers', {'id': n['id'], 'active': !on}, tr('اتحفظ ✅'))),
             filterTabBtn(isDark, tr('حذف'), Icons.delete_outline_rounded, () => _delete(n), color: Ar.red),
           ]),
+        ],
+      ],
+    );
+  }
+
+  Widget _info(IconData i, String label, String value, {Color? color}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          Icon(i, size: 18, color: JphUi.sub(isDark)),
+          const SizedBox(width: 8),
+          Expanded(child: pathSub(isDark, label)),
+          pathText(isDark, value, size: 13, color: color),
         ]),
       );
 
@@ -415,32 +451,48 @@ class _WhatsAppNumbersCardState extends State<WhatsAppNumbersCard> {
     final numbers = ll(d['numbers']), ready = lm(d['ready']), q = lm(d['queue']);
     num c(String k) => (q[k] as num?) ?? 0;
     final url = '$kApiBaseUrl${d['webhookPath']}';
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Expanded(child: SelectableText(url, style: TextStyle(fontFamily: 'monospace', fontSize: 13, color: JphUi.text(isDark)))),
-        IconButton(
-          tooltip: tr('نسخ'),
-          icon: const Icon(Icons.copy_rounded, size: 18),
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: url));
-            if (context.mounted) JphUi.toast(context, {'success': true, 'message': tr('اتنسخ ✅')});
-          },
+    final failed = c('dead') + c('mediaFailed'), waiting = c('pending') + c('mediaPending');
+    final serverOk = ready['secret'] == true && ready['verifyToken'] == true;
+    return ConnectionPath(
+      isDark: isDark,
+      steps: [
+        PathStep(
+          icon: Icons.chat_rounded,
+          state: !serverOk ? PathState.bad : failed > 0 || c('unknownNumber') > 0 ? PathState.wait : PathState.ok,
+          title: tr('استقبال رسايل واتساب'),
+          sub: !serverOk ? tr('واقف') : waiting > 0 ? '${tr('في الانتظار')}: $waiting' : tr('شغال، ومفيش رسايل متأخرة'),
+          actions: [pathIcon(isDark, Icons.refresh_rounded, tr('حدّث الحالة'), _load)],
+          children: [
+            if (ready['secret'] != true) pathFault(isDark, tr('ناقص WHATSAPP_APP_SECRET على السيرفر')),
+            if (ready['verifyToken'] != true) pathFault(isDark, tr('ناقص WHATSAPP_VERIFY_TOKEN على السيرفر')),
+            if (failed > 0)
+              pathFault(isDark, '${tr('رسايل فشلت')}: $failed', state: PathState.wait, fix: tr('عيد اللي فشل'), icon: Icons.refresh_rounded,
+                  onFix: () => _do('retry', {}, tr('اتعادت المحاولة'))),
+            if (c('unknownNumber') > 0) pathFault(isDark, '${tr('رسايل لرقم لسه مش مضاف هنا')}: ${c('unknownNumber')}', state: PathState.wait),
+          ],
         ),
-      ]),
-      if (ready['secret'] != true) Text(tr('ناقص WHATSAPP_APP_SECRET على السيرفر'), style: const TextStyle(color: Ar.red, fontWeight: FontWeight.w800)),
-      if (ready['verifyToken'] != true) Text(tr('ناقص WHATSAPP_VERIFY_TOKEN على السيرفر'), style: const TextStyle(color: Ar.red, fontWeight: FontWeight.w800)),
-      const SizedBox(height: 8),
-      if (numbers.isEmpty) Text(tr('لسه مفيش أرقام مربوطة'), style: TextStyle(color: JphUi.sub(isDark))),
-      for (final n in numbers) _number(n),
-      if (c('unknownNumber') > 0)
-        Text('${tr('رسايل لرقم لسه مش مضاف هنا')}: ${c('unknownNumber')}', style: const TextStyle(color: Ar.amber, fontWeight: FontWeight.w800)),
-      if (c('pending') + c('mediaPending') > 0) Text('${tr('في الانتظار')}: ${c('pending') + c('mediaPending')}', style: TextStyle(color: JphUi.sub(isDark))),
-      const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        filterTabBtn(isDark, tr('ضيف رقم'), Icons.add_rounded, () => _edit(), primary: numbers.isEmpty),
-        if (c('dead') + c('mediaFailed') > 0)
-          filterTabBtn(isDark, '${tr('عيد اللي فشل')} (${c('dead') + c('mediaFailed')})', Icons.refresh_rounded, () => _do('retry', {}, tr('اتعادت المحاولة'))),
-      ]),
-    ]);
+        if (numbers.isEmpty) PathStep(icon: Icons.phone_android_rounded, state: PathState.off, title: tr('لسه مفيش أرقام مربوطة')),
+        for (final n in numbers) _number(n),
+      ],
+      actionLabel: tr('ضيف رقم'),
+      actionIcon: Icons.add_rounded,
+      onAction: () => _edit(),
+      advancedOpen: _advanced,
+      onAdvanced: () => setState(() => _advanced = !_advanced),
+      advanced: [
+        pathSub(isDark, tr('رابط الـ Webhook')),
+        Row(children: [
+          Expanded(child: SelectableText(url, style: TextStyle(fontFamily: 'monospace', fontSize: 13, color: JphUi.text(isDark)))),
+          IconButton(
+            tooltip: tr('نسخ'),
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: url));
+              if (context.mounted) JphUi.toast(context, {'success': true, 'message': tr('اتنسخ ✅')});
+            },
+          ),
+        ]),
+      ],
+    );
   }
 }
