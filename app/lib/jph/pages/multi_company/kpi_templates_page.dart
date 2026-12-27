@@ -2,10 +2,12 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../services/app_controller.dart';
-import '../../theme/app_colors.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/glass_ui.dart';
-import '../../widgets/glass_ui_widgets.dart';
+import '../../widgets/filter_tab.dart';
+import '../../widgets/jph_form_ui.dart';
+import '../../widgets/pick_squares.dart';
+import '../leads/connection_path.dart' show pathSub, pathText;
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
 /// قوالب الـ KPI حسب الوظيفة (100) — GET /kpi/templates, POST /kpi/templates/:id/apply.
@@ -13,6 +15,7 @@ import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 /// template's own KPIs can be used, an inactive KPI cannot be (it stays inactive — activate it from the KPI screen),
 /// and applying creates the position's new KPI set (weights total 100). The server is the only judge: its refusal is
 /// shown as it says it.
+/// One position at a time, its weights and targets on the page itself (owner, 2026-12-27).
 class KpiTemplatesPage extends StatefulWidget {
   const KpiTemplatesPage({super.key});
 
@@ -47,9 +50,12 @@ bool kpiTemplateReady(List<KpiTemplateLine> lines) {
 }
 
 class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
-  bool _loading = true, _installed = false;
-  String? _loadError;
+  bool _loading = true, _installed = false, _busy = false, _showOff = false;
+  String? _loadError, _id;
   List<Map<String, dynamic>> _templates = const [];
+
+  /// what was typed for each template: kept while another one is looked at
+  final Map<String, List<KpiTemplateLine>> _lines = {};
 
   @override
   void initState() {
@@ -72,26 +78,50 @@ class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
       }
       _installed = r['installed'] == true;
       _templates = ((r['templates'] as List?) ?? const []).whereType<Map>().map((t) => t.cast<String, dynamic>()).toList();
+      for (final t in _templates) {
+        _lines['${t['id']}'] ??= [
+          for (final i in ((t['items'] as List?) ?? const []).whereType<Map>())
+            KpiTemplateLine('${i['kpiId']}', '${i['nameAr'] ?? i['key']}', active: i['active'] == true),
+        ];
+      }
     });
   }
 
-  Future<void> _apply(Map<String, dynamic> t) async {
-    final lines = [
-      for (final i in ((t['items'] as List?) ?? const []).whereType<Map>())
-        KpiTemplateLine('${i['kpiId']}', '${i['nameAr'] ?? i['key']}', active: i['active'] == true),
-    ];
-    final done = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => _ApplySheet(template: t, lines: lines),
-    );
-    if (done == true) await _load();
+  Future<void> _send(Map<String, dynamic> t) async {
+    final id = '${t['id']}', lines = _lines[id]!;
+    if (_busy || !kpiTemplateReady(lines)) return; // one request at a time
+    setState(() => _busy = true);
+    final r = await ApiService.post({
+      'action': 'kpi_template_apply',
+      'id': id,
+      'items': [
+        for (final l in lines.where((l) => l.use)) {'kpiId': l.kpiId, 'weight': _n(l.weight), 'target': _n(l.target)},
+      ],
+    });
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('${r['message'] ?? ''}'),
+      backgroundColor: r['success'] == true ? Ar.green : Ar.red,
+    ));
+    if (r['success'] != true) return;
+    _lines.remove(id);
+    await _load();
   }
+
+  void _about() => showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('إزاي القوالب بتشتغل؟'),
+          content: const Text('القالب اقتراح بس: إنت اللي بتحدد الأوزان والمستهدف، ومجموع الأوزان لازم يبقى 100%. '
+              'التطبيق بيعمل مجموعة مؤشرات جديدة للوظيفة، والشهور اللي فاتت بتفضل زي ما هي.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('تمام'))],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final isDark = Provider.of<AppController>(context).isDark;
-    final sub = TextStyle(fontSize: 13, height: 1.5, color: isDark ? AppColors.onSurfaceVariantDark : AppColors.onSurfaceVariantLight);
     return AppBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -100,6 +130,7 @@ class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
           elevation: 0,
           title: const Text('قوالب الـ KPI حسب الوظيفة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
+          actions: [IconButton(tooltip: txs('إزاي القوالب بتشتغل؟'), icon: const Icon(Icons.info_outline_rounded), onPressed: _about)],
         ),
         body: _loading && _templates.isEmpty
             ? const Center(child: CircularProgressIndicator())
@@ -116,147 +147,148 @@ class _KpiTemplatesPageState extends State<KpiTemplatesPage> {
                   )
                 : !_installed || _templates.isEmpty
                     ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('مفيش قوالب KPI على السيرفر', textAlign: TextAlign.center)))
-                    : ListView(padding: const EdgeInsets.all(16), children: [
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Text('القالب اقتراح بس: إنت اللي بتحدد الأوزان والمستهدف، ومجموع الأوزان لازم يبقى 100%. '
-                              'التطبيق بيعمل مجموعة مؤشرات جديدة للوظيفة، والشهور اللي فاتت بتفضل زي ما هي.', style: sub),
-                        ),
-                        for (final t in _templates) _card(t, sub),
-                      ]),
+                    : ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 32), children: _content(isDark)),
       ),
     );
   }
 
-  Widget _card(Map<String, dynamic> t, TextStyle sub) {
-    final items = ((t['items'] as List?) ?? const []).whereType<Map>().toList();
-    final applied = t['applied_at'] != null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: GlassCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const Icon(Icons.badge_outlined),
-            const SizedBox(width: 8),
-            Expanded(child: Text('${t['name']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-            if (applied) const Text('اتطبّق', style: TextStyle(fontWeight: FontWeight.w700, color: Ar.green)),
-          ]),
-          Text('${t['role_name'] ?? t['role_key']}', style: sub),
-          if ('${t['note'] ?? ''}'.isNotEmpty) Text('${t['note']}', style: sub),
-          const SizedBox(height: 6),
-          for (final i in items)
-            Text('• ${i['nameAr'] ?? i['key']}${i['active'] == true ? '' : ' (غير مفعّل)'}', style: sub),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              key: ValueKey('kpi-template-apply-${t['id']}'),
-              onPressed: () => _apply(t),
-              icon: const Icon(Icons.playlist_add_check_rounded),
-              label: Text(applied ? 'تطبيق تاني' : 'تطبيق على الوظيفة'),
-            ),
-          ),
+  List<Widget> _content(bool isDark) {
+    final t = _templates.where((x) => '${x['id']}' == _id).firstOrNull ?? _templates.first;
+    final lines = _lines['${t['id']}']!, on = lines.where((l) => l.active).toList(), off = lines.where((l) => !l.active).toList();
+    final chosen = lines.where((l) => l.use).toList(), ready = kpiTemplateReady(lines);
+    final role = '${t['role_name'] ?? t['role_key']}';
+    return [
+      PickSquares(isDark: isDark, minTile: 112, items: [
+        for (final x in _templates)
+          PickSquare('${x['name']}', '${_lines['${x['id']}']!.where((l) => l.active).length} جاهز من ${_lines['${x['id']}']!.length}', PickSquares.roleIcon(x['role_key']),
+              selected: x == t, onTap: () => setState(() => _id = '${x['id']}')),
+      ]),
+      const SizedBox(height: 3),
+      if (t['applied_at'] != null)
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: pathSub(isDark, 'القالب ده اتطبّق قبل كده. لو طبّقته تاني هيعمل مجموعة جديدة.', color: JphUi.ink(isDark, Ar.green))),
+      _total(isDark, chosen),
+      for (final l in on) _line(isDark, '${t['id']}', l, l.use ? PickSquares.colorAt(chosen.indexOf(l)) : null),
+      if (on.isEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: pathSub(isDark, 'مفيش ولا مؤشر مفعّل في القالب ده.')),
+      if (off.isNotEmpty) _inactive(isDark, off),
+      const SizedBox(height: 4),
+      Row(key: const ValueKey('kpi-template-send'), children: [
+        FilterTab(isDark: isDark, expand: true, selected: true, icon: Icons.check_rounded, label: _busy ? 'لحظة…' : 'طبّق على «$role»', onTap: ready && !_busy ? () => _send(t) : null),
+      ]),
+      const SizedBox(height: 6),
+      pathSub(isDark, ready ? 'هيعمل مجموعة مؤشرات جديدة لوظيفة «$role» بدل الحالية.' : 'علشان تطبّق: كل مؤشر تختاره ليه وزن ومستهدف، والمجموع 100%.'),
+    ];
+  }
+
+  Widget _tile(bool isDark, Widget child, {double pad = 12}) =>
+      Container(margin: const EdgeInsets.only(bottom: 8), padding: EdgeInsets.all(pad), decoration: Glass.tile(isDark, r: 14), child: child);
+
+  /// how the 100% is shared: a piece per chosen KPI in its own colour, what is still free in grey
+  Widget _total(bool isDark, List<KpiTemplateLine> chosen) {
+    final total = kpiTemplateTotal(chosen), left = 100 - total;
+    String f(num v) => v == v.roundToDouble() ? '${v.round()}' : '$v';
+    final color = JphUi.ink(isDark, total == 100 ? Ar.green : total > 100 ? Ar.red : Ar.amber);
+    final parts = [
+      for (final (i, l) in chosen.indexed)
+        if ((_n(l.weight) ?? 0) > 0) (PickSquares.colorAt(i), _n(l.weight)!),
+    ];
+    return _tile(
+      isDark,
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: pathText(isDark, 'توزيع الـ 100%', size: 15, w: FontWeight.w900)),
+          pathText(isDark, total == 100 ? 'مظبوط 100%' : total > 100 ? 'زيادة ${f(total - 100)}%' : 'فاضل ${f(left)}%', color: color),
         ]),
-      ),
-    );
-  }
-}
-
-class _ApplySheet extends StatefulWidget {
-  const _ApplySheet({required this.template, required this.lines});
-  final Map<String, dynamic> template;
-  final List<KpiTemplateLine> lines;
-
-  @override
-  State<_ApplySheet> createState() => _ApplySheetState();
-}
-
-class _ApplySheetState extends State<_ApplySheet> {
-  bool _busy = false;
-
-  Future<void> _send() async {
-    if (_busy || !kpiTemplateReady(widget.lines)) return; // one request at a time
-    setState(() => _busy = true);
-    final r = await ApiService.post({
-      'action': 'kpi_template_apply',
-      'id': widget.template['id'],
-      'items': [
-        for (final l in widget.lines.where((l) => l.use)) {'kpiId': l.kpiId, 'weight': _n(l.weight), 'target': _n(l.target)},
-      ],
-    });
-    if (!mounted) return;
-    setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('${r['message'] ?? ''}'),
-      backgroundColor: r['success'] == true ? Ar.green : Ar.red,
-    ));
-    if (r['success'] == true) Navigator.pop(context, true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final total = kpiTemplateTotal(widget.lines);
-    final ready = kpiTemplateReady(widget.lines);
-    return SafeArea(
-      child: Directionality(
-        textDirection: TextDirection.rtl,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
-          child: SingleChildScrollView(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-              Text('تطبيق: ${widget.template['name']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              for (final l in widget.lines) _line(l),
-              const SizedBox(height: 8),
-              Text('مجموع الأوزان: $total%', key: const ValueKey('kpi-template-total'),
-                  style: TextStyle(fontWeight: FontWeight.w700, color: total == 100 ? Ar.green : Ar.red)),
-              const SizedBox(height: 8),
-              ElevatedButton(
-                key: const ValueKey('kpi-template-send'),
-                onPressed: ready && !_busy ? _send : null,
-                child: _busy
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('تطبيق'),
-              ),
+        const SizedBox(height: 9),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(7),
+          child: SizedBox(
+            height: 22,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (c, w) in parts)
+                Expanded(
+                  flex: (w * 100).round().clamp(1, 1000000),
+                  child: Container(
+                    margin: const EdgeInsetsDirectional.only(end: 2),
+                    alignment: Alignment.center,
+                    color: c,
+                    child: w < 6 ? null : Text(f(w), maxLines: 1, style: const TextStyle(fontSize: 11.5, height: 1, fontWeight: FontWeight.w900, color: Color(0xFF1B1B1B))),
+                  ),
+                ),
+              if (left > 0) Expanded(flex: (left * 100).round().clamp(1, 1000000), child: ColoredBox(color: JphUi.sub(isDark).withValues(alpha: 0.22))),
             ]),
           ),
         ),
-      ),
+      ]),
     );
   }
 
-  Widget _line(KpiTemplateLine l) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          CheckboxListTile(
-            key: ValueKey('kpi-template-use-${l.kpiId}'),
-            contentPadding: EdgeInsets.zero,
-            value: l.use,
-            onChanged: l.active ? (v) => setState(() => l.use = v == true) : null,
-            title: Text(l.name),
-            subtitle: l.active ? null : const Text('غير مفعّل — فعّله الأول من شاشة المؤشرات'),
+  /// one KPI: a tap chooses it, then its weight and its target beside it
+  Widget _line(bool isDark, String template, KpiTemplateLine l, Color? c) => _tile(
+        isDark,
+        pad: 6,
+        Row(children: [
+          Expanded(
+            child: Semantics(
+              checked: l.use,
+              child: InkWell(
+                key: ValueKey('kpi-template-use-${l.kpiId}'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: _busy ? null : () => setState(() => l.use = !l.use),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Row(children: [
+                    const SizedBox(width: 5),
+                    Icon(l.use ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded, size: 23, color: c == null ? JphUi.sub(isDark) : JphUi.ink(isDark, c)),
+                    const SizedBox(width: 9),
+                    Expanded(child: pathText(isDark, l.name, size: 13.5, color: l.use ? null : JphUi.sub(isDark))),
+                  ]),
+                ),
+              ),
+            ),
           ),
-          if (l.use)
-            Row(children: [
-              Expanded(
-                child: TextFormField(
-                  key: ValueKey('kpi-template-weight-${l.kpiId}'),
-                  initialValue: l.weight,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: txs('الوزن %')),
-                  onChanged: (v) => setState(() => l.weight = v),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  key: ValueKey('kpi-template-target-${l.kpiId}'),
-                  initialValue: l.target,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: txs('المستهدف')),
-                  onChanged: (v) => setState(() => l.target = v),
-                ),
-              ),
+          if (l.use) ...[
+            _field(isDark, template, 'weight', l, 'الوزن %', l.weight, (v) => l.weight = v),
+            const SizedBox(width: 6),
+            _field(isDark, template, 'target', l, 'المستهدف', l.target, (v) => l.target = v),
+          ],
+        ]),
+      );
+
+  Widget _field(bool isDark, String template, String what, KpiTemplateLine l, String label, String value, ValueChanged<String> set) => SizedBox(
+        width: 78,
+        // the same KPI may be in two templates: the box belongs to this one
+        key: ValueKey('$template-$what-${l.kpiId}'),
+        child: TextFormField(
+          key: ValueKey('kpi-template-$what-${l.kpiId}'),
+          initialValue: value,
+          enabled: !_busy,
+          textAlign: TextAlign.center,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: JphUi.text(isDark)),
+          decoration: JphUi.field(isDark, label, dense: true).copyWith(
+            labelStyle: TextStyle(fontSize: 11.5, color: JphUi.sub(isDark)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 11),
+          ),
+          onChanged: (v) => setState(() => set(v)),
+        ),
+      );
+
+  Widget _inactive(bool isDark, List<KpiTemplateLine> off) => _tile(
+        isDark,
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          InkWell(
+            onTap: () => setState(() => _showOff = !_showOff),
+            child: Row(children: [
+              Icon(Icons.lock_outline_rounded, size: 19, color: JphUi.sub(isDark)),
+              const SizedBox(width: 9),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                pathText(isDark, 'مؤشرات لسه مش مفعّلة: ${off.length}', size: 13.5, color: JphUi.sub(isDark)),
+                pathSub(isDark, 'تتفعّل الأول من شاشة المؤشرات'),
+              ])),
+              Icon(_showOff ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: JphUi.sub(isDark)),
             ]),
+          ),
+          if (_showOff) ...[const SizedBox(height: 6), for (final l in off) pathSub(isDark, '• ${l.name}')],
         ]),
       );
 }

@@ -23,6 +23,9 @@ final templates = {
       {'kpiId': 'k2', 'key': 'meetings', 'nameAr': 'المقابلات', 'active': true},
       {'kpiId': 'k3', 'key': 'rentals', 'nameAr': 'الإيجارات', 'active': false},
     ]},
+    {'id': 't2', 'role_key': 'manager', 'role_name': 'المدير', 'name': 'قالب المدير', 'note': null, 'applied_at': '2026-12-01', 'items': [
+      {'kpiId': 'k1', 'key': 'calls', 'nameAr': 'المكالمات', 'active': true},
+    ]},
   ],
 };
 
@@ -67,10 +70,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.text('قالب المبيعات'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('kpi-template-apply-t1')));
+    expect(find.text('2 جاهز من 3'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kpi-template-use-k3')), findsNothing, reason: 'an inactive KPI cannot be chosen');
+    await tester.tap(find.text('مؤشرات لسه مش مفعّلة: 1'));
     await tester.pumpAndSettle();
-    final inactive = tester.widget<CheckboxListTile>(find.byKey(const ValueKey('kpi-template-use-k3')));
-    expect(inactive.onChanged, isNull, reason: 'an inactive KPI cannot be chosen');
+    expect(find.text('• الإيجارات'), findsOneWidget);
     for (final k in ['k1', 'k2']) {
       await tester.tap(find.byKey(ValueKey('kpi-template-use-$k')));
       await tester.pumpAndSettle();
@@ -80,7 +84,19 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('kpi-template-weight-k2')), '20');
     await tester.enterText(find.byKey(const ValueKey('kpi-template-target-k2')), '12');
     await tester.pumpAndSettle();
-    expect(tester.widget<ElevatedButton>(find.byKey(const ValueKey('kpi-template-send'))).onPressed, isNull, reason: '90%');
+    expect(find.text('فاضل 10%'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('kpi-template-send')));
+    await tester.pumpAndSettle();
+    expect(requests.where((r) => r.method == 'POST'), isEmpty, reason: '90%');
+    // another template and back: the same KPI has its own boxes there, and what was typed here is still here
+    await tester.tap(find.text('قالب المدير'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kpi-template-use-k1')));
+    await tester.pumpAndSettle();
+    expect(find.text('70'), findsNothing);
+    await tester.tap(find.text('قالب المبيعات'));
+    await tester.pumpAndSettle();
+    expect(find.text('300'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('kpi-template-weight-k2')), '30');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('kpi-template-send')));
@@ -95,4 +111,28 @@ void main() {
     });
     expect(find.text('تم تطبيق القالب على الوظيفة'), findsOneWidget);
   });
+
+  for (final (width, scale) in [(320.0, 1.0), (420.0, 1.4), (1200.0, 1.0)]) {
+    testWidgets('fits at $width', (tester) async {
+      tester.view.physicalSize = Size(width, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ChangeNotifierProvider(
+        create: (_) => AppController(),
+        child: MaterialApp(
+          builder: (c, x) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)), child: x!),
+          home: const Directionality(textDirection: TextDirection.rtl, child: KpiTemplatesPage()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      for (final (k, v) in [('k1', '110'), ('k2', '0.5')]) {
+        await tester.tap(find.byKey(ValueKey('kpi-template-use-$k')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(ValueKey('kpi-template-weight-$k')), v);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('زيادة 10.5%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

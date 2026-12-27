@@ -44,8 +44,6 @@ import '../leave_summary.dart';
 import '../advance_request_page.dart';
 import '../public_holidays_page.dart'; // إضافة
 import '../multi_company/company_info_page.dart';
-import '../multi_company/company_logo_page.dart';
-import '../multi_company/positions_page.dart';
 import 'late_rules_page.dart';
 import 'gps_policy_page.dart';
 import '../multi_company/kpi_periods_page.dart';
@@ -728,10 +726,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   List<(String, IconData, Widget Function())> _companyItems() => [
-        if (ApiService.can('settings.manage')) ('معلومات الشركة', Icons.business, () => const CompanyInfoPage()),
-        if (PermissionsPage.canOpen) ('الصلاحيات', Icons.admin_panel_settings_rounded, () => const PermissionsPage()),
-        if (ApiService.can('positions.manage') || ApiService.can('roles.manage'))
-          ('المسميات الوظيفية', Icons.work_outline_rounded, () => const PositionsPage()),
+        if (CompanyInfoPage.canOpen) ('معلومات الشركة', Icons.business, () => const CompanyInfoPage()),
+        if (PermissionsPage.canOpen) ('الوظايف والصلاحيات', Icons.admin_panel_settings_rounded, () => const PermissionsPage()),
         if (ApiService.can('settings.manage')) ('خصم التأخير', Icons.timer_off_outlined, () => const LateRulesPage()),
         if (ApiService.ownerOrAdminOfficer || ApiService.can('settings.manage') || ApiService.can('attendance.config'))
           ('سياسة موقع الحضور', Icons.gps_fixed_rounded, () => const GpsPolicyPage()),
@@ -739,8 +735,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ('قفل شهور الـ KPI', Icons.event_available_rounded, () => const KpiPeriodsPage()),
         if (ApiService.can('kpi.config'))
           ('قوالب الـ KPI حسب الوظيفة', Icons.view_list_rounded, () => const KpiTemplatesPage()),
-        if (ApiService.can('settings.manage') || ApiService.can('attendance.config'))
-          ('لوجو الشركة', Icons.verified_rounded, () => const CompanyLogoPage()),
         if (ApiService.can('attendance.config'))
           ('العطلات الرسمية', Icons.event_note, () => PublicHolidaysPage(uid: widget.uid, name: widget.name, role: widget.role)),
       ];

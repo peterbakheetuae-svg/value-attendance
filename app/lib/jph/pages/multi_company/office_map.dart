@@ -157,7 +157,15 @@ class _OfficeMapState extends State<OfficeMap> {
             ),
           ),
         ),
-        SimpleAttributionWidget(source: fw.Text(_satellite ? 'Esri, Maxar, Earthstar Geographics' : 'OpenStreetMap')),
+        Align(
+          alignment: Alignment.bottomRight,
+          // the package's own line is one row of body text: too wide for a phone's map
+          child: Container(
+            color: Colors.black54,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            child: fw.Text('flutter_map | © ${_satellite ? 'Esri, Maxar, Earthstar Geographics' : 'OpenStreetMap'}', textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 9.5, color: Colors.white)),
+          ),
+        ),
       ],
     );
   }
