@@ -206,7 +206,7 @@ Widget leadBtn(bool isDark, String label, IconData icon, VoidCallback? onTap, {C
 
 /// A form in a sheet (a side panel on the computer): its fields, and a save button that closes it when [save] is true.
 Future<bool> leadForm(BuildContext context, bool isDark, String title, List<Widget> Function(StateSetter set) fields,
-    Future<bool> Function() save, {String? saveLabel, IconData saveIcon = Icons.check_rounded}) async {
+    Future<bool> Function() save, {String? saveLabel, IconData saveIcon = Icons.check_rounded, Color? saveColor}) async {
   var busy = false;
   final r = await showAppSheet<bool>(
     context: context,
@@ -238,7 +238,7 @@ Future<bool> leadForm(BuildContext context, bool isDark, String title, List<Widg
                         final done = await save();
                         if (ctx.mounted) set(() => busy = false);
                         if (done && ctx.mounted) Navigator.pop(ctx, true);
-                      }),
+                      }, color: saveColor),
               ]),
             ),
           ),

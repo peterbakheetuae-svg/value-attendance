@@ -5,9 +5,10 @@ import '../../../core/api.dart' show kApiBaseUrl;
 import '../../widgets/glass_ui.dart';
 import '../../widgets/filter_tab.dart';
 import '../../widgets/jph_form_ui.dart';
+import 'connection_path.dart';
 import 'leads_api.dart';
 import 'leads_routing.dart';
-import 'leads_whatsapp.dart';
+import 'leads_whatsapp.dart' show WhatsAppNumbersCard;
 import '../login/otp_page.dart';
 import '../partner/meta_ads_page.dart';
 import 'meta_agencies_office_page.dart';
@@ -31,6 +32,12 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
   bool _loading = true;
   String _filter = 'new';
   String _lFilter = 'new';   // العقارات الواردة: جديدة / مستوردة
+
+  /// which connection is shown: meta (فيسبوك) · va (فاليو عقار) · wa (واتساب)
+  String _src = 'meta';
+  bool _advanced = false;
+  /// the step whose list is open (one at a time)
+  String? _open;
 
   bool get isDark => widget.isDark;
 
@@ -386,48 +393,42 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
   }
 
   List<Widget> _vaListings() {
-    if (_d['vaImport'] != true) {
-      return [
-        Text(tr('العقارات الواردة (إعادة بيع / إيجار)'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-        Text(tr('محتاجة تحديث قاعدة البيانات (112) قبل ما تشتغل.'), style: TextStyle(color: JphUi.sub(isDark))),
-      ];
-    }
     final all = ll(_d['listings']);
     final shown = all.where((x) => (x['imported'] != null) == (_lFilter == 'imported')).toList();
-    final agents = ll(_d['agents']);
     return [
-      Text(tr('العقارات الواردة (إعادة بيع / إيجار)'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
       Text(tr('كل عقار بكوده على فاليو عقار — لو استوردته تاني بيتحدّث نفس العقار.'), style: TextStyle(color: JphUi.sub(isDark))),
       const SizedBox(height: 6),
       filterTabRow([
-        for (final (k, l, ic) in [('new', tr('جديدة'), Icons.fiber_new_rounded), ('imported', tr('متستوردة'), Icons.download_done_rounded)])
-          FilterTab(isDark: isDark, expand: true, icon: ic, selected: _lFilter == k,
+        for (final (k, l) in [('new', tr('جديدة')), ('imported', tr('متستوردة'))])
+          FilterTab(isDark: isDark, expand: true, selected: _lFilter == k,
               label: '$l (${all.where((x) => (x['imported'] != null) == (k == 'imported')).length})',
               onTap: () => setState(() => _lFilter = k)),
       ]),
       const SizedBox(height: 8),
       if (shown.isEmpty) Text(tr('مفيش'), style: TextStyle(color: JphUi.sub(isDark))),
       for (final x in shown) _listingTile(x),
-      const Divider(height: 26),
-      Row(children: [
-        Expanded(child: Text(tr('حسابات السيلز على فاليو عقار'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark)))),
-        filterTabBtn(isDark, tr('ربط حساب'), Icons.link_rounded, () => _linkAgent()),
-      ]),
+    ];
+  }
+
+  List<Widget> _vaAgents() {
+    final agents = ll(_d['agents']);
+    return [
       if (agents.isEmpty) Text(tr('لسه مفيش حسابات — هتظهر هنا أول ما عقاراتهم توصل، أو اربط حساب بإيدك.'), style: TextStyle(color: JphUi.sub(isDark))),
       for (final a in agents)
-        ListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(lm(a['employee']).isEmpty ? Icons.link_off_rounded : Icons.link_rounded, color: lm(a['employee']).isEmpty ? Ar.grey : Ar.green),
-          title: Text('${(a['name'] ?? '').toString().isNotEmpty ? a['name'] : a['externalId']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text([
-            '${tr('الحساب')}: ${a['externalId']}',
-            '${tr('عقارات')}: ${a['properties'] ?? 0}',
-            lm(a['employee']).isEmpty ? tr('مش مربوط بسيلز') : '${tr('السيلز')}: ${lm(a['employee'])['name']}',
-          ].join(' · ')),
-          trailing: const Icon(Icons.edit_rounded, size: 18),
-          onTap: () => _linkAgent(a: a),
-        ),
+        pathTile(isDark, state: lm(a['employee']).isEmpty ? PathState.wait : null, [
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              pathText(isDark, '${(a['name'] ?? '').toString().isNotEmpty ? a['name'] : a['externalId']}'),
+              pathSub(isDark, [
+                lm(a['employee']).isEmpty ? tr('مش مربوط بسيلز') : '${tr('السيلز')}: ${lm(a['employee'])['name']}',
+                '${tr('عقارات')}: ${a['properties'] ?? 0}',
+              ].join(' · ')),
+            ])),
+            pathIcon(isDark, Icons.edit_rounded, tr('ربط حساب'), () => _linkAgent(a: a)),
+          ]),
+        ]),
+      const SizedBox(height: 10),
+      Align(alignment: AlignmentDirectional.centerStart, child: filterTabBtn(isDark, tr('ربط حساب'), Icons.link_rounded, () => _linkAgent())),
     ];
   }
 
@@ -443,54 +444,6 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     }
     await openUrl('${r['url']}');
     if (mounted) JphUi.toast(context, {'success': true, 'message': tr('كمّل في المتصفح، وبعدها ارجع هنا ودوس «حدّث الحالة»')});
-  }
-
-  List<Widget> _oauthStatus() {
-    if (_oauth.isEmpty) return const [];
-    final connected = _oauth['connected'] == true;
-    // required permissions block the connection; optional ones (business_management) only limit what it reaches
-    final missingRequired = ((_oauth['missingRequired'] as List?) ?? const []).cast<Object?>();
-    // ads_read is the Insights feature's own permission (reported on its own line, below)
-    final missingOptional = ((_oauth['missingOptional'] as List?) ?? const []).cast<Object?>().where((s) => s != 'ads_read').toList();
-    final insights = (_oauth['insights'] as Map?) ?? const {};
-    final expires = DateTime.tryParse('${_oauth['expiresAt'] ?? ''}')?.toLocal();
-    // the server's one explicit state (GET /integrations/meta/oauth/status → state); older servers send none
-    const states = {
-      'not_configured': 'مش متجهز على السيرفر',
-      'not_connected': 'مش متربط',
-      'authorization_pending': 'مستني تكمّل الربط على فيسبوك',
-      'connected': 'متربط — لسه ما حصلش سحب بيانات بعد الربط',
-      'permission_denied': 'الصلاحيات اترفضت أو ناقصة',
-      'token_expired_or_revoked': 'الربط انتهى أو اتلغى',
-      'sync_failed': 'آخر سحب بيانات فشل',
-      'sync_succeeded': 'آخر سحب بيانات نجح ✅',
-    };
-    final state = states['${_oauth['state'] ?? ''}'];
-    final lines = <String>[
-      if (state != null) '${tr('الحالة')}: ${tr(state)}',
-      if (_oauth['configured'] != true) '${tr('الربط الرسمي مش متجهز على السيرفر — ناقص')}: ${((_oauth['missing'] as List?) ?? const []).join('، ')}',
-      connected ? tr('متربط بحساب فيسبوك ✅') : tr('لسه مش متربط بحساب فيسبوك'),
-      if (_oauth['tokenValid'] == false) tr('الربط انتهى أو اتلغى من فيسبوك — اعمل إعادة ربط'),
-      if (expires != null) '${tr('صلاحية الربط لحد')}: ${expires.year}-${expires.month.toString().padLeft(2, '0')}-${expires.day.toString().padLeft(2, '0')}',
-      if (missingRequired.isNotEmpty) '${tr('صلاحيات مطلوبة ناقصة — اعمل إعادة ربط واسمح بيها')}: ${missingRequired.join('، ')}',
-      if (missingOptional.isNotEmpty) '${tr('صلاحية اختيارية مش متاحة (الربط شغال؛ صفحات الـ Business portfolio بس مش هتظهر)')}: ${missingOptional.join('، ')}',
-      if (connected && insights['available'] == true) tr('أرقام الإعلانات (الصرف والتكلفة): متاحة ✅'),
-      if (connected && insights['available'] == false) tr('أرقام الإعلانات (الصرف والتكلفة) مش متاحة: صلاحية ads_read ما اتسمحتش — الليدز شغالة عادي؛ اعمل إعادة ربط واسمح بيها'),
-      if (connected && insights['available'] == null) tr('أرقام الإعلانات: لسه ما اتعرفش لو الصلاحية متاحة (بتتعرف في أول سحب)'),
-      '${tr('آخر سحب')}: ${_when(_oauth['lastSyncAt'])}',
-      if ('${_oauth['lastError'] ?? ''}'.isNotEmpty) '${tr('آخر مشكلة')}: ${_oauth['lastError']}',
-    ];
-    return [
-      const Divider(height: 26),
-      Text(tr('الربط الرسمي مع فيسبوك'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-      for (final l in lines) Text(l, style: TextStyle(color: JphUi.sub(isDark))),
-      const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        filterTabBtn(isDark, connected ? tr('إعادة الربط بفيسبوك') : tr('اربط بحساب فيسبوك'), Icons.facebook_rounded,
-            _oauth['configured'] == true ? _connectFacebook : null, primary: !connected),
-        filterTabBtn(isDark, tr('حدّث الحالة'), Icons.refresh_rounded, _load),
-      ]),
-    ];
   }
 
   /// one Facebook page (a page token) or all the pages of a user token: each kept with its own token, subscribed to leads
@@ -519,35 +472,6 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     if (!mounted) return;
     JphUi.toast(context, r['success'] == false ? r : {'success': true, 'message': '${tr('دخل')} ${r['added'] ?? 0} ${tr('ليد جديد من Meta')}'});
     _load();
-  }
-
-  List<Widget> _pages() {
-    final pages = ll(_d['metaPages']);
-    return [
-      ..._oauthStatus(),
-      const Divider(height: 26),
-      Text(tr('صفحات فيسبوك المربوطة'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-      Text(tr('كل صفحة بتوكن بتاعها، والليدز بتنزل لوحدها من فورمات الصفحة على الحملة المربوطة (كل 10 دقايق وكمان لحظة ما الليد يتعمل).'),
-          style: TextStyle(color: JphUi.sub(isDark))),
-      if (pages.isEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(tr('لسه مفيش صفحات'), style: TextStyle(color: JphUi.sub(isDark)))),
-      for (final p in pages)
-        ListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.flag_rounded, color: Color(0xFF1877F2)),
-          title: Text('${p['name']}'.isEmpty ? '${p['id']}' : '${p['name']}', style: const TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text([
-            p['subscribed'] == true ? tr('مشترك في الليدز ✅') : tr('مش مشترك'),
-            if ('${p['lastError'] ?? ''}'.isNotEmpty) '${p['lastError']}',
-          ].join(' — ')),
-          trailing: IconButton(tooltip: tr('شيل الصفحة'), icon: const Icon(Icons.link_off_rounded), onPressed: () => _removePage(p)),
-        ),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        // pasting a token stays for backward compatibility; the official way is the button above
-        filterTabBtn(isDark, tr('ربط بتوكن (متقدم)'), Icons.add_link_rounded, _addPage, primary: pages.isEmpty && _oauth['configured'] != true),
-        filterTabBtn(isDark, tr('اسحب الليدز دلوقتي'), Icons.sync_rounded, _syncNow),
-      ]),
-    ];
   }
 
   /// a new Verify token: Meta's webhook settings must then get the new one — so only after the code e-mailed to you
@@ -700,7 +624,6 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     final def = rs.firstWhere((r) => r['target'] == 'default', orElse: () => <String, dynamic>{});
     final rest = rs.where((r) => r['target'] != 'default').toList();
     return [
-      Text(tr('توزيع الليدز'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
       Text(tr('حدد لكل مشروع أو عقار السيلز اللي يستقبل ليدزه: سيلز واحد، أو بالدور على المتصلين، أو بالدور على الكل. أي استفسار ملوش قاعدة بيمشي على التوزيع الافتراضي.'),
           style: TextStyle(color: JphUi.sub(isDark))),
       const SizedBox(height: 8),
@@ -782,7 +705,7 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
             Text('• ${'${m['name']}'.isEmpty ? m['id'] : m['name']}${'${m['account'] ?? ''}'.isEmpty ? '' : ' · ${m['account']}'}',
                 style: TextStyle(color: JphUi.sub(isDark))),
           const SizedBox(height: 4),
-          Text(tr('اربطها من زرار «حملات Meta» (أيقونة فيسبوك) جنب الحملة بتاعتها تحت.'), style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
+          Text(_d['partner'] == true ? tr('اربطها من زرار «حملات Meta» (أيقونة فيسبوك) جنب الحملة بتاعتها تحت.') : tr('اربطها من «⋮» جنب الحملة بتاعتها ← «حملات Meta».'), style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
         ]),
       ),
     ];
@@ -995,9 +918,10 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
             minLines: 2,
             maxLines: 6,
             keyboardType: TextInputType.multiline,
-            decoration: JphUi.field(isDark, tr('أرقام إعلانات واتساب (Ad ID) — رقم في كل سطر'), multiline: true),
+            decoration: JphUi.field(isDark, tr('أرقام إعلانات واتساب (Ad ID)'), multiline: true),
             style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: JphUi.text(isDark)),
           ),
+          Text(tr('اكتب رقم في كل سطر.'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
           Text(tr('العميل اللي يبعت واتساب من إعلان من دول ينزل على الحملة دي، حتى لو حساب الإعلانات مش متشارك معانا. الإعلان بيتربط بحملة واحدة بس.'),
               style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
         ], () async {
@@ -1012,62 +936,333 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     if (ok) _load();
   }
 
+  // ------------------------------------------------------------------ خط سير الليد (the office's view)
+  VoidCallback _toggle(String k) => () => setState(() => _open = _open == k ? null : k);
+  VoidCallback get _toggleAdvanced => () => setState(() => _advanced = !_advanced);
+  List<String> _idsOf(Map<String, dynamic> x) => [for (final e in (x['assignees'] as List? ?? const [])) '$e'];
+
+  /// «23:58» today, else «26/12 23:58»
+  String _short(Object? iso) {
+    final t = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+    if (t == null) return tr('لسه');
+    final n = DateTime.now();
+    final hm = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    return t.year == n.year && t.month == n.month && t.day == n.day ? hm : '${t.day}/${t.month} $hm';
+  }
+
+  /// what is wrong with the Facebook connection itself (each once, in words); empty: it works
+  List<String> _fbFaults(List<Map<String, dynamic>> campaigns) {
+    if (_oauth.isEmpty) return const [];
+    List<Object?> l(String k) => ((_oauth[k] as List?) ?? const []).cast<Object?>();
+    // a refusal about one linked campaign is shown on that campaign, not here again
+    final linked = [for (final c in campaigns) for (final m in (c['metaCampaignIds'] as List? ?? const [])) '$m'];
+    bool own(String e) => e.isNotEmpty && !linked.any((id) => _health[id]?['ok'] == false && e.contains(id));
+    final err = '${_oauth['lastError'] ?? ''}', err2 = '${lm(_d['meta'])['lastError'] ?? ''}';
+    return [
+      if (_oauth['configured'] != true) '${tr('الربط الرسمي مش متجهز على السيرفر — ناقص')}: ${l('missing').join('، ')}',
+      if (_oauth['state'] == 'authorization_pending') tr('مستني تكمّل الربط على فيسبوك'),
+      if (_oauth['tokenValid'] == false) tr('الربط انتهى أو اتلغى من فيسبوك — اعمل إعادة ربط'),
+      if (l('missingRequired').isNotEmpty) '${tr('صلاحيات مطلوبة ناقصة — اعمل إعادة ربط واسمح بيها')}: ${l('missingRequired').join('، ')}',
+      if (lm(_oauth['insights'])['available'] == false) tr('أرقام الإعلانات (الصرف والتكلفة) مش متاحة: صلاحية ads_read ما اتسمحتش — الليدز شغالة عادي؛ اعمل إعادة ربط واسمح بيها'),
+      if (own(err)) err,
+      if (own(err2) && err2 != err) err2,
+    ];
+  }
+
+  Widget _fbPath() {
+    final meta = lm(_d['meta']);
+    final pages = ll(_d['metaPages']), campaigns = ll(_d['campaigns']);
+    final connected = _oauth['connected'] == true, hasToken = meta['hasToken'] == true, on = meta['active'] == true;
+    final faults = _fbFaults(campaigns);
+    final badPages = pages.where((p) => p['subscribed'] != true || '${p['lastError'] ?? ''}'.isNotEmpty).toList();
+    return ConnectionPath(
+      isDark: isDark,
+      steps: [
+        PathStep(
+          icon: Icons.facebook_rounded,
+          state: !on ? PathState.off : !connected && !hasToken ? PathState.bad : faults.isNotEmpty ? PathState.wait : PathState.ok,
+          title: tr('حساب فيسبوك'),
+          sub: '${!on ? tr('موقوف') : connected || hasToken ? tr('متربط') : tr('مش متربط')} · ${tr('آخر سحب')} ${_short(_oauth['lastSyncAt'])}',
+          actions: [pathIcon(isDark, Icons.refresh_rounded, tr('حدّث الحالة'), _load)],
+          children: [
+            for (final f in faults) pathFault(isDark, f, state: PathState.wait),
+            if ((!connected && !hasToken || faults.isNotEmpty) && _oauth['configured'] == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Align(alignment: AlignmentDirectional.centerStart, child: FilterTab(isDark: isDark, icon: Icons.facebook_rounded,
+                    label: connected ? tr('إعادة الربط بفيسبوك') : tr('اربط بحساب فيسبوك'), onTap: _connectFacebook)),
+              ),
+          ],
+        ),
+        PathStep(
+          icon: Icons.flag_rounded,
+          state: pages.isEmpty || badPages.isNotEmpty ? PathState.bad : PathState.ok,
+          title: pages.isEmpty ? tr('لسه مفيش صفحات') : '${tr('صفحات فيسبوك المربوطة')}: ${pages.length}',
+          sub: pages.isEmpty ? '' : badPages.isEmpty ? tr('الليدز بتوصل منهم كلهم') : '${tr('فيها مشكلة')}: ${badPages.length}',
+          children: [if (pages.isNotEmpty) _pageSquares(pages)],
+        ),
+        if (campaigns.isEmpty) PathStep(icon: Icons.ads_click_rounded, state: PathState.off, title: tr('لسه مفيش حملات')),
+        for (final c in campaigns) _fbCampaign(c),
+      ],
+      actionLabel: tr('اسحب الليدز دلوقتي'),
+      actionIcon: Icons.download_rounded,
+      onAction: _syncNow,
+      advancedOpen: _advanced,
+      onAdvanced: _toggleAdvanced,
+      advanced: [
+        _status({...meta, 'lastError': null}),
+        const SizedBox(height: 8),
+        _line(tr('Callback URL'), '$kApiBaseUrl/public/hooks/meta', copy: true, mono: true),
+        _line(tr('Verify token'), '${meta['verifyToken'] ?? ''}', copy: true, mono: true),
+        _line(tr('Access token'), hasToken ? tr('متحفظ ✅') : tr('لسه متحطش')),
+        const SizedBox(height: 6),
+        Wrap(children: [
+          filterTabBtn(isDark, connected ? tr('إعادة الربط بفيسبوك') : tr('اربط بحساب فيسبوك'), Icons.facebook_rounded, _oauth['configured'] == true ? _connectFacebook : null),
+          filterTabBtn(isDark, tr('Meta للشركات'), Icons.groups_rounded,
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MetaAgenciesOfficePage()))),
+          filterTabBtn(isDark, tr('ربط بتوكن (متقدم)'), Icons.add_link_rounded, _addPage),
+          filterTabBtn(isDark, hasToken ? tr('غيّر التوكن') : tr('حط التوكن'), Icons.key_rounded, _token),
+          filterTabBtn(isDark, tr('Verify token جديد'), Icons.refresh_rounded, _newVerifyToken),
+          filterTabBtn(isDark, on ? tr('إيقاف') : tr('تشغيل'), Icons.power_settings_new_rounded, () => _patch('meta', {'active': !on}), color: on ? Ar.red : null),
+        ]),
+      ],
+    );
+  }
+
+  static String _pageName(Map<String, dynamic> p) => '${p['name'] ?? ''}'.isEmpty ? '${p['id']}' : '${p['name']}';
+  static bool _pageOk(Map<String, dynamic> p) => p['subscribed'] == true && '${p['lastError'] ?? ''}'.isEmpty;
+
+  /// each Facebook page in its own square (owner 2026-12-27): three a row, green or red; a tap opens the page
+  Widget _pageSquares(List<Map<String, dynamic>> pages) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: LayoutBuilder(builder: (_, box) {
+          final w = (box.maxWidth - 16) / 3;
+          return Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final p in pages)
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _pageSheet(p),
+                child: Container(
+                  width: w,
+                  height: 132,
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                  decoration: _pageOk(p)
+                      ? Glass.tile(isDark)
+                      : BoxDecoration(
+                          color: pathColor(isDark, PathState.bad).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: pathColor(isDark, PathState.bad).withValues(alpha: 0.6))),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Icon(Icons.facebook_rounded, size: 28, color: isDark ? const Color(0xFF7FB4E8) : const Color(0xFF1877F2)),
+                    Expanded(child: Center(child: Text(_pageName(p), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, height: 1.35, color: JphUi.text(isDark))))),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: pathText(isDark, _pageOk(p) ? tr('شغالة') : tr('فيها مشكلة'), size: 12.5,
+                          color: pathColor(isDark, _pageOk(p) ? PathState.ok : PathState.bad)),
+                    ),
+                  ]),
+                ),
+              ),
+          ]);
+        }),
+      );
+
+  /// one page: its state, and taking it off (said plainly before it is done)
+  Future<void> _pageSheet(Map<String, dynamic> p) async {
+    final ok = _pageOk(p), err = '${p['lastError'] ?? ''}';
+    await leadForm(context, isDark, _pageName(p), (set) => [
+          pathTile(isDark, state: ok ? PathState.ok : PathState.bad, [
+            pathText(isDark, ok ? tr('شغالة — الليدز بتوصل منها') : p['subscribed'] == true ? tr('فيها مشكلة') : tr('مش مشترك'),
+                color: pathColor(isDark, ok ? PathState.ok : PathState.bad)),
+            if (err.isNotEmpty) pathSub(isDark, err),
+          ]),
+          _line(tr('رقم الصفحة'), '${p['id']}', copy: true),
+          pathSub(isDark, tr('لو شيلتها ليدزها مش هتدخل عندنا لحد ما تتربط تاني. الليدز القديمة بتفضل زي ما هي.')),
+        ], () async {
+      await _removePage(p);
+      return true;
+    }, saveLabel: tr('شيل الصفحة'), saveIcon: Icons.link_off_rounded, saveColor: const Color(0xFFB3261E));
+  }
+
+  PathStep _fbCampaign(Map<String, dynamic> c) {
+    final ids = [for (final m in (c['metaCampaignIds'] as List? ?? const [])) '$m'];
+    final broken = ids.where((id) => _health[id]?['ok'] == false).toList();
+    final unlinked = ids.isEmpty && c['metaFormId'] == null && (c['metaAdIds'] as List? ?? const []).isEmpty;
+    final who = _idsOf(c);
+    final leads = ids.fold<int>(0, (t, id) => t + ((_health[id]?['leads'] as num?) ?? 0).toInt());
+    final state = broken.isNotEmpty || unlinked ? PathState.bad : who.isEmpty ? PathState.wait : PathState.ok;
+    return PathStep(
+      icon: Icons.ads_click_rounded,
+      state: state,
+      title: '${c['name']}',
+      sub: unlinked ? '' : leads == 0 ? tr('لسه مجاش منها ليدز') : '${tr('جابت')} $leads ${tr('ليد')}',
+      actions: [
+        PopupMenuButton<String>(
+          tooltip: tr('خيارات الحملة'),
+          icon: Icon(Icons.more_vert_rounded, color: JphUi.sub(isDark)),
+          onSelected: (v) => v == 'meta' ? _metaLink(c) : _form(c),
+          itemBuilder: (_) => [
+            PopupMenuItem(value: 'meta', child: Text(tr('حملات Meta'))),
+            PopupMenuItem(value: 'form', child: Text(tr('فورم Meta'))),
+          ],
+        ),
+      ],
+      children: [
+        if (broken.isNotEmpty)
+          pathFault(isDark, '${tr('مش قادرين نقرا الحملة دي من Meta — راجع رقمها أو صلاحية الحساب عليها')} (${broken.join('، ')})',
+              fix: tr('صحّح الرقم'), onFix: () => _metaLink(c)),
+        if (unlinked) pathFault(isDark, tr('مش مربوطة بحملة على Meta — ليدزها مش هتدخل'), fix: tr('اربطها'), icon: Icons.add_link_rounded, onFix: () => _metaLink(c)),
+        _receivers('${c['mode']}', who, () => _campaignRoute(c)),
+      ],
+    );
+  }
+
+  /// who gets the leads, and the pencil that changes it
+  Widget _receivers(String mode, List<String> ids, VoidCallback edit) => pathTile(isDark, state: ids.isEmpty ? PathState.wait : null, [
+        Row(children: [
+          Icon(Icons.groups_rounded, size: 22, color: ids.isEmpty ? pathColor(isDark, PathState.wait) : JphUi.sub(isDark)),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (ids.isNotEmpty) pathText(isDark, '${tr('السيلز اللي بيستقبلوا')}: ${ids.length}'),
+            pathSub(isDark, routeSummary(mode, ids, _people)),
+          ])),
+          pathIcon(isDark, Icons.edit_rounded, tr('التوزيع على السيلز'), edit),
+        ]),
+      ]);
+
+  Widget _vaPath() {
+    final va = lm(_d['valueaqar']);
+    final on = va['active'] == true, hasKey = va['hasKey'] == true, err = '${va['lastError'] ?? ''}';
+    final projects = ll(_d['projects']), listings = ll(_d['listings']), agents = ll(_d['agents']);
+    int n(String s) => projects.where((p) => p['status'] == s).length;
+    final fresh = listings.where((x) => x['imported'] == null).length;
+    final loose = agents.where((a) => lm(a['employee']).isEmpty).toList();
+    final def = ll(_d['routes']).where((x) => x['target'] == 'default').firstOrNull ?? <String, dynamic>{};
+    final rules = ll(_d['routes']).where((x) => x['target'] != 'default').length;
+    return ConnectionPath(
+      isDark: isDark,
+      steps: [
+        PathStep(
+          icon: Icons.apartment_rounded,
+          state: !hasKey || err.isNotEmpty ? PathState.bad : on ? PathState.ok : PathState.off,
+          title: tr('حساب فاليو عقار'),
+          sub: '${!hasKey ? tr('مش متربط') : on ? tr('متربط') : tr('موقوف')} · ${tr('آخر استلام')} ${_short(va['lastAt'])}',
+          actions: [pathIcon(isDark, Icons.refresh_rounded, tr('حدّث الحالة'), _load)],
+          children: [
+            if (!hasKey) pathFault(isDark, tr('محتاج مفتاح عشان فاليو عقار يبعت لينا'), fix: tr('اعمل مفتاح'), icon: Icons.key_rounded, onFix: _newKey),
+            if (err.isNotEmpty) pathFault(isDark, err),
+          ],
+        ),
+        PathStep(
+          icon: Icons.location_city_rounded,
+          state: n('new') > 0 ? PathState.wait : PathState.ok,
+          title: '${tr('المشاريع')}: ${n('adopted')} ${tr('معتمدة')}',
+          sub: n('new') > 0 ? '${n('new')} ${tr('مستنية قرارك')}' : tr('مفيش حاجة مستنية'),
+          open: _open == 'projects',
+          onToggle: _toggle('projects'),
+          children: _open == 'projects' ? [const SizedBox(height: 8), ..._vaProjects()] : const [],
+        ),
+        if (_d['vaImport'] == true) PathStep(
+          icon: Icons.home_work_rounded,
+          state: fresh > 0 ? PathState.wait : PathState.ok,
+          title: fresh > 0 ? '${tr('عقارات جديدة مستنية الاستيراد')}: $fresh' : tr('كل العقارات متستوردة'),
+          sub: '${listings.length - fresh} ${tr('متستوردة')} · ${tr('إعادة بيع وإيجار')}',
+          open: _open == 'listings',
+          onToggle: _toggle('listings'),
+          children: _open == 'listings' ? [const SizedBox(height: 8), ..._vaListings()] : const [],
+        ),
+        if (_d['vaImport'] == true) PathStep(
+          icon: Icons.badge_rounded,
+          state: loose.isNotEmpty ? PathState.wait : PathState.ok,
+          title: '${tr('حسابات السيلز على فاليو عقار')}: ${agents.length}',
+          sub: loose.isEmpty ? tr('كلهم مربوطين بسيلز') : '${tr('مش مربوط بسيلز')}: ${[for (final a in loose) '${a['name'] ?? a['externalId']}'].join('، ')}',
+          open: _open == 'agents',
+          onToggle: _toggle('agents'),
+          children: _open == 'agents' ? [const SizedBox(height: 8), ..._vaAgents()] : const [],
+        ),
+        PathStep(
+          icon: Icons.alt_route_rounded,
+          state: _idsOf(def).isEmpty ? PathState.wait : PathState.ok,
+          title: tr('توزيع الليدز'),
+          sub: rules == 0 ? tr('كل الاستفسارات بنفس التوزيع') : '${tr('قواعد لمشاريع / عقارات')}: $rules',
+          open: _open == 'routes',
+          onToggle: _toggle('routes'),
+          children: _open == 'routes'
+              ? [const SizedBox(height: 8), ..._routes()]
+              : [_receivers('${def['mode']}', _idsOf(def), () => _editRoute(rule: def.isEmpty ? null : def, target: 'default'))],
+        ),
+      ],
+      actionLabel: _syncing ? tr('جاري المزامنة…') : tr('مزامنة دلوقتي'),
+      actionIcon: Icons.sync_rounded,
+      onAction: hasKey && !_syncing ? _resync : null,
+      advancedOpen: _advanced,
+      onAdvanced: _toggleAdvanced,
+      advanced: [
+        _line(tr('رابط الـ Webhook'), '$kApiBaseUrl/public/hooks/valueaqar', copy: true, mono: true),
+        _line(tr('الهيدر'), 'x-value-key', copy: true, mono: true),
+        _line(tr('المفتاح'), hasKey ? '${va['keyHint']}' : tr('لسه متعملش')),
+        const SizedBox(height: 6),
+        Wrap(children: [
+          filterTabBtn(isDark, hasKey ? tr('مفتاح جديد') : tr('اعمل مفتاح'), Icons.key_rounded, _newKey),
+          filterTabBtn(isDark, on ? tr('إيقاف') : tr('تشغيل'), Icons.power_settings_new_rounded, () => _patch('valueaqar', {'active': !on}), color: on ? Ar.red : null),
+        ]),
+      ],
+    );
+  }
+
+  List<Widget> _vaProjects() {
+    final projects = ll(_d['projects']);
+    final shown = projects.where((p) => p['status'] == _filter).toList();
+    return [
+      filterTabRow([
+        for (final (k, l) in [('new', tr('جديدة')), ('adopted', tr('معتمدة')), ('ignored', tr('متجاهلة'))])
+          FilterTab(isDark: isDark, expand: true, selected: _filter == k, label: '$l (${projects.where((p) => p['status'] == k).length})',
+              onTap: () => setState(() => _filter = k)),
+      ]),
+      const SizedBox(height: 8),
+      if (shown.isEmpty) Text(tr('مفيش'), style: TextStyle(color: JphUi.sub(isDark))),
+      for (final p in shown) _project(p),
+    ];
+  }
+
+  Widget _officeView() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        filterTabRow([
+          for (final (k, l, ic) in [
+            ('meta', tr('فيسبوك'), Icons.facebook_rounded),
+            ('va', tr('فاليو عقار'), Icons.apartment_rounded),
+            ('wa', tr('واتساب'), Icons.chat_rounded),
+          ])
+            FilterTab(isDark: isDark, expand: true, icon: ic, label: l, selected: _src == k,
+                onTap: () => setState(() { _src = k; _open = null; _advanced = false; })),
+        ]),
+        const SizedBox(height: 12),
+        if (_src == 'meta') ...[
+          ..._unlinkedRunning(),
+          ..._unlinkedSeen(),
+          if (_unlinkedRunning().isNotEmpty || _unlinkedSeen().isNotEmpty) const SizedBox(height: 12),
+        ],
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: JphUi.box(isDark),
+          child: switch (_src) { 'va' => _vaPath(), 'wa' => WhatsAppNumbersCard(isDark: isDark, people: _people), _ => _fbPath() },
+        ),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator()));
     if (_d['success'] == false) return Text('${_d['message']}', style: TextStyle(color: JphUi.sub(isDark)));
-    final va = lm(_d['valueaqar']);
-    final meta = lm(_d['meta']);
-    final projects = ll(_d['projects']);
-    final shown = projects.where((p) => p['status'] == _filter).toList();
-    final counts = {for (final s in ['new', 'adopted', 'ignored']) s: projects.where((p) => p['status'] == s).length};
     // a marketing company: only Meta, and on its own campaigns only the choice of their Meta campaigns
-    final ro = _d['partner'] == true;
+    if (_d['partner'] != true) return _officeView();
+    final meta = lm(_d['meta']);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(tr('الربط'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
       Text(tr('الليدز ومشاريع فاليو عقار وإعلانات Meta بتنزل لوحدها.'), style: TextStyle(color: JphUi.sub(isDark))),
       const SizedBox(height: 10),
-      if (!ro) _card(tr('فاليو عقار'), Icons.apartment_rounded, Ar.accent, [
-        _status(va),
-        const SizedBox(height: 8),
-        _line(tr('رابط الـ Webhook'), '$kApiBaseUrl/public/hooks/valueaqar', copy: true, mono: true),
-        _line(tr('الهيدر'), 'x-value-key', copy: true, mono: true),
-        _line(tr('المفتاح'), va['hasKey'] == true ? '${va['keyHint']}' : tr('لسه متعملش')),
-        _line(tr('القناة'), tr('فاليو عقار — قناة مباشرة (من غير حملة)')),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          filterTabBtn(isDark, va['hasKey'] == true ? tr('مفتاح جديد') : tr('اعمل مفتاح'), Icons.key_rounded, _newKey, primary: va['hasKey'] != true),
-          filterTabBtn(isDark, va['active'] == true ? tr('إيقاف') : tr('تشغيل'), Icons.power_settings_new_rounded, () => _patch('valueaqar', {'active': va['active'] != true})),
-          if (va['hasKey'] == true) filterTabBtn(isDark, _syncing ? tr('جاري المزامنة…') : tr('مزامنة دلوقتي'), Icons.sync_rounded, _resync),
-        ]),
-        const Divider(height: 26),
-        ..._routes(),
-        const Divider(height: 26),
-        Text(tr('المشاريع الواردة'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-        Text(tr('المشروع الجديد بينزل لوحده «تسويق» بوحداته وصورته، وأي تعديل بعد كده بيوصل. اللي في «جديدة» مستني قرارك (زي اسم متكرر).'), style: TextStyle(color: JphUi.sub(isDark))),
-        const SizedBox(height: 6),
-        filterTabRow([
-          for (final (k, l, ic) in [
-            ('new', tr('جديدة'), Icons.fiber_new_rounded),
-            ('adopted', tr('معتمدة'), Icons.check_circle_rounded),
-            ('ignored', tr('متجاهلة'), Icons.visibility_off_rounded),
-          ])
-            FilterTab(isDark: isDark, expand: true, icon: ic, selected: _filter == k, label: '$l (${counts[k]})',
-                onTap: () => setState(() => _filter = k)),
-        ]),
-        const SizedBox(height: 8),
-        if (shown.isEmpty) Text(tr('مفيش'), style: TextStyle(color: JphUi.sub(isDark))),
-        for (final p in shown) _project(p),
-        const Divider(height: 26),
-        ..._vaListings(),
-      ]),
-      if (!ro) _card(tr('أرقام واتساب للأعمال'), Icons.chat_rounded, whatsAppGreen, [WhatsAppNumbersCard(isDark: isDark, people: _people)]),
       _card(tr('إعلانات Meta (فيسبوك وإنستجرام)'), Icons.facebook_rounded, const Color(0xFF1877F2), [
         _status(meta),
         const SizedBox(height: 8),
-        if (!ro) ...[
-          _line(tr('Callback URL'), '$kApiBaseUrl/public/hooks/meta', copy: true, mono: true),
-          _line(tr('Verify token'), '${meta['verifyToken'] ?? ''}', copy: true, mono: true),
-        ],
         _line(tr('Access token'), meta['hasToken'] == true ? tr('متحفظ ✅') : tr('لسه متحطش')),
         Container(
           margin: const EdgeInsets.only(bottom: 8),
@@ -1076,22 +1271,13 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
           child: Text(tr('بيدخل بس ليدز حملات Meta اللي انت ربطتها بحملة من حملاتنا (تحت). أي حملة تانية على حافظة الأعمال مش بتدخل.'),
               style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark))),
         ),
-        if (!ro) Wrap(spacing: 8, runSpacing: 8, children: [
-          filterTabBtn(isDark, meta['hasToken'] == true ? tr('غيّر التوكن') : tr('حط التوكن'), Icons.key_rounded, _token, primary: meta['hasToken'] != true),
-          filterTabBtn(isDark, tr('Verify token جديد'), Icons.refresh_rounded, _newVerifyToken),
-          filterTabBtn(isDark, meta['active'] == true ? tr('إيقاف') : tr('تشغيل'), Icons.power_settings_new_rounded, () => _patch('meta', {'active': meta['active'] != true})),
-          // the marketing companies' own Meta connections: Value pages, portfolios, disputes, their campaigns (read only)
-          filterTabBtn(isDark, tr('Meta للشركات'), Icons.groups_rounded,
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MetaAgenciesOfficePage()))),
-        ]),
-        if (!ro) ..._pages(),
         const Divider(height: 26),
         Text(tr('كل حملة: حملات Meta اللي بتغذيها والسيلز اللي بيستقبلوا'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
         Text(tr('الليد بينزل على الحملة اللي حملة Meta بتاعته (أو فورمه) مربوطة بيها، ويتوزع على السيلز بتوع الحملة بالطريقة اللي تختارها.'),
             style: TextStyle(color: JphUi.sub(isDark))),
         ..._unlinkedRunning(),
         ..._unlinkedSeen(),
-        if (ro) Align(alignment: AlignmentDirectional.centerStart,
+        Align(alignment: AlignmentDirectional.centerStart,
             child: filterTabBtn(isDark, tr('حملة جديدة'), Icons.add_rounded, () => _partnerCampaign(), primary: true)),
         const SizedBox(height: 6),
         for (final c in ll(_d['campaigns'])) ...[
@@ -1106,17 +1292,13 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
                   : '${tr('حملات Meta')}: ${[for (final m in (c['metaCampaignIds'] as List)) _metaName('$m')].join('، ')}',
               if (c['metaFormId'] != null) 'Form ${c['metaFormId']}',
               if (c['active'] == false) tr('موقوفة'),
-              if (!ro) routeSummary('${c['mode']}', [for (final x in (c['assignees'] as List? ?? const [])) '$x'], _people),
             ].join('\n')),
-            isThreeLine: !ro,
             trailing: Wrap(children: [
-              if (!ro) IconButton(tooltip: tr('التوزيع على السيلز'), icon: const Icon(Icons.group_rounded, size: 20), onPressed: () => _campaignRoute(c)),
               IconButton(tooltip: tr('حملات Meta'), icon: const Icon(Icons.facebook_rounded, size: 20, color: Color(0xFF1877F2)), onPressed: () => _metaLink(c)),
-              if (ro && c['createdByCompany'] == true)
+              if (c['createdByCompany'] == true)
                 IconButton(tooltip: tr('تعديل الحملة'), icon: const Icon(Icons.edit_rounded, size: 18), onPressed: () => _partnerCampaign(c)),
-              if (!ro) IconButton(tooltip: tr('فورم Meta'), icon: const Icon(Icons.edit_rounded, size: 18), onPressed: () => _form(c)),
             ]),
-            onTap: () => ro ? _metaLink(c) : _campaignRoute(c),
+            onTap: () => _metaLink(c),
           ),
           // under it: each of its Meta campaigns checked live (read + its leads, or Meta's refusal and why)
           for (final m in (c['metaCampaignIds'] as List? ?? const [])) _healthLine('$m'),
