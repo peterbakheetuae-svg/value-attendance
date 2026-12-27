@@ -11,6 +11,7 @@ import { assignable, duplicateWatchers, findDuplicate, phoneNorm, readLead, type
 import { deliverLead, onlineAmong, ROUTE_MODES, valueAqarRoute, type RouteMode } from './lead_routing.ts';
 import { canSetup, projectInUse, resolveDeveloper } from './exclusive.ts';
 import { addListingPhoto, FIN_KEYS, listingFields, listingsInstalled, MAX_PHOTOS } from './brokerage.ts';
+import { pushWanted } from './wanted.ts';
 import { sendActionCode, takeActionCode } from '../auth/action_otp.ts';
 import { seal, unseal } from '../lib/secretbox.ts';
 import { deletionStatusPage, processDeletionRequest, processPendingDeletions, recordDeletionRequest } from './meta_deletion.ts';
@@ -1200,6 +1201,32 @@ export const integrationsModule: Module = (r, { db, clock }) => {
           notes = EXCLUDED.notes, purpose = EXCLUDED.purpose, external_ref = EXCLUDED.external_ref, closed_at = NULL, updated_at = EXCLUDED.updated_at
         WHERE lead_requests.source = 'valueaqar' AND lead_requests.updated_by IS NULL`,
       [leadId, pick(rec, ['property_type']).slice(0, 60), pick(rec, ['area']).slice(0, 120), price, size, text.slice(0, 1000), purpose, ext ? `valueaqar:${ext}` : null, now]);
+    await pushWanted(q, [leadId], true);
+  }
+
+  /** a request changed, closed or deleted there: the same one here (the last word counts, whoever said it) */
+  async function vaRequestChanged(q: Q, rec: Record<string, any>, deleted: boolean, now: Date) {
+    await pinTo(q, 'crm');
+    const r = await one(q, `SELECT lead_id FROM lead_requests WHERE external_ref = $1 FOR UPDATE`, [`valueaqar:${pick(rec, ['id', 'uuid']).slice(0, 80)}`]);
+    if (!r) return { skipped: 'no request' };
+    const open = !deleted && rec.open !== false;
+    const p = ({ sale: 'buy', rent: 'rent', summer: 'summer' } as Record<string, string>)[pick(rec, ['purpose'])] ?? null;
+    if (deleted) await q.query(`UPDATE lead_requests SET closed_at = COALESCE(closed_at, $2), updated_at = $2 WHERE lead_id = $1`, [r.lead_id, now]);
+    else await q.query(`UPDATE lead_requests SET purpose = COALESCE($2, purpose), unit_type = $3, place = $4, max_price = $5, min_area = $6,
+          closed_at = CASE WHEN $7 THEN NULL ELSE COALESCE(closed_at, $8::timestamptz) END, updated_at = $8 WHERE lead_id = $1`,
+      [r.lead_id, p, pick(rec, ['property_type']).slice(0, 60), pick(rec, ['area']).slice(0, 120), numOf(pick(rec, ['budget'])), numOf(pick(rec, ['size_m2'])), open, now]);
+    await pushWanted(q, [r.lead_id], true);
+    return { request: r.lead_id, open };
+  }
+
+  /** «عندي العقار ده» there on a request made here (its number is ours + 900000): its salesman is told who has one */
+  async function vaOffer(q: Q, offerLead: string, rec: Record<string, any>) {
+    const no = Number(/عرض على طلب VA-9(\d{5})(?!\d)/.exec(pick(rec, MSG))?.[1] ?? 0);
+    const l = no ? await one(q, `SELECT id, full_name, assigned_to FROM leads WHERE ref_no = $1`, [no]) : null;
+    if (l?.assigned_to) {
+      await notify(q, { to: l.assigned_to, type: 'lead_repeat', title: `حد عنده عقار لعميلك ${l.full_name}`,
+        body: `${pick(rec, NAME)} — ${pick(rec, PHONE)}`, entity: 'lead', entityId: l.id, dedupeKey: `va:offer:${offerLead}:${l.id}` });
+    }
   }
 
   /**
@@ -1277,7 +1304,10 @@ export const integrationsModule: Module = (r, { db, clock }) => {
           return { lead: lead.id, whatsapp: true, created };
         });
       } else if (/inquir|lead|request|contact|message/.test(table) || (!table && pick(rec, PHONE))) {
-        if (type !== 'INSERT') return ok({ ok: true, skipped: type.toLowerCase() });   // a lead is sent once, when it is made
+        if (type !== 'INSERT') {   // a lead is sent once, when it is made; a request is also told when it changes
+          if (pick(rec, ['kind']) !== 'request') return ok({ ok: true, skipped: type.toLowerCase() });
+          return ok({ ok: true, ...await db.tx((q) => vaRequestChanged(q, rec, type === 'DELETE', now)) });
+        }
         const fullName = pick(rec, NAME) || 'عميل فاليو عقار';
         const phone = pick(rec, PHONE);
         if (phoneNorm(phone).length < 7) throw invalid('رقم الموبايل ناقص', { field: 'phone' });
@@ -1300,10 +1330,12 @@ export const integrationsModule: Module = (r, { db, clock }) => {
           if (dup) {
             const again = await repeatComment(q, dup, x, now);
             await vaRequest(q, dup.id, rec, now);
+            await vaOffer(q, dup.id, rec);
             return again;
           }
           const lead = await deliverLead(q, x, (rule?.mode ?? 'online') as RouteMode, rule?.assignees ?? [], now, 'فاليو عقار', pname || rule?.label || '');
           await vaRequest(q, lead.id, rec, now);
+          await vaOffer(q, lead.id, rec);
           const l = await one(q, `SELECT l.*, e.full_name AS assigned_name FROM leads l LEFT JOIN employees e ON e.id = l.assigned_to WHERE l.id = $1`, [lead.id]);
           await tellManagers(q, l, `ليد جديد من فاليو عقار: ${l.full_name}`, now, `va:new:${l.id}`);
           return { lead: l.id, duplicate: false };
