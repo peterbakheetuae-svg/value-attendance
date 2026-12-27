@@ -1182,6 +1182,27 @@ export const integrationsModule: Module = (r, { db, clock }) => {
   }
 
   /**
+   * 144: «اطلب عقارك» there → the lead's request, so it shows in «مطلوب». (Its WhatsApp messages arrive as «request» too:
+   * a message is not a request.) What a salesman wrote here himself is never overwritten: the new words are already a comment.
+   * Its fields when Value Aqar sends them (purpose, property_type, area, budget, size_m2), else what its text always says.
+   */
+  async function vaRequest(q: Q, leadId: string, rec: Record<string, any>, now: Date) {
+    const text = pick(rec, MSG);
+    if (pick(rec, ['kind']) !== 'request' || /رسالة واتساب/.test(text)) return;
+    const ext = pick(rec, ['id', 'uuid']).slice(0, 80);
+    const purpose = ({ sale: 'buy', buy: 'buy', rent: 'rent', summer: 'summer', شراء: 'buy', إيجار: 'rent', مصيف: 'summer' } as Record<string, string>)[
+      pick(rec, ['purpose']) || (/— (شراء|إيجار|مصيف)(?= —|$)/.exec(text)?.[1] ?? '')] ?? 'buy';
+    const price = numOf(pick(rec, ['budget']) || (/الميزانية ([\d,]+)/.exec(text)?.[1] ?? ''));
+    const size = numOf(pick(rec, ['size_m2']));
+    await q.query(`INSERT INTO lead_requests (lead_id, unit_type, place, max_price, min_area, notes, purpose, source, external_ref, created_at, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'valueaqar',$8,$9,$9)
+        ON CONFLICT (lead_id) DO UPDATE SET unit_type = EXCLUDED.unit_type, place = EXCLUDED.place, max_price = EXCLUDED.max_price, min_area = EXCLUDED.min_area,
+          notes = EXCLUDED.notes, purpose = EXCLUDED.purpose, external_ref = EXCLUDED.external_ref, closed_at = NULL, updated_at = EXCLUDED.updated_at
+        WHERE lead_requests.source = 'valueaqar' AND lead_requests.updated_by IS NULL`,
+      [leadId, pick(rec, ['property_type']).slice(0, 60), pick(rec, ['area']).slice(0, 120), price, size, text.slice(0, 1000), purpose, ext ? `valueaqar:${ext}` : null, now]);
+  }
+
+  /**
    * 116: what the office did here to Value Aqar's items (reservations, contracts, cancellations, deals and withdrawals of
    * imported listings, edits, units added to adopted projects), after Value Aqar's last one. Value Aqar asks every minute.
    */
@@ -1276,8 +1297,13 @@ export const integrationsModule: Module = (r, { db, clock }) => {
         result = await db.tx(async (q) => {
           await lockPhone(q, x.phone);
           const dup = await findDuplicate(q, [x.phone]);
-          if (dup) return repeatComment(q, dup, x, now);
+          if (dup) {
+            const again = await repeatComment(q, dup, x, now);
+            await vaRequest(q, dup.id, rec, now);
+            return again;
+          }
           const lead = await deliverLead(q, x, (rule?.mode ?? 'online') as RouteMode, rule?.assignees ?? [], now, 'فاليو عقار', pname || rule?.label || '');
+          await vaRequest(q, lead.id, rec, now);
           const l = await one(q, `SELECT l.*, e.full_name AS assigned_name FROM leads l LEFT JOIN employees e ON e.id = l.assigned_to WHERE l.id = $1`, [lead.id]);
           await tellManagers(q, l, `ليد جديد من فاليو عقار: ${l.full_name}`, now, `va:new:${l.id}`);
           return { lead: l.id, duplicate: false };

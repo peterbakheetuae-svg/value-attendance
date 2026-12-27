@@ -685,6 +685,7 @@ class _LeadPageState extends State<LeadPage> {
             _ => 'الرقم ده موجود قبل كده (ليد #${x['ofRef'] ?? ''})',
           },
         'referral' => 'شاركه مع ${x['toName'] ?? ''}',
+        'request' => x['open'] == false ? tr('قفل طلب العميل') : x['open'] == true ? tr('فتح طلب العميل تاني') : tr('سجّل طلب العميل'),
         _ => '${g['kind']}',
       };
     }
