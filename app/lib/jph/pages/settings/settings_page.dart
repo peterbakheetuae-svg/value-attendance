@@ -46,8 +46,6 @@ import '../public_holidays_page.dart'; // إضافة
 import '../multi_company/company_info_page.dart';
 import 'late_rules_page.dart';
 import 'gps_policy_page.dart';
-import '../multi_company/kpi_periods_page.dart';
-import '../multi_company/kpi_templates_page.dart';
 import '../multi_company/kpi_page.dart';
 import '../multi_company/platform_dashboard_page.dart';
 import '../../widgets/app_nav.dart';
@@ -369,25 +367,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       const SizedBox(height: 14),
                     ],
-
-                    // KPI
-                    if (ApiService.can('kpi.config') || ApiService.can('kpi.read_all') || ApiService.can('kpi.read_team')) ...[
-                    SettingsTile(
-                      title: AppLocalizations.of(context, 'kpi_definitions'),
-                      icon: Icons.insights,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const KpiPage(),
-                          ),
-                        );
-                      },
-                    ),
-
-                    const SizedBox(height: 14),
-                    ],
-
 
                     // Platform Dashboard (only for Platform Owners)
                     if (appController.isPlatformOwner) ...[
@@ -731,10 +710,7 @@ class _SettingsPageState extends State<SettingsPage> {
         if (ApiService.can('settings.manage')) ('خصم التأخير', Icons.timer_off_outlined, () => const LateRulesPage()),
         if (ApiService.ownerOrAdminOfficer || ApiService.can('settings.manage') || ApiService.can('attendance.config'))
           ('سياسة موقع الحضور', Icons.gps_fixed_rounded, () => const GpsPolicyPage()),
-        if (ApiService.ownerOrAdminOfficer || ApiService.can('kpi.config') || ApiService.can('kpi.read_all') || ApiService.can('kpi.read_team'))
-          ('قفل شهور الـ KPI', Icons.event_available_rounded, () => const KpiPeriodsPage()),
-        if (ApiService.can('kpi.config'))
-          ('قوالب الـ KPI حسب الوظيفة', Icons.view_list_rounded, () => const KpiTemplatesPage()),
+        if (KpiPage.canOpen) ('KPI', Icons.insights_rounded, () => const KpiPage()),
         if (ApiService.can('attendance.config'))
           ('العطلات الرسمية', Icons.event_note, () => PublicHolidaysPage(uid: widget.uid, name: widget.name, role: widget.role)),
       ];

@@ -40,7 +40,7 @@ void main() {
     t.view.physicalSize = const Size(400, 1600);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
-    await t.pumpWidget(ChangeNotifierProvider(create: (_) => AppController(), child: const MaterialApp(home: KpiPage())));
+    await t.pumpWidget(ChangeNotifierProvider(create: (_) => AppController(), child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: KpiPage()))));
     Future<void> settle() async {
       for (var i = 0; i < 15; i++) {
         await t.pump(const Duration(milliseconds: 100));
@@ -48,9 +48,12 @@ void main() {
     }
 
     await settle();
-    await t.tap(find.text('أداء الموظفين'));
+    await t.tap(find.text('الأداء'));
     await settle();
     expect(find.text('من 75% من الوزن'), findsOneWidget, reason: 'the whole one says nothing');
+    // the highest first; the average is of whoever has a result
+    expect(t.getTopRight(find.text('سيلز كامل')).dx, greaterThan(t.getTopRight(find.text('سيلز ناقص')).dx));
+    expect(find.text('متوسط الفريق 65.3%'), findsOneWidget);
     // readable on the background it is on, dark or light (WCAG AA: 4.5)
     final dark = Provider.of<AppController>(t.element(find.byType(KpiPage)), listen: false).isDark;
     for (final s in ['من 75% من الوزن', 'سيلز']) {

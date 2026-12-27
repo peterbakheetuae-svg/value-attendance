@@ -2,24 +2,25 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
 import '../../services/api_service.dart';
 import '../../services/app_controller.dart';
-import '../../theme/app_colors.dart';
-import '../../widgets/app_background.dart';
+import '../../widgets/filter_tab.dart';
 import '../../widgets/glass_ui.dart';
-import '../../widgets/glass_ui_widgets.dart';
+import '../../widgets/jph_form_ui.dart';
+import '../leads/connection_path.dart' show pathSub, pathText;
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
-/// قفل شهور الـ KPI (proposed 100) — GET /kpi/periods, POST /kpi/periods/:month/close | reopen.
+/// «KPI ← قفل الشهور» (proposed 100) — GET /kpi/periods, POST /kpi/periods/:month/close | reopen.
 /// The server is the only truth: it locks the month, refuses a second / contradictory request, and says who may
 /// close / reopen (`canManage`: the owner and the administrative officer, by role key). After every attempt — done
 /// or refused — the list is read again from the server. One request at a time from this screen.
-class KpiPeriodsPage extends StatefulWidget {
-  const KpiPeriodsPage({super.key, this.now});
+/// The months one under the other on a line, green while open and red once closed (owner, 2026-12-27).
+class KpiMonthsView extends StatefulWidget {
+  const KpiMonthsView({super.key, this.now});
 
   /// for tests: «today» (the running month can not be closed)
   final DateTime? now;
 
   @override
-  State<KpiPeriodsPage> createState() => _KpiPeriodsPageState();
+  State<KpiMonthsView> createState() => _KpiMonthsViewState();
 }
 
 const _monthsAr = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -49,12 +50,15 @@ String kpiMonthLabel(String month) {
 /// the reopen reason the server accepts: 5–500 characters after trimming
 bool kpiReopenReasonOk(String s) => s.trim().length >= 5 && s.trim().length <= 500;
 
-class _KpiPeriodsPageState extends State<KpiPeriodsPage> {
+class _KpiMonthsViewState extends State<KpiMonthsView> {
   bool _loading = true, _installed = false, _canManage = false;
   String? _loadError;
   /// the month a request is running for (every action button is disabled meanwhile)
   String? _busy;
   Map<String, Map<String, dynamic>> _byMonth = {};
+
+  /// the months whose whole history is shown
+  final Set<String> _log = {};
 
   @override
   void initState() {
@@ -147,83 +151,86 @@ class _KpiPeriodsPageState extends State<KpiPeriodsPage> {
     return d == null ? '' : '${d.year}-${_two(d.month)}-${_two(d.day)} ${_two(d.hour)}:${_two(d.minute)}';
   }
 
-  Widget _month(String month, TextStyle sub) {
-    final p = _byMonth[month];
-    final closed = p?['status'] == 'closed';
+  /// one month: its circle, the line to the older one, its state, and the button
+  Widget _month(bool isDark, String month, String? older) {
+    final p = _byMonth[month], closed = p?['status'] == 'closed';
     final history = ((p?['history'] as List?) ?? const []).whereType<Map>().toList();
-    final busy = _busy != null;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: GlassCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Icon(closed ? Icons.lock_rounded : Icons.lock_open_rounded, color: closed ? Ar.red : Ar.green),
+    final last = history.lastOrNull, open = _log.contains(month);
+    final c = closed ? Ar.red : Ar.green;
+    String line(Map h) => [h['action'] == 'close' ? 'اتقفل' : 'اتفتح', '${h['by'] ?? '—'}', _when(h['at']), if (h['reason'] != null) '${h['reason']}'].join(' • ');
+    return Stack(children: [
+      if (older != null)
+        PositionedDirectional(start: 18, top: 42, bottom: 0, width: 2.5, child: ColoredBox(color: _byMonth[older]?['status'] == 'closed' ? Ar.red : Ar.green)),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: c.withValues(alpha: 0.16), border: Border.all(color: c, width: 1.6)),
+            child: Icon(closed ? Icons.lock_rounded : Icons.lock_open_rounded, size: 18, color: JphUi.ink(isDark, c)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              pathText(isDark, kpiMonthLabel(month)),
+              pathSub(isDark, closed ? 'مقفول' : 'مفتوح', color: JphUi.ink(isDark, c)),
+              if (closed && p?['closed_by_name'] != null)
+                pathSub(isDark, 'اتقفل بواسطة ${p!['closed_by_name']} — ${_when(p['closed_at'])}')
+              else if (last != null)
+                pathSub(isDark, line(last)),
+              if (history.length > 1)
+                InkWell(
+                  onTap: () => setState(() => open ? _log.remove(month) : _log.add(month)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: pathSub(isDark, open ? 'اخفي السجل' : 'السجل كله (${history.length})', color: JphUi.ink(isDark, Ar.accent)),
+                  ),
+                ),
+              if (open) for (final h in history) pathSub(isDark, line(h)),
+            ]),
+          ),
+          if (_canManage) ...[
             const SizedBox(width: 8),
-            Expanded(child: Text(kpiMonthLabel(month), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-            Text(closed ? 'مقفول' : 'مفتوح', style: TextStyle(fontWeight: FontWeight.w700, color: closed ? Ar.red : Ar.green)),
-          ]),
-          if (closed && p?['closed_by_name'] != null)
-            Padding(padding: const EdgeInsets.only(top: 4), child: Text('اتقفل بواسطة ${p!['closed_by_name']} — ${_when(p['closed_at'])}', style: sub)),
-          for (final h in history)
-            Text('${h['action'] == 'close' ? 'قفل' : 'فتح'} • ${h['by'] ?? '—'} • ${_when(h['at'])}${h['reason'] != null ? ' • ${h['reason']}' : ''}', style: sub),
-          if (_canManage)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: _busy == month
-                  ? const Padding(padding: EdgeInsets.all(8), child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))
-                  : TextButton.icon(
-                      key: ValueKey('kpi-${closed ? 'reopen' : 'close'}-$month'),
-                      onPressed: busy ? null : () => closed ? _reopen(month) : _close(month),
-                      icon: Icon(closed ? Icons.lock_open_rounded : Icons.lock_rounded),
-                      label: Text(closed ? 'فتح الشهر' : 'قفل الشهر'),
-                    ),
-            ),
+            if (_busy == month)
+              const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))
+            else
+              FilterTab(
+                key: ValueKey('kpi-${closed ? 'reopen' : 'close'}-$month'),
+                isDark: isDark,
+                icon: closed ? Icons.lock_open_rounded : Icons.lock_rounded,
+                label: closed ? 'افتح' : 'اقفل',
+                onTap: _busy != null ? null : () => closed ? _reopen(month) : _close(month),
+              ),
+          ],
         ]),
       ),
-    );
+    ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Provider.of<AppController>(context).isDark;
-    final sub = TextStyle(fontSize: 13, height: 1.5, color: isDark ? AppColors.onSurfaceVariantDark : AppColors.onSurfaceVariantLight);
     final months = kpiClosableMonths(widget.now ?? DateTime.now());
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Text('قفل شهور الـ KPI', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
+    if (_loading && _byMonth.isEmpty) return const Center(child: CircularProgressIndicator());
+    if (_loadError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_loadError!, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: _load, child: const Text('حاول تاني')),
+          ]),
         ),
-        body: _loading && _byMonth.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : _loadError != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(_loadError!, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
-                        OutlinedButton(onPressed: _load, child: const Text('حاول تاني')),
-                      ]),
-                    ),
-                  )
-                : !_installed
-                    ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('قفل الشهور لسه مش متفعّل على السيرفر', textAlign: TextAlign.center)))
-                    : ListView(padding: const EdgeInsets.all(16), children: [
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Text(
-                              _canManage
-                                  ? 'الشهر المقفول مفيش فيه تعديل ولا إعادة حساب. الفتح محتاج سبب مكتوب، وكل قفل وفتح بيتسجّل.'
-                                  : 'عرض فقط — قفل وفتح الشهور للمالك والمسؤول الإداري بس',
-                              style: sub),
-                        ),
-                        for (final m in months) _month(m, sub),
-                      ]),
-      ),
-    );
+      );
+    }
+    if (!_installed) {
+      return const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('قفل الشهور لسه مش متفعّل على السيرفر', textAlign: TextAlign.center)));
+    }
+    return ListView(padding: const EdgeInsets.fromLTRB(14, 6, 14, 32), children: [
+      if (!_canManage) Padding(padding: const EdgeInsets.only(bottom: 12), child: pathSub(isDark, 'عرض فقط — قفل وفتح الشهور للمالك والمسؤول الإداري بس')),
+      for (final (i, m) in months.indexed) _month(isDark, m, i + 1 < months.length ? months[i + 1] : null),
+    ]);
   }
 }

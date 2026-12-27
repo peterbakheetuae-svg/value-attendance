@@ -8,20 +8,40 @@ import '../../theme/app_colors.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/glass_ui_widgets.dart';
 import '../../widgets/jph_form_ui.dart';
-import '../../widgets/swipe_tabs.dart';
+import '../../widgets/filter_tab.dart';
+import '../../widgets/pick_squares.dart';
+import '../leads/connection_path.dart' show pathSub, pathText;
 import '../../widgets/glass_ui.dart';
+import 'kpi_periods_page.dart' show KpiMonthsView;
+import 'kpi_templates_page.dart' show KpiTemplatePage;
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
-/// KPI & performance evaluation — same glass layout and 3 tabs as the original screen:
-/// 1) KPIs per job position, 2) employee performance (targets, actuals, achievement, trend),
-/// 3) evaluations (manager / HR, comments, history).
+/// «KPI» — everything about performance on one page (owner, 2026-12-27; it was three pages): the sections as squares —
+/// 1) KPIs per job position (set by hand or started from a template), 2) employee performance (targets, actuals,
+/// achievement, trend), 3) evaluations (manager / HR, comments, history) — and «قفل الشهور» as a small button at the top.
+/// Whoever sees nobody else's performance gets his own and his evaluations only.
 /// Missing results are never shown as zero: they show as "لم يُقيَّم".
 class KpiPage extends StatefulWidget {
-  const KpiPage({super.key});
+  const KpiPage({super.key, this.section, this.months = false, this.now});
+
+  /// opens on this section (positions / performance / evaluations)
+  final KpiSection? section;
+
+  /// opens on «قفل الشهور»
+  final bool months;
+
+  /// for tests: «today» (the running month can not be closed)
+  final DateTime? now;
+
+  /// the menu entries: whoever sets the KPIs or sees others' performance, and those who close the months
+  static bool get canOpen => _seesOthers || ApiService.ownerOrAdminOfficer;
+  static bool get _seesOthers => ApiService.can('kpi.config') || ApiService.can('kpi.read_all') || ApiService.can('kpi.read_team');
 
   @override
   State<KpiPage> createState() => _KpiPageState();
 }
+
+enum KpiSection { positions, performance, evaluations }
 
 const _measure = {'count': 'عدد', 'percent': 'نسبة %', 'amount_egp': 'مبلغ (ج.م)', 'score': 'درجة'};
 const _dims = {
@@ -73,7 +93,7 @@ Widget _sheet(BuildContext ctx, String title, List<Widget> children) {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      child: SingleChildScrollView(
+      child: Material(type: MaterialType.transparency, child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Ar.grey.shade400, borderRadius: BorderRadius.circular(2)))),
           const SizedBox(height: 14),
@@ -81,7 +101,7 @@ Widget _sheet(BuildContext ctx, String title, List<Widget> children) {
           const SizedBox(height: 16),
           ...children,
         ]),
-      ),
+      )),
     ),
   );
 }
@@ -116,51 +136,115 @@ Widget _pick(BuildContext ctx, String label, IconData icon, String? value, Map<S
 InputDecoration _input(String label) => InputDecoration(labelText: txs(label), floatingLabelBehavior: FloatingLabelBehavior.auto);
 
 class _KpiPageState extends State<KpiPage> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  final _perfKey = GlobalKey<_PerformanceTabState>();
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-  }
+  final List<KpiSection> _sections = [if (KpiPage.canOpen) KpiSection.positions, KpiSection.performance, KpiSection.evaluations];
+  late final TabController _tabs = TabController(length: _sections.length, vsync: this, initialIndex: _sections.indexOf(widget.section ?? _sections.first).clamp(0, _sections.length - 1));
+  late bool _months = widget.months && KpiPage.canOpen;
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _tabs.dispose();
     super.dispose();
+  }
+
+  static (String, IconData, Color) _look(KpiSection x) => switch (x) {
+        KpiSection.positions => ('المؤشرات', Icons.work_rounded, const Color(0xFFFF6A3D)),
+        KpiSection.performance => ('الأداء', Icons.insights_rounded, const Color(0xFF4FCF73)),
+        KpiSection.evaluations => ('التقييمات', Icons.star_rounded, const Color(0xFFF7A928)),
+      };
+
+  void _about() {
+    final (title, text) = _months
+        ? ('قفل الشهور', 'الشهر المقفول مفيش فيه تعديل ولا إعادة حساب. الفتح محتاج سبب مكتوب، وكل قفل وفتح بيتسجّل. الشهر الجاري بيتقفل بعد ما يخلص.')
+        : switch (_sections[_tabs.index]) {
+            KpiSection.positions => ('المؤشرات', 'لكل وظيفة مؤشرات بأوزان مجموعها 100% وهدف شهري لكل مؤشر. أي تعديل بيعمل نسخة جديدة، والشهور اللي فاتت بتفضل زي ما هي.'),
+            KpiSection.performance => ('الأداء', 'نسبة كل موظف من أهداف وظيفته في الشهر. لو فيه مؤشرات لسه ماتقيّمتش بيتكتب النسبة محسوبة من كام في المية من الوزن.'),
+            KpiSection.evaluations => ('التقييمات', 'تقييم الموظف بالنجوم على 8 نقط مع تعليق وخطة تحسين. المسودة مابتظهرش للموظف غير لما تتنشر.'),
+          };
+    showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('تمام'))],
+      ),
+    );
+  }
+
+  void _go(int i) {
+    if (_months) setState(() => _months = false);
+    _tabs.animateTo(i);
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Provider.of<AppController>(context).isDark;
-    // same header and bar as the attendance pages; swipe right / left between the tabs
     return AppBackground(
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          body: SafeArea(
-            child: Column(children: [
-              JphUi.header(context, isDark: isDark, isRTL: true, title: 'مؤشرات الأداء والتقييم'),
-              Expanded(
-                child: SwipeTabs(
-                  isDark: isDark,
-                  tabs: const [
-                    ('مؤشرات الوظائف', Icons.work_outline_rounded),
-                    ('أداء الموظفين', Icons.insights_rounded),
-                    ('التقييمات', Icons.star_rate_rounded),
-                  ],
-                  pages: [const _PositionsTab(), _PerformanceTab(key: _perfKey), const _EvaluationsTab()],
-                ),
-              ),
-            ]),
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            title: const Text('KPI', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).maybePop()),
+            actions: [
+              if (KpiPage.canOpen)
+                Center(child: FilterTab(isDark: isDark, selected: _months, icon: Icons.event_available_rounded, label: 'قفل الشهور', onTap: () => setState(() => _months = !_months))),
+              IconButton(tooltip: txs('شرح'), icon: const Icon(Icons.info_outline_rounded), onPressed: _about),
+            ],
           ),
+          body: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+              child: AnimatedBuilder(
+                animation: _tabs,
+                builder: (_, __) => GlassTileGrid(isDark: isDark, cols: _sections.length, items: [
+                  for (final (i, x) in _sections.indexed)
+                    GlassTileItem(_look(x).$1, _look(x).$2, _look(x).$3, selected: !_months && _tabs.index == i, onTap: () => _go(i)),
+                ]),
+              ),
+            ),
+            Expanded(
+              child: _months
+                  ? KpiMonthsView(now: widget.now)
+                  // a swipe right / left moves between the sections too
+                  : TabBarView(controller: _tabs, children: [
+                      for (final x in _sections)
+                        switch (x) {
+                          KpiSection.positions => const _PositionsTab(),
+                          KpiSection.performance => const _PerformanceTab(),
+                          KpiSection.evaluations => const _EvaluationsTab(),
+                        },
+                    ]),
+            ),
+          ]),
         ),
       ),
     );
   }
 }
+
+Widget _tile(bool isDark, Widget child, {double pad = 12}) =>
+    Container(margin: const EdgeInsets.only(bottom: 8), padding: EdgeInsets.all(pad), decoration: Glass.tile(isDark, r: 14), child: child);
+
+/// green from the target up, amber from 70, red below, grey while there is no result
+Color _scoreColor(num? v) => v == null ? Ar.grey : v >= 100 ? Ar.green : v >= 70 ? Ar.amber : Ar.red;
+
+/// a result as a ring; no result is a dash, never a zero
+Widget _ring(bool isDark, num? v, {double size = 56, double font = 12}) => SizedBox(
+      width: size,
+      height: size,
+      child: Stack(alignment: Alignment.center, children: [
+        SizedBox(
+          width: size,
+          height: size,
+          child: CircularProgressIndicator(value: ((v ?? 0) / 100).clamp(0, 1).toDouble(), strokeWidth: 5, strokeCap: StrokeCap.round,
+              color: _scoreColor(v), backgroundColor: JphUi.sub(isDark).withValues(alpha: 0.22)),
+        ),
+        MediaQuery.withNoTextScaling(child: Text(v == null ? '—' : '${_num(v)}%', style: TextStyle(fontSize: font, height: 1, fontWeight: FontWeight.w900, color: JphUi.ink(isDark, _scoreColor(v))))),
+      ]),
+    );
 
 // ============================================================ 1) KPIs per job position
 class _PositionsTab extends StatefulWidget {
@@ -173,6 +257,10 @@ class _PositionsTabState extends State<_PositionsTab> {
   List<Map<String, dynamic>> _positions = [], _defs = [], _sets = [];
   bool _canConfig = false, _loading = true;
   String _error = '';
+  String? _key;
+
+  /// the positions a template exists for
+  Set<String> _templates = {};
 
   @override
   void initState() {
@@ -185,6 +273,7 @@ class _PositionsTabState extends State<_PositionsTab> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final r = await ApiService.post({'action': 'kpi_setup'});
+    final t = r['canConfig'] == true ? await ApiService.post({'action': 'kpi_templates'}) : const <String, dynamic>{};
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -193,6 +282,7 @@ class _PositionsTabState extends State<_PositionsTab> {
       _defs = _l(r['definitions']);
       _sets = _l(r['sets']);
       _canConfig = r['canConfig'] == true;
+      _templates = _l(t['templates']).map((x) => '${x['role_key']}').toSet();
     });
   }
 
@@ -200,58 +290,93 @@ class _PositionsTabState extends State<_PositionsTab> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error.isNotEmpty) return Center(child: Text(_error));
+    final isDark = Provider.of<AppController>(context).isDark;
+    // opens on the first position that has KPIs
+    final p = _positions.where((x) => x['key'] == _key).firstOrNull ?? _positions.where((x) => _setOf(x) != null).firstOrNull ?? _positions.firstOrNull;
+    final set = p == null ? null : _setOf(p), items = _l(set?['items']);
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(14, 2, 14, 32),
         children: [
-          if (_canConfig)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(onPressed: _newDefinition, icon: const Icon(Icons.add_chart_rounded), label: const Text('مؤشر جديد')),
-            ),
-          ..._positions.map((p) {
-            final set = _sets.where((s) => s['position_key'] == p['key']).firstOrNull;
-            final items = _l(set?['items']);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: GlassCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Icon(Icons.work_outline_rounded, color: AppColors.primary),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text('${p['name_ar']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-                    if (_canConfig) IconButton(icon: const Icon(Icons.tune_rounded), tooltip: txs('تحديد المؤشرات'), onPressed: () => _editSet(p, items)),
-                  ]),
-                  if (set == null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('لسه مفيش مؤشرات للوظيفة دي', style: TextStyle(color: JphUi.subOf(context))),
-                    )
-                  else ...[
-                    Text('${set['name']} • نسخة ${set['version']}', style: TextStyle(fontSize: 12, color: JphUi.subOf(context))),
-                    const SizedBox(height: 8),
-                    ...items.map((i) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(children: [
-                            Expanded(child: Text('${i['nameAr']}')),
-                            Text('الهدف ${_num(i['target'])} ${_measure[i['measurementType']] ?? ''}', style: const TextStyle(fontSize: 12)),
-                            const SizedBox(width: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
-                              child: Text('${_num(i['weight'])}%', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary)),
-                            ),
-                          ]),
-                        )),
-                  ],
+          PickSquares(isDark: isDark, items: [
+            for (final x in _positions)
+              PickSquare('${x['name_ar']}', _setOf(x) == null ? 'مفيش مؤشرات' : '${_l(_setOf(x)!['items']).length} مؤشر', PickSquares.roleIcon(x['key'], x['base_key']),
+                  selected: x == p, onTap: () => setState(() => _key = '${x['key']}')),
+          ]),
+          const SizedBox(height: 3),
+          if (p != null)
+            _tile(
+              isDark,
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Expanded(child: pathText(isDark, '${p['name_ar']}', size: 16, w: FontWeight.w900)),
+                  if (set != null) pathSub(isDark, '${items.length} مؤشر · نسخة ${set['version']}'),
                 ]),
-              ),
-            );
-          }),
+                if (set == null)
+                  pathSub(isDark, 'لسه مفيش مؤشرات للوظيفة دي، فموظفيها مالهمش نسبة أداء.')
+                else ...[
+                  const SizedBox(height: 9),
+                  _weights(items),
+                  const SizedBox(height: 6),
+                  for (final (i, k) in items.indexed) _kpi(isDark, k, PickSquares.colorAt(i)),
+                ],
+              ]),
+            ),
+          if (_canConfig && p != null)
+            Row(children: [
+              FilterTab(isDark: isDark, expand: true, selected: true, icon: Icons.tune_rounded, label: set == null ? 'حدد المؤشرات' : 'عدّل المؤشرات', onTap: () => _editSet(p, items)),
+              if (_templates.contains(p['key'])) ...[
+                const SizedBox(width: 8),
+                FilterTab(isDark: isDark, expand: true, icon: Icons.view_list_rounded, label: 'ابدأ من قالب', onTap: () => _fromTemplate(p, items.length)),
+              ],
+            ]),
         ],
       ),
     );
+  }
+
+  Map<String, dynamic>? _setOf(Map<String, dynamic> p) => _sets.where((s) => s['position_key'] == p['key']).firstOrNull;
+
+  /// how the 100% is shared: a piece per KPI, in the colour of its square below
+  Widget _weights(List<Map<String, dynamic>> items) => ClipRRect(
+        borderRadius: BorderRadius.circular(7),
+        child: SizedBox(
+          height: 22,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, k) in items.indexed)
+              if (((k['weight'] as num?) ?? 0) > 0)
+                Expanded(
+                  flex: ((k['weight'] as num) * 100).round().clamp(1, 1000000),
+                  child: Container(
+                    margin: EdgeInsetsDirectional.only(end: i == items.length - 1 ? 0 : 2),
+                    alignment: Alignment.center,
+                    color: PickSquares.colorAt(i),
+                    child: (k['weight'] as num) < 8
+                        ? null
+                        : Text(_num(k['weight']), maxLines: 1, style: const TextStyle(fontSize: 11.5, height: 1, fontWeight: FontWeight.w900, color: Color(0xFF1B1B1B))),
+                  ),
+                ),
+          ]),
+        ),
+      );
+
+  Widget _kpi(bool isDark, Map<String, dynamic> k, Color c) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Container(width: 11, height: 11, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3))),
+          const SizedBox(width: 9),
+          Expanded(flex: 7, child: pathText(isDark, '${k['nameAr']}', size: 13.5, w: FontWeight.w700)),
+          const SizedBox(width: 8),
+          Expanded(flex: 4, child: pathSub(isDark, 'الهدف ${_num(k['target'])}${k['measurementType'] == 'percent' ? '%' : k['measurementType'] == 'count' ? '' : ' ${_measure[k['measurementType']] ?? ''}'}')),
+          // the weights one under the other
+          SizedBox(width: 46, child: FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerEnd, child: pathText(isDark, '${_num(k['weight'])}%', w: FontWeight.w900))),
+        ]),
+      );
+
+  Future<void> _fromTemplate(Map<String, dynamic> p, int current) async {
+    final done = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => KpiTemplatePage(roleKey: '${p['key']}', roleName: '${p['name_ar']}', current: current)));
+    if (done == true) _load();
   }
 
   Future<void> _newDefinition() async {
@@ -278,7 +403,7 @@ class _PositionsTabState extends State<_PositionsTab> {
             }),
           ])),
     );
-    _load();
+    await _load();
   }
 
   Future<void> _editSet(Map<String, dynamic> pos, List<Map<String, dynamic>> current) async {
@@ -317,6 +442,14 @@ class _PositionsTabState extends State<_PositionsTab> {
               const SizedBox(height: 6),
             ]);
           }),
+          TextButton.icon(
+            onPressed: () async {
+              await _newDefinition();
+              if (ctx.mounted) set(() {}); // the new one is in the list, what was typed stays
+            },
+            icon: const Icon(Icons.add_chart_rounded),
+            label: const Text('مؤشر جديد'),
+          ),
           Text('مجموع الأوزان: ${_num(total)}%', textAlign: TextAlign.center,
               style: TextStyle(fontWeight: FontWeight.w700, color: (total - 100).abs() < 0.01 ? Ar.green : Ar.amber)),
           if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: Ar.red))),
@@ -350,7 +483,7 @@ class _PositionsTabState extends State<_PositionsTab> {
 
 // ============================================================ 2) employee performance
 class _PerformanceTab extends StatefulWidget {
-  const _PerformanceTab({super.key});
+  const _PerformanceTab();
   @override
   State<_PerformanceTab> createState() => _PerformanceTabState();
 }
@@ -381,62 +514,110 @@ class _PerformanceTabState extends State<_PerformanceTab> {
     });
   }
 
-  Widget _monthBar() => GlassCard(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Row(children: [
-          IconButton(icon: const Icon(Icons.chevron_right), onPressed: () { setState(() => _month = DateTime(_month.year, _month.month - 1)); _load(); }),
-          Expanded(child: Text(_monthLabel(_monthKey(_month)), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
-          IconButton(icon: const Icon(Icons.chevron_left), onPressed: () { setState(() => _month = DateTime(_month.year, _month.month + 1)); _load(); }),
+  void _go(int by) {
+    setState(() => _month = DateTime(_month.year, _month.month + by));
+    _load();
+  }
+
+  Widget _monthBar(bool isDark) => _tile(
+        isDark,
+        pad: 2,
+        Row(children: [
+          IconButton(tooltip: txs('الشهر اللي قبله'), icon: const Icon(Icons.chevron_right), onPressed: () => _go(-1)),
+          Expanded(child: Center(child: pathText(isDark, _monthLabel(_monthKey(_month))))),
+          IconButton(tooltip: txs('الشهر اللي بعده'), icon: const Icon(Icons.chevron_left), onPressed: () => _go(1)),
         ]),
       );
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Provider.of<AppController>(context).isDark;
     if (!_canSeeOthers) {
-      return ListView(padding: const EdgeInsets.all(16), children: [
-        _monthBar(),
-        const SizedBox(height: 12),
+      return ListView(padding: const EdgeInsets.fromLTRB(14, 2, 14, 32), children: [
+        _monthBar(isDark),
         _EmployeeKpiView(key: ValueKey(_monthKey(_month)), employeeId: JphBridge.myId, month: _monthKey(_month)),
       ]);
     }
+    // the highest first, whoever has no result last
+    final rows = [..._rows]..sort((a, b) => ((b['weightedScore'] as num?) ?? -1).compareTo((a['weightedScore'] as num?) ?? -1));
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(14, 2, 14, 32),
         children: [
-          _monthBar(),
-          const SizedBox(height: 12),
-          if (_loading) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
-          if (!_loading && _rows.isEmpty) Center(child: Text('مفيش موظفين للعرض', style: TextStyle(color: JphUi.subOf(context)))),
-          ..._rows.map((x) {
-            final e = (x['employee'] as Map).cast<String, dynamic>();
-            final score = x['weightedScore'];
-            final color = score == null ? Ar.grey : (score as num) >= 100 ? Ar.green : score >= 70 ? Ar.amber : AppColors.error;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: GestureDetector(
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _EmployeeKpiPage(employee: e, month: _monthKey(_month)))).then((_) => _load()),
-                child: GlassCard(
-                  child: Row(children: [
-                    CircleAvatar(backgroundColor: color.withOpacity(0.15), child: Icon(Icons.person, color: color)),
-                    const SizedBox(width: 12),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${e['full_name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text('${e['position_name'] ?? e['job_title'] ?? ''}${e['team_name'] != null ? ' • ${e['team_name']}' : ''}',
-                          style: TextStyle(fontSize: 12, color: JphUi.subOf(context))),
-                    ])),
-                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Text(x['kpiCount'] == 0 ? 'بدون مؤشرات' : score == null ? 'لم يُقيَّم' : '${_num(score)}%',
-                          style: TextStyle(fontWeight: FontWeight.w800, color: color)),
-                      if (score != null && kpiPartial(x['evaluatedWeight']))
-                        Text('من ${_num(x['evaluatedWeight'])}% من الوزن', style: TextStyle(fontSize: 11, color: JphUi.subOf(context))),
-                    ]),
-                  ]),
-                ),
-              ),
-            );
-          }),
+          _monthBar(isDark),
+          if (_loading)
+            const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+          else if (rows.isEmpty)
+            Center(child: pathSub(isDark, 'مفيش موظفين للعرض'))
+          else ...[
+            ?_average(isDark, rows),
+            LayoutBuilder(builder: (context, c) {
+              final n = (c.maxWidth / 118).floor().clamp(2, 8);
+              return Column(children: [
+                for (var i = 0; i < rows.length; i += n)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: IntrinsicHeight(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        for (var j = i; j < i + n; j++) ...[if (j > i) const SizedBox(width: 8), Expanded(child: j < rows.length ? _person(isDark, rows[j]) : const SizedBox())],
+                      ]),
+                    ),
+                  ),
+              ]);
+            }),
+          ],
         ],
+      ),
+    );
+  }
+
+  /// the average of whoever has a result, and how much of the weight it rests on (null: nobody has one)
+  Widget? _average(bool isDark, List<Map<String, dynamic>> rows) {
+    final done = rows.where((x) => x['weightedScore'] is num).toList();
+    if (done.isEmpty) return null;
+    final avg = done.fold<double>(0, (t, x) => t + (x['weightedScore'] as num)) / done.length;
+    final weights = done.map((x) => _num(x['evaluatedWeight'])).toSet(), partial = done.any((x) => kpiPartial(x['evaluatedWeight']));
+    return _tile(
+      isDark,
+      Row(children: [
+        _ring(isDark, avg, size: 58, font: 13),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            pathText(isDark, 'متوسط الفريق ${_num(avg)}%', size: 15, w: FontWeight.w900),
+            pathSub(isDark, [
+              '${done.length} من ${rows.length} ليهم نتيجة',
+              if (partial) weights.length == 1 ? 'محسوب من ${weights.first}% بس من الوزن' : 'فيه مؤشرات لسه ماتقيّمتش',
+            ].join(' · ')),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _person(bool isDark, Map<String, dynamic> x) {
+    final e = (x['employee'] as Map).cast<String, dynamic>(), score = x['weightedScore'] as num?;
+    final sub = TextStyle(fontSize: 11.5, height: 1.4, fontWeight: FontWeight.w700, color: JphUi.sub(isDark));
+    return Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _EmployeeKpiPage(employee: e, month: _monthKey(_month)))).then((_) => _load()),
+        child: Container(
+          decoration: Glass.tile(isDark, r: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            _ring(isDark, score),
+            const SizedBox(height: 7),
+            Text('${e['full_name']}', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, height: 1.35, fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
+            Text('${e['position_name'] ?? e['job_title'] ?? ''}', textAlign: TextAlign.center, style: sub),
+            if (score == null)
+              Text(x['kpiCount'] == 0 ? 'بدون مؤشرات' : 'لم يُقيَّم', textAlign: TextAlign.center, style: sub)
+            else if (kpiPartial(x['evaluatedWeight']))
+              Text('من ${_num(x['evaluatedWeight'])}% من الوزن', textAlign: TextAlign.center, style: sub),
+          ]),
+        ),
       ),
     );
   }
@@ -653,52 +834,58 @@ class _EvaluationsTabState extends State<_EvaluationsTab> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(children: [
-      RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-          children: [
-            if (_loading) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
-            if (!_loading && _rows.isEmpty) Center(child: Text('مفيش تقييمات لسه', style: TextStyle(color: JphUi.subOf(context)))),
-            ..._rows.map((e) {
-              final pub = e['status'] == 'published';
-              final kind = {'manager': 'المدير المباشر', 'hr': 'الموارد البشرية', 'owner': 'المالك'}[e['evaluator_kind']] ?? '';
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: GestureDetector(
-                  onTap: () => _show(e),
-                  child: GlassCard(
-                    child: Row(children: [
-                      Icon(pub ? Icons.verified_rounded : Icons.edit_note_rounded, color: pub ? Ar.green : Ar.amber),
-                      const SizedBox(width: 12),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${e['employee_name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text('${_monthLabel('${e['period']}'.substring(0, 7))} • $kind: ${e['evaluator_name']}${pub ? '' : ' • مسودة'}',
-                            style: TextStyle(fontSize: 12, color: JphUi.subOf(context))),
-                      ])),
-                      Text(e['overallPercent'] == null ? '—' : '${_num(e['overallPercent'])}%',
-                          style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
-                    ]),
-                  ),
-                ),
-              );
-            }),
+    final isDark = Provider.of<AppController>(context).isDark;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 2, 14, 32),
+        children: [
+          if (_canWrite) ...[
+            Row(children: [FilterTab(isDark: isDark, expand: true, selected: true, icon: Icons.rate_review_rounded, label: 'تقييم جديد', onTap: _newEvaluation)]),
+            const SizedBox(height: 10),
           ],
-        ),
+          if (_loading)
+            const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+          else if (_rows.isEmpty)
+            _tile(
+              isDark,
+              pad: 22,
+              Column(children: [
+                Icon(Icons.star_outline_rounded, size: 40, color: JphUi.ink(isDark, Ar.amber)),
+                const SizedBox(height: 8),
+                pathText(isDark, 'مفيش تقييمات لسه'),
+                if (_canWrite)
+                  Text('قيّم الموظف بالنجوم على 8 نقط، وانشره له أو احفظه مسودة.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.5, color: JphUi.sub(isDark))),
+              ]),
+            ),
+          for (final e in _rows) _evaluation(isDark, e),
+        ],
       ),
-      if (_canWrite)
-        PositionedDirectional(
-          end: 16, bottom: 16,
-          child: FloatingActionButton.extended(
-            heroTag: 'eval_add',
-            backgroundColor: AppColors.primary,
-            onPressed: _newEvaluation,
-            icon: const Icon(Icons.rate_review_outlined, color: Colors.white),
-            label: const Text('تقييم جديد', style: TextStyle(color: Colors.white)),
+    );
+  }
+
+  Widget _evaluation(bool isDark, Map<String, dynamic> e) {
+    final pub = e['status'] == 'published';
+    final kind = {'manager': 'المدير المباشر', 'hr': 'الموارد البشرية', 'owner': 'المالك'}[e['evaluator_kind']] ?? '';
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => _show(e),
+      child: _tile(
+        isDark,
+        Row(children: [
+          _ring(isDark, e['overallPercent'] as num?, size: 50, font: 11.5),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              pathText(isDark, '${e['employee_name']}'),
+              pathSub(isDark, '${_monthLabel('${e['period']}'.substring(0, 7))} · $kind: ${e['evaluator_name']}'),
+              pathSub(isDark, pub ? 'اتنشر للموظف' : 'مسودة', color: JphUi.ink(isDark, pub ? Ar.green : Ar.amber)),
+            ]),
           ),
-        ),
-    ]);
+          Icon(Icons.chevron_right_rounded, color: JphUi.sub(isDark)),
+        ]),
+      ),
+    );
   }
 
   Future<void> _show(Map<String, dynamic> e) async {

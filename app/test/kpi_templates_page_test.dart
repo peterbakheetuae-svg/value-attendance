@@ -64,13 +64,13 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ChangeNotifierProvider(
       create: (_) => AppController(),
-      child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: KpiTemplatesPage())),
+      child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: KpiTemplatePage(roleKey: 'sales', roleName: 'مبيعات', current: 11))),
     ));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('قالب المبيعات'), findsOneWidget);
-    expect(find.text('2 جاهز من 3'), findsOneWidget);
+    expect(find.text('قالب مؤشرات: مبيعات'), findsOneWidget);
+    expect(find.text('قالب المدير'), findsNothing, reason: 'only the templates of this position');
     expect(find.byKey(const ValueKey('kpi-template-use-k3')), findsNothing, reason: 'an inactive KPI cannot be chosen');
     await tester.tap(find.text('مؤشرات لسه مش مفعّلة: 1'));
     await tester.pumpAndSettle();
@@ -88,19 +88,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('kpi-template-send')));
     await tester.pumpAndSettle();
     expect(requests.where((r) => r.method == 'POST'), isEmpty, reason: '90%');
-    // another template and back: the same KPI has its own boxes there, and what was typed here is still here
-    await tester.tap(find.text('قالب المدير'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('kpi-template-use-k1')));
-    await tester.pumpAndSettle();
-    expect(find.text('70'), findsNothing);
-    await tester.tap(find.text('قالب المبيعات'));
-    await tester.pumpAndSettle();
-    expect(find.text('300'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('kpi-template-weight-k2')), '30');
     await tester.pumpAndSettle();
+    // the position has KPIs already: replacing them is asked first
     await tester.tap(find.byKey(const ValueKey('kpi-template-send')));
     await tester.pumpAndSettle();
+    expect(find.textContaining('عليها 11 مؤشر شغال'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(requests.where((r) => r.method == 'POST'), isEmpty);
+    await tester.tap(find.byKey(const ValueKey('kpi-template-send')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('بدّلها'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
     final post = requests.singleWhere((r) => r.method == 'POST');
     expect(post.url.path, '/kpi/templates/t1/apply');
     expect(jsonDecode(post.body), {
@@ -109,7 +110,6 @@ void main() {
         {'kpiId': 'k2', 'weight': 30.0, 'target': 12.0},
       ],
     });
-    expect(find.text('تم تطبيق القالب على الوظيفة'), findsOneWidget);
   });
 
   for (final (width, scale) in [(320.0, 1.0), (420.0, 1.4), (1200.0, 1.0)]) {
@@ -121,7 +121,7 @@ void main() {
         create: (_) => AppController(),
         child: MaterialApp(
           builder: (c, x) => MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)), child: x!),
-          home: const Directionality(textDirection: TextDirection.rtl, child: KpiTemplatesPage()),
+          home: const Directionality(textDirection: TextDirection.rtl, child: KpiTemplatePage(roleKey: 'sales', roleName: 'مبيعات', current: 11)),
         ),
       ));
       await tester.pumpAndSettle();

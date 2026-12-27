@@ -171,8 +171,8 @@ class AppMenu {
       ]),
       MenuSection('الحساب', [
         if (company.isNotEmpty) MenuEntry('g_company', 'إعدادات الشركة', Icons.domain_rounded, children: company),
-        if (ApiService.can('kpi.config') || ApiService.can('kpi.read_all') || ApiService.can('kpi.read_team'))
-          MenuEntry('kpi', 'مؤشرات الأداء', Icons.insights_rounded, page: () => const KpiPage()),
+        if (KpiPage.canOpen)
+          MenuEntry('kpi', 'KPI', Icons.insights_rounded, page: () => const KpiPage()),
         const MenuEntry('nav4', 'الملف الشخصي', Icons.person_rounded, nav: 4),
         const MenuEntry('nav3', 'الإعدادات', Icons.settings_rounded, nav: 3),
       ]),
