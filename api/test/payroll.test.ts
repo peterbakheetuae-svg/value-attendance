@@ -37,6 +37,7 @@ test('payroll: per-minute + absence penalty, net to date', async () => {
   assert.deepEqual(r.late.byDay, [{ date: '2026-03-10', minutes: 25, amount: 15.63 }], 'the deducted day, for the daily report');
   assert.equal(r.absence.days, 1, 'the 9th has no attendance');
   assert.equal(r.absence.amount, 0, 'penalty 1 day = the unpaid day itself, nothing extra');
+  assert.equal(r.absence.unpaidAmount, 300, 'what the absent day took off the salary, for the report (the net below does not subtract it again)');
   assert.equal(r.early.amount, 75, '120 min × 0.625');
   assert.equal(r.net, Math.round((300 - 15.625 - 75) * 100) / 100);
   await h.call(c.t.owner, 'PATCH', '/settings', { absencePenaltyDays: 2 });

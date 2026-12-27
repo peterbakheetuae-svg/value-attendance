@@ -206,7 +206,7 @@ Widget leadBtn(bool isDark, String label, IconData icon, VoidCallback? onTap, {C
 
 /// A form in a sheet (a side panel on the computer): its fields, and a save button that closes it when [save] is true.
 Future<bool> leadForm(BuildContext context, bool isDark, String title, List<Widget> Function(StateSetter set) fields,
-    Future<bool> Function() save, {String? saveLabel, IconData saveIcon = Icons.check_rounded}) async {
+    Future<bool> Function() save, {String? saveLabel, IconData saveIcon = Icons.check_rounded, Color? saveColor}) async {
   var busy = false;
   final r = await showAppSheet<bool>(
     context: context,
@@ -238,7 +238,7 @@ Future<bool> leadForm(BuildContext context, bool isDark, String title, List<Widg
                         final done = await save();
                         if (ctx.mounted) set(() => busy = false);
                         if (done && ctx.mounted) Navigator.pop(ctx, true);
-                      }),
+                      }, color: saveColor),
               ]),
             ),
           ),
@@ -454,17 +454,17 @@ Widget leadAvatar(String name, {double size = 38}) => Container(
 /// a rounded pill: a dot (or an icon) and its text
 Widget pill(String text, Color color, {IconData? icon, bool dot = true}) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: color.withOpacity(0.14), borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(color: JphUi.wash(color), borderRadius: BorderRadius.circular(20)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null)
-          Icon(icon, size: 14, color: color)
+          Icon(icon, size: 14, color: JphUi.on(color))
         else if (dot)
           Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         if (icon != null || dot) const SizedBox(width: 6),
         // a long name (a project's full name) wraps inside its pill instead of running out of it (2026-12-14)
         Flexible(
           child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color.lerp(color, Colors.black, 0.35))),
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: JphUi.on(color))),
         ),
       ]),
     );

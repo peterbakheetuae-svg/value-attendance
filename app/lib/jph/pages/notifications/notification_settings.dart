@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:provider/provider.dart';
+import '../../services/api_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/app_controller.dart';
 import '../../l10n/app_localizations.dart';
@@ -475,7 +476,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                                 ),
                                 if (widget.role.isNotEmpty)
                                   Text(
-                                    '${AppLocalizations.of(context, 'role') ?? 'الدور'}: ${widget.role}',
+                                    '${AppLocalizations.of(context, 'role') ?? 'الدور'}: ${JphRouter.myTitle(widget.role)}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: isDark ? Colors.white70 : Ar.grey[600],

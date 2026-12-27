@@ -19,7 +19,9 @@ import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 /// إعدادات الليدز: the channels (فيسبوك / تيك توك …), the campaigns (with their cost, for the report),
 /// the cancel reasons, and after how many minutes a lead nobody acted on rings the manager.
 class LeadsSettingsPage extends StatefulWidget {
-  const LeadsSettingsPage({super.key});
+  /// opens on «الحملات» with this campaign's form (the marketing board's «صلّح»)
+  final String? campaignId;
+  const LeadsSettingsPage({super.key, this.campaignId});
 
   @override
   State<LeadsSettingsPage> createState() => _LeadsSettingsPageState();
@@ -36,7 +38,12 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _load().then((_) {
+      final c = widget.campaignId == null || !mounted ? null : ll(_d['campaigns']).where((x) => '${x['id']}' == widget.campaignId).firstOrNull;
+      if (c == null) return;
+      _go(1);
+      _campaign(context.read<AppController>().isDark, c);
+    });
   }
 
   Future<void> _load() async {

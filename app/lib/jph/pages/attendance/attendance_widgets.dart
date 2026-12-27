@@ -884,7 +884,7 @@ class EmployeeDropdown extends StatelessWidget {
         onTap: () async {
           final v = await JphUi.sheet<String>(context, isDark, selectEmployeeText, [
             for (final e in employees)
-              ('${e['uid']}', '${e['name'] ?? ''}${(e['role'] ?? '').toString().isEmpty ? '' : ' — ${e['role']}'}',
+              ('${e['uid']}', [e['name'], e['position'] ?? e['role']].where((x) => '${x ?? ''}'.isNotEmpty).join(' — '), // his position, not the role it is built on
                   e['active'] == false ? Icons.person_off_outlined : Icons.person_outline_rounded),
           ], selected: selectedUid, icon: Icons.badge_rounded, people: true);
           if (v == null) return;

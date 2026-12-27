@@ -1233,10 +1233,10 @@ Widget _tile(bool isDark, String label, Object? value, IconData icon, Color colo
 
 Widget _mini(bool isDark, String label, Object? v, Color color) => Container(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-      decoration: BoxDecoration(color: color.withOpacity(isDark ? 0.18 : 0.09), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: JphUi.statFill(isDark, color), borderRadius: BorderRadius.circular(12)),
       child: Column(children: [
         Text(label, style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
-        FittedBox(fit: BoxFit.scaleDown, child: CountUpText(_money(v), style: TextStyle(fontWeight: FontWeight.w900, color: color))),
+        FittedBox(fit: BoxFit.scaleDown, child: CountUpText(_money(v), style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.ink(isDark, color)))),
       ]),
     );
 

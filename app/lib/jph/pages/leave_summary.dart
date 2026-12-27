@@ -1093,9 +1093,6 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                 count: _stats['pending'] ?? 0,
                 icon: Icons.pending_rounded,
                 iconColor: const Color(0xFFF7A928),
-                bgColor: isDark
-                    ? const Color(0xFFE65100).withOpacity(0.3)
-                    : const Color(0xFFFFF3E0),
                 isDark: isDark,
               ),
             ),
@@ -1108,9 +1105,6 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                 count: _stats['approved'] ?? 0,
                 icon: Icons.check_circle_rounded,
                 iconColor: const Color(0xFF4FCF73),
-                bgColor: isDark
-                    ? const Color(0xFF1B5E20).withOpacity(0.3)
-                    : const Color(0xFFE8F5E9),
                 isDark: isDark,
               ),
             ),
@@ -1123,9 +1117,6 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                 count: _stats['rejected'] ?? 0,
                 icon: Icons.cancel_rounded,
                 iconColor: const Color(0xFFFF7D6E),
-                bgColor: isDark
-                    ? const Color(0xFFB71C1C).withOpacity(0.3)
-                    : const Color(0xFFFFEBEE),
                 isDark: isDark,
               ),
             ),
@@ -1138,9 +1129,6 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
                 count: _stats['cancelled'] ?? 0,
                 icon: Icons.block_rounded,
                 iconColor: const Color(0xFF8F8B84),
-                bgColor: isDark
-                    ? Ar.grey.withOpacity(0.3)
-                    : Ar.grey.shade100,
                 isDark: isDark,
               ),
             ),
@@ -1291,54 +1279,9 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
     required int count,
     required IconData icon,
     required Color iconColor,
-    required Color bgColor,
     required bool isDark,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 6,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: Glass.tile(isDark, r: 10),
-            child: Icon(icon, color: iconColor, size: 20),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white70 : Ar.grey.shade700,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            count.toString(),
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              color: iconColor,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  }) =>
+      JphUi.stat(isDark, title, '$count', icon, iconColor, size: 22);
 
   Widget _buildLeaveRequestCard({
     required Map<String, dynamic> request,
@@ -1390,20 +1333,20 @@ class _LeaveSummaryPageState extends State<LeaveSummaryPage> {
         padding:
             const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: statusColor.withOpacity(0.1),
+          color: JphUi.wash(statusColor, 0.1),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: statusColor.withOpacity(0.3)),
         ),
         child: Row(
           children: [
-            Icon(statusIcon, size: 16, color: statusColor),
+            Icon(statusIcon, size: 16, color: JphUi.on(statusColor)),
             const SizedBox(width: 6),
             Text(
               statusText,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: statusColor,
+                color: JphUi.on(statusColor),
               ),
             ),
           ],

@@ -18,9 +18,8 @@ import '../pages/exclusive/exclusive_projects_page.dart';
 import '../pages/form_templates/form_templates_page.dart';
 import '../pages/leave_summary.dart';
 import '../pages/multi_company/company_info_page.dart';
-import '../pages/multi_company/company_logo_page.dart';
 import '../pages/multi_company/kpi_page.dart';
-import '../pages/multi_company/positions_page.dart';
+import '../pages/settings/permissions_page.dart';
 import '../pages/projects/marketing_companies_page.dart';
 import '../pages/public_holidays_page.dart';
 import '../pages/sales/sales_page.dart';
@@ -94,12 +93,9 @@ class AppMenu {
   }
 
   static List<MenuEntry> companyItems() => [
-        if (ApiService.can('settings.manage')) MenuEntry('company', 'معلومات الشركة', Icons.business, page: () => const CompanyInfoPage()),
-        if (ApiService.can('positions.manage') || ApiService.can('roles.manage'))
-          MenuEntry('positions', 'الوظائف والصلاحيات', Icons.admin_panel_settings_outlined, page: () => const PositionsPage()),
+        if (CompanyInfoPage.canOpen) MenuEntry('company', 'معلومات الشركة', Icons.business, page: () => const CompanyInfoPage()),
+        if (PermissionsPage.canOpen) MenuEntry('positions', 'الوظايف والصلاحيات', Icons.admin_panel_settings_outlined, page: () => const PermissionsPage()),
         if (ApiService.can('settings.manage')) MenuEntry('late', 'خصم التأخير', Icons.timer_off_outlined, page: () => const LateRulesPage()),
-        if (ApiService.can('settings.manage') || ApiService.can('attendance.config'))
-          MenuEntry('company_logo', 'لوجو الشركة', Icons.verified_rounded, page: () => const CompanyLogoPage()),
         if (ApiService.can('attendance.config'))
           MenuEntry('holidays', 'العطلات الرسمية', Icons.event_note, page: () => PublicHolidaysPage(uid: uid, name: name, role: role)),
       ];
@@ -175,8 +171,8 @@ class AppMenu {
       ]),
       MenuSection('الحساب', [
         if (company.isNotEmpty) MenuEntry('g_company', 'إعدادات الشركة', Icons.domain_rounded, children: company),
-        if (ApiService.can('kpi.config') || ApiService.can('kpi.read_all') || ApiService.can('kpi.read_team'))
-          MenuEntry('kpi', 'مؤشرات الأداء', Icons.insights_rounded, page: () => const KpiPage()),
+        if (KpiPage.canOpen)
+          MenuEntry('kpi', 'KPI', Icons.insights_rounded, page: () => const KpiPage()),
         const MenuEntry('nav4', 'الملف الشخصي', Icons.person_rounded, nav: 4),
         const MenuEntry('nav3', 'الإعدادات', Icons.settings_rounded, nav: 3),
       ]),

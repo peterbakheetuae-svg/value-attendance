@@ -1,4 +1,9 @@
+import 'dart:typed_data';
+
+import '../../widgets/doc_logos.dart';
+import '../../widgets/filter_tab.dart';
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/pick_squares.dart';
 import '../../widgets/side_sheet.dart';
 import 'package:flutter/material.dart' hide Text;
 import 'package:geolocator/geolocator.dart';
@@ -8,17 +13,20 @@ import '../../services/app_controller.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_background.dart';
-import '../../widgets/glass_ui_widgets.dart';
 import '../../services/api_service.dart';
+import '../leads/connection_path.dart' show pathSub, pathText;
 import '../../widgets/glass_ui.dart';
 import 'office_map.dart';
 import '../../../core/office_wifi.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
-/// Company information & office location — same glass UI as the original company screen,
-/// with the office geofence drawn on an OpenStreetMap map. The offices here drive geofencing.
+/// «معلومات الشركة»: one card for the company — its logo (printed on every document; a page of its own until 2026-12-27),
+/// its name and contacts — then the office on the map and the follow-up switch. The offices here drive geofencing.
 class CompanyInfoPage extends StatefulWidget {
   const CompanyInfoPage({super.key});
+
+  /// whoever may edit any of it (the server's canEditCompany): the company's data, its logo, the office
+  static bool get canOpen => ApiService.can('settings.manage') || ApiService.can('attendance.config');
 
   @override
   State<CompanyInfoPage> createState() => _CompanyInfoPageState();
@@ -32,6 +40,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
   bool _loading = true;
   bool _error = false;
   String _errorMessage = '';
+  late Future<Uint8List?> _logo = DocLogos.company();
 
   @override
   void initState() {
@@ -76,43 +85,14 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          title: Text(
-            AppLocalizations.of(context, 'company_info'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
+          title: const Text('معلومات الشركة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
           actions: [
-            if (_canEdit) IconButton(icon: const Icon(Icons.edit_outlined), onPressed: _editCompany),
-            IconButton(icon: const Icon(Icons.refresh), onPressed: _loadData),
+            IconButton(tooltip: txs('تحديث'), icon: const Icon(Icons.refresh), onPressed: _loadData),
           ],
         ),
-        // one office only: add it once, then edit it
-        floatingActionButton: _canEdit
-            ? FloatingActionButton.extended(
-                backgroundColor: AppColors.primary,
-                onPressed: () => _editOffice(_offices.isEmpty ? null : _offices.first),
-                icon: Icon(_offices.isEmpty ? Icons.add_location_alt_rounded : Icons.edit_location_alt_rounded, color: Colors.white),
-                label: Text(_offices.isEmpty ? 'تحديد موقع المكتب' : 'تعديل موقع المكتب', style: const TextStyle(color: Colors.white)),
-              )
-            : null,
         body: _buildBody(),
       ),
-    );
-  }
-
-  Widget _row(String title, String value, {IconData? icon}) {
-    final isDark = Provider.of<AppController>(context).isDark;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (icon != null) ...[Icon(icon, size: 18, color: AppColors.primary), const SizedBox(width: 8)],
-        Text(title, style: TextStyle(color: isDark ? AppColors.onSurfaceVariantDark : Colors.black54)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(value.isEmpty ? '-' : value, textAlign: TextAlign.end,
-              style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? AppColors.onSurfaceDark : Colors.black)),
-        ),
-      ]),
     );
   }
 
@@ -122,7 +102,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           const CircularProgressIndicator(),
           const SizedBox(height: 16),
-          Text(AppLocalizations.of(context, 'loading_data'), style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+          Text(AppLocalizations.of(context, 'loading_data'), style: TextStyle(color: JphUi.subOf(context))),
         ]),
       );
     }
@@ -132,115 +112,207 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
           Icon(Icons.error_outline, size: 48, color: AppColors.error),
           const SizedBox(height: 12),
           Text(_errorMessage.isNotEmpty ? _errorMessage : AppLocalizations.of(context, 'error_occurred'),
-              textAlign: TextAlign.center, style: TextStyle(color: AppColors.onSurfaceVariantLight)),
+              textAlign: TextAlign.center, style: TextStyle(color: JphUi.subOf(context))),
         ]),
       );
     }
 
-    final active = _offices.where((o) => o['active'] != false).toList();
+    final isDark = Provider.of<AppController>(context).isDark;
     return RefreshIndicator(
       onRefresh: _loadData,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 32),
         children: [
-          GlassCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Container(
-                  width: 48, height: 48,
-                  decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(14)),
-                  child: Icon(Icons.business, color: AppColors.primary, size: 26),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text('${_company['name'] ?? AppLocalizations.of(context, 'company')}',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                ),
-              ]),
-              if ('${_company['description'] ?? ''}'.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text('${_company['description']}', style: const TextStyle(height: 1.5)),
-              ],
-              const SizedBox(height: 12),
-              _row('العنوان', '${_company['address'] ?? ''}', icon: Icons.place_outlined),
-              _row('التليفون', '${_company['phone'] ?? ''}', icon: Icons.phone_outlined),
-              _row('البريد', '${_company['email'] ?? ''}', icon: Icons.email_outlined),
-              _row('العملة', '${_company['currency'] ?? ''}', icon: Icons.payments_outlined),
-              if (_company['updatedByName'] != null)
-                _row('آخر تعديل', '${_company['updatedByName']} — ${_date(_company['updatedAt'])}', icon: Icons.history_rounded),
-            ]),
-          ),
-          const SizedBox(height: 20),
+          _card(isDark, _identity(isDark)),
+          _contacts(isDark),
+          const SizedBox(height: 10),
+          _card(isDark, _office(isDark)),
           // the company's switch for following the employees during the shift and ringing on an exit without permission
-          if (_canEdit && ApiService.can('settings.manage')) ...[
-            GlassCard(
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _tracking,
-                secondary: Icon(Icons.share_location_rounded, color: _tracking ? Ar.green : Ar.grey),
-                title: const Text('متابعة الموظفين أثناء الشغل', style: TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(
-                  _offices.isEmpty
-                      ? 'حدد مكان المكتب الأول تحت — من غيره مفيش متابعة'
-                      : 'بعد تسجيل الحضور بنتابع مكان الموظف، ولو خرج من حدود المكتب من غير إذن ساعات أو معاينة معتمدة '
-                          'الموبايل بتاعه بيرن، وبيوصل تنبيه لمديره العام والمسؤول الإداري. المتابعة بتقف لوحدها بعد الانصراف. '
-                          'ولكل موظف «التتبع أثناء الشغل» في ملفه.',
-                  style: const TextStyle(height: 1.45),
-                ),
-                onChanged: (v) async {
-                  final r = await ApiService.post({'action': 'set_tracking', 'enabled': v});
-                  if (r['success'] == true) setState(() => _tracking = v);
-                  _snack(r);
-                },
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-          const Text('موقع المكتب وحدوده', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 12),
-          GlassCard(
-            padding: const EdgeInsets.all(8),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: SizedBox(height: 300, child: OfficeMap(offices: active)),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_offices.isEmpty)
-            GlassCard(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text('لسه محددتش مكان المكتب. الموظفين مش هيتتبعوا لحد ما تضيف مكتب.',
-                    textAlign: TextAlign.center, style: TextStyle(color: AppColors.onSurfaceVariantLight)),
-              ),
-            ),
-          ..._offices.map((o) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: GlassCard(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Icon(Icons.apartment_rounded, color: o['active'] == false ? Ar.grey : AppColors.secondary),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text('${o['name']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
-                      if (o['active'] == false) const Text('متوقف', style: TextStyle(color: Ar.grey)),
-                      if (_canEdit) IconButton(icon: const Icon(Icons.edit_location_alt_outlined), onPressed: () => _editOffice(o)),
-                    ]),
-                    _row('الإحداثيات', '${(o['lat'] as num).toStringAsFixed(6)}, ${(o['lng'] as num).toStringAsFixed(6)}'),
-                    if (officePolygon(o) != null)
-                      _row('حدود المكتب', 'مرسومة على الخريطة (${officePolygon(o)!.length} نقط)')
-                    else
-                      _row('حدود المكتب', 'دايرة نصف قطرها ${o['radius_m']} متر'),
-                    _row('واي فاي المكتب', ((o['wifi_networks'] as List?) ?? const []).isEmpty
-                        ? 'مش متسجل'
-                        : ((o['wifi_networks'] as List).map((w) => '${(w as Map)['ssid'] ?? w['bssid']}').toSet().join('، '))),
-                    _row('اسم الـ DDNS', '${o['ddns_host'] ?? ''}'.isEmpty ? 'مش متسجل' : '${o['ddns_host']}'),
-                  ]),
-                ),
-              )),
+          if (_canEdit && ApiService.can('settings.manage')) _card(isDark, [_follow(isDark)]),
+          Center(child: pathSub(isDark, [
+            if ('${_company['currency'] ?? ''}'.isNotEmpty) 'العملة: ${_company['currency']}',
+            if (_company['updatedByName'] != null) 'آخر تعديل: ${_company['updatedByName']} — ${_date(_company['updatedAt'])}',
+          ].join(' · '))),
         ],
       ),
     );
   }
+
+  Widget _card(bool isDark, List<Widget> children) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: Glass.tile(isDark, r: 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
+
+  // ---------------------------------------------------------------------------------------------- the logo and the name
+  List<Widget> _identity(bool isDark) => [
+        FutureBuilder<Uint8List?>(
+          future: _logo,
+          // white in both modes, as the paper it is printed on: a logo with black letters is unreadable on the dark glass
+          builder: (_, s) => Container(
+            height: 118,
+            padding: const EdgeInsets.all(12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.black12)),
+            child: s.connectionState != ConnectionState.done
+                ? const CircularProgressIndicator()
+                : s.data == null
+                    ? const Text('مفيش لوجو لسه — المستندات بتطلع باللوجو الأساسي', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54))
+                    : Image.memory(s.data!, fit: BoxFit.contain, semanticLabel: txs('لوجو الشركة')),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text('بيطلع على كل مستندات الشركة: الإيصالات وبيان الراتب.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
+        const SizedBox(height: 10),
+        Text('${_company['name'] ?? txs('الشركة')}', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
+        if ('${_company['description'] ?? ''}'.isNotEmpty)
+          Text('${_company['description']}', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.5, color: JphUi.sub(isDark))),
+        if (_canEdit) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            FilterTab(isDark: isDark, expand: true, icon: Icons.image_rounded, label: 'غيّر اللوجو', onTap: _changeLogo),
+            const SizedBox(width: 8),
+            FilterTab(isDark: isDark, expand: true, selected: true, icon: Icons.edit_rounded, label: 'عدّل البيانات', onTap: _editCompany),
+          ]),
+        ],
+      ];
+
+  Future<void> _changeLogo() async {
+    final img = await DocLogos.pick(context);
+    if (img == null || !mounted) return;
+    if (await DocLogos.upload(context, '/company/logo', img, ok: 'اتحفظ لوجو الشركة ✅') && mounted) setState(() => _logo = DocLogos.company());
+  }
+
+  /// phone, e-mail, address side by side; what is missing is amber, and a tap opens the form
+  Widget _contacts(bool isDark) {
+    Widget square(IconData icon, String label, Object? value, Color color, {bool ltr = false}) {
+      final v = '${value ?? ''}'.trim(), missing = v.isEmpty, c = missing ? Ar.amber : color;
+      return Expanded(
+        child: InkWell(
+          onTap: _canEdit ? _editCompany : null,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 96),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: c.withValues(alpha: 0.11), borderRadius: BorderRadius.circular(14), border: Border.all(color: c.withValues(alpha: 0.45))),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 21, color: JphUi.ink(isDark, c)),
+              const SizedBox(height: 4),
+              pathSub(isDark, label),
+              Text(
+                missing ? (_canEdit ? 'ناقص — ضيفه' : 'مش متسجل') : v.replaceFirst('@', '\u200B@'), // an address too long for its square breaks at the @
+                textAlign: TextAlign.center,
+                textDirection: ltr && !missing ? TextDirection.ltr : null,
+                style: TextStyle(fontSize: 11.5, height: 1.4, fontWeight: FontWeight.w800, color: missing ? JphUi.ink(isDark, c) : JphUi.text(isDark)),
+              ),
+            ]),
+          ),
+        ),
+      );
+    }
+
+    return IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        square(Icons.phone_rounded, 'التليفون', _company['phone'], PickSquares.colors[6], ltr: true),
+        const SizedBox(width: 8),
+        square(Icons.email_rounded, 'البريد', _company['email'], PickSquares.colors[2], ltr: true),
+        const SizedBox(width: 8),
+        square(Icons.place_rounded, 'العنوان', _company['address'], PickSquares.colors[0]),
+      ]),
+    );
+  }
+
+  // ---------------------------------------------------------------------------------------------- the office
+  /// one office only: added once, then edited
+  List<Widget> _office(bool isDark) => [
+        if (_offices.isEmpty) ...[
+          _officeHead(isDark, 'موقع المكتب', true),
+          const SizedBox(height: 6),
+          pathSub(isDark, 'لسه محددتش مكان المكتب. الموظفين مش هيتتبعوا لحد ما تضيف مكتب.', color: JphUi.ink(isDark, Ar.amber)),
+        ] else
+          for (final (i, o) in _offices.indexed) ...[
+            if (i > 0) const Divider(height: 26),
+            _officeHead(isDark, '${o['name']}', o['active'] != false),
+            const SizedBox(height: 8),
+            ClipRRect(borderRadius: BorderRadius.circular(13), child: SizedBox(height: 230, child: OfficeMap(offices: [o]))),
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              _fact(isDark, Icons.pentagon_outlined, officePolygon(o) != null ? 'الحدود مرسومة: ${officePolygon(o)!.length} نقط' : 'دايرة نصف قطرها ${o['radius_m']} متر', true),
+              _fact(isDark, Icons.wifi_rounded, _wifi(o) ?? 'واي فاي المكتب مش متسجل', _wifi(o) != null),
+              _fact(isDark, Icons.dns_rounded, '${o['ddns_host'] ?? ''}'.isEmpty ? 'الـ DDNS مش متسجل' : 'DDNS: ${o['ddns_host']}', '${o['ddns_host'] ?? ''}'.isNotEmpty),
+              _fact(isDark, Icons.my_location_rounded, '${(o['lat'] as num).toStringAsFixed(6)}, ${(o['lng'] as num).toStringAsFixed(6)}', null),
+            ]),
+            if (_canEdit) ...[const SizedBox(height: 12), _officeButton(isDark, o)],
+          ],
+        if (_offices.isEmpty && _canEdit) ...[const SizedBox(height: 12), _officeButton(isDark, null)],
+      ];
+
+  Widget _officeButton(bool isDark, Map<String, dynamic>? o) => Row(children: [
+        FilterTab(isDark: isDark, expand: true, selected: o == null, icon: o == null ? Icons.add_location_alt_rounded : Icons.edit_location_alt_rounded,
+            label: o == null ? 'تحديد موقع المكتب' : 'تعديل موقع المكتب', onTap: () => _editOffice(o)),
+      ]);
+
+  Widget _officeHead(bool isDark, String name, bool active) => Row(children: [
+        Icon(Icons.apartment_rounded, size: 20, color: active ? JphUi.ink(isDark, Ar.accent) : JphUi.sub(isDark)),
+        const SizedBox(width: 7),
+        Expanded(child: pathText(isDark, name, size: 15, w: FontWeight.w900)),
+        if (!active) pathSub(isDark, 'متوقف'),
+      ]);
+
+  String? _wifi(Map<String, dynamic> o) {
+    final names = ((o['wifi_networks'] as List?) ?? const []).whereType<Map>().map((w) => '${w['ssid'] ?? w['bssid']}').toSet();
+    return names.isEmpty ? null : names.join('، ');
+  }
+
+  /// [set]: true = in place (green), false = missing (amber), null = plain
+  Widget _fact(bool isDark, IconData icon, String text, bool? set) {
+    final c = set == null ? Ar.grey : set ? Ar.green : Ar.amber;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(color: c.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(14)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 14, color: JphUi.ink(isDark, c)),
+        const SizedBox(width: 5),
+        Flexible(child: pathText(isDark, text, size: 11.5, w: FontWeight.w700)),
+      ]),
+    );
+  }
+
+  // ---------------------------------------------------------------------------------------------- the follow-up
+  Widget _follow(bool isDark) => Row(children: [
+        Icon(Icons.share_location_rounded, color: _tracking ? JphUi.ink(isDark, Ar.green) : JphUi.sub(isDark)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            pathText(isDark, 'متابعة الموظفين أثناء الشغل'),
+            pathSub(isDark, _offices.isEmpty ? 'حدد مكان المكتب الأول — من غيره مفيش متابعة' : _tracking ? 'شغالة — بتقف لوحدها بعد الانصراف' : 'مقفولة'),
+          ]),
+        ),
+        IconButton(
+          tooltip: txs('إزاي المتابعة بتشتغل؟'),
+          icon: Icon(Icons.info_outline_rounded, size: 21, color: JphUi.sub(isDark)),
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: const Text('إزاي المتابعة بتشتغل؟'),
+              content: const Text('بعد تسجيل الحضور بنتابع مكان الموظف، ولو خرج من حدود المكتب من غير إذن ساعات أو معاينة معتمدة '
+                  'الموبايل بتاعه بيرن، وبيوصل تنبيه لمديره العام والمسؤول الإداري. المتابعة بتقف لوحدها بعد الانصراف. '
+                  'ولكل موظف «التتبع أثناء الشغل» في ملفه.'),
+              actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('تمام'))],
+            ),
+          ),
+        ),
+        Switch(
+          value: _tracking,
+          activeColor: JphUi.primary(isDark),
+          onChanged: (v) async {
+            final r = await ApiService.post({'action': 'set_tracking', 'enabled': v});
+            if (r['success'] == true && mounted) setState(() => _tracking = v);
+            _snack(r);
+          },
+        ),
+      ]);
 
   String _date(Object? iso) {
     final d = DateTime.tryParse('$iso')?.toLocal();
@@ -329,7 +401,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
                 ? 'دوس على أركان المكتب على الخريطة واحد ورا التاني بالترتيب حوالين المكتب (3 نقط على الأقل). '
                     'الحضور بيتقبل لما موقع الموبايل يكون جوه الحدود ودقة الـ GPS كويسة.'
                 : 'دوس على الخريطة لتحديد مكان المكتب، واكتب نصف قطر الدايرة.',
-            style: TextStyle(color: AppColors.onSurfaceVariantLight, height: 1.4),
+            style: TextStyle(color: JphUi.subOf(context), height: 1.4),
           ),
           const SizedBox(height: 6),
           ClipRRect(
@@ -409,7 +481,7 @@ class _CompanyInfoPageState extends State<CompanyInfoPage> {
           Text('الموبايل اللي متصل بشبكة من دول، أو سامعها بإشارة قوية حتى لو مش متصل، يتحسب جوه المكتب جنب الـ GPS '
               '(مفيد جوه المبنى لما الـ GPS يضعف). وانت جوه المكتب دوس «ضيف شبكات المكتب اللي حواليا» واختار شبكات المكتب كلها '
               '(كل راوتر بيظهر أكتر من مرة: 2.4 و5 جيجا).',
-              style: TextStyle(color: AppColors.onSurfaceVariantLight, height: 1.4)),
+              style: TextStyle(color: JphUi.subOf(context), height: 1.4)),
           for (final w in wifi)
             ListTile(
               dense: true,

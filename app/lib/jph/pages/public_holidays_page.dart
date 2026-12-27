@@ -1109,7 +1109,6 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                   count: _stats['total']?.toString() ?? '0',
                   icon: Icons.event_available_rounded,
                   iconColor: AppColors.primary,
-                  bgColor: isDark ? AppColors.primary.withOpacity(0.2) : AppColors.primary.withOpacity(0.1),
                   isDark: isDark,
                 ),
                 const SizedBox(width: 8),
@@ -1120,7 +1119,6 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                   count: _stats['thisYear']?.toString() ?? '0',
                   icon: Icons.calendar_today_rounded,
                   iconColor: const Color(0xFF7FB4E8),
-                  bgColor: isDark ? const Color(0xFF7FB4E8).withOpacity(0.2) : const Color(0xFFE3F2FD),
                   isDark: isDark,
                 ),
                 const SizedBox(width: 8),
@@ -1131,7 +1129,6 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                   count: _stats['nextYear']?.toString() ?? '0',
                   icon: Icons.calendar_month_rounded,
                   iconColor: const Color(0xFFF7A928),
-                  bgColor: isDark ? const Color(0xFFF7A928).withOpacity(0.2) : const Color(0xFFFFF3E0),
                   isDark: isDark,
                 ),
               ],
@@ -1152,9 +1149,6 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
                       count: entry.value.toString(),
                       icon: _getHolidayTypeIcon(entry.key),
                       iconColor: _getHolidayTypeColor(entry.key),
-                      bgColor: isDark
-                          ? _getHolidayTypeColor(entry.key).withOpacity(0.2)
-                          : _getHolidayTypeColor(entry.key).withOpacity(0.1),
                       isDark: isDark,
                     ),
                   );
@@ -1350,58 +1344,9 @@ class _PublicHolidaysPageState extends State<PublicHolidaysPage> {
     required String count,
     required IconData icon,
     required Color iconColor,
-    required Color bgColor,
     required bool isDark,
-  }) {
-    return Container(
-      width: 120,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 6,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: Glass.tile(isDark, r: 10),
-            child: Icon(icon, color: iconColor, size: 20),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.white70 : Ar.grey.shade700,
-            ),
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 4),
-          Text(
-            count,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              color: iconColor,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
+  }) =>
+      SizedBox(width: 120, child: JphUi.stat(isDark, title, count, icon, iconColor, size: 18));
 
   Widget _buildHolidayCard({
     required Map<String, dynamic> holiday,

@@ -689,8 +689,8 @@ class _BrokeragePageState extends State<BrokeragePage> {
 
   Widget _pill(String t, Color c) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(color: c.withOpacity(0.16), borderRadius: BorderRadius.circular(99)),
-        child: Text(t, style: TextStyle(fontSize: 11.5, color: c, fontWeight: FontWeight.w700)),
+        decoration: BoxDecoration(color: JphUi.wash(c, 0.16), borderRadius: BorderRadius.circular(99)),
+        child: Text(t, style: TextStyle(fontSize: 11.5, color: JphUi.on(c), fontWeight: FontWeight.w700)),
       );
 
   /// ☰ — one listing on one line: its photo, title, address, area and price, its status

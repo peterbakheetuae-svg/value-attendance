@@ -16,6 +16,8 @@ import 'package:jph_real_estate_hr/jph/services/app_controller.dart';
 import 'package:jph_real_estate_hr/jph/services/jph_bridge.dart';
 import 'package:jph_real_estate_hr/jph/pages/settings/gps_policy_page.dart';
 import 'package:jph_real_estate_hr/jph/pages/multi_company/kpi_periods_page.dart';
+import 'package:jph_real_estate_hr/jph/pages/multi_company/kpi_page.dart';
+import 'package:jph_real_estate_hr/jph/widgets/filter_tab.dart';
 
 http.Response _json(Object b, [int s = 200]) => http.Response.bytes(utf8.encode(jsonEncode(b)), s, headers: {'content-type': 'application/json'});
 http.Response _err(int s, String code, String msg, [Map<String, dynamic>? details]) =>
@@ -150,7 +152,7 @@ void main() {
         closedApril = true;
         return _json({'period': '2026-04-01', 'status': 'closed'});
       };
-      await open(tester, KpiPeriodsPage(now: now));
+      await open(tester, KpiPage(months: true, now: now));
       expect(find.text('مايو 2026'), findsOneWidget, reason: 'the last finished month');
       expect(find.text('يونيو 2026'), findsNothing, reason: 'the running month is never offered');
       await tester.tap(find.byKey(const ValueKey('kpi-close-2026-04')));
@@ -159,8 +161,8 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'قفل الشهر'));
       await tester.pump(const Duration(milliseconds: 50));
       // while the request runs, every action button is disabled
-      final other = tester.widget<TextButton>(find.byKey(const ValueKey('kpi-close-2026-05')));
-      expect(other.onPressed, isNull);
+      final other = tester.widget<FilterTab>(find.byKey(const ValueKey('kpi-close-2026-05')));
+      expect(other.onTap, isNull);
       hold!.complete();
       await settle(tester);
       expect(requests.where((r) => r.method == 'POST' && r.url.path == '/kpi/periods/2026-04/close'), hasLength(1));
@@ -177,7 +179,7 @@ void main() {
         closedApril = true; // the other person's close won
         return _err(409, 'conflict', 'الشهر ده مقفول بالفعل', {'reason': 'period_closed'});
       };
-      await open(tester, KpiPeriodsPage(now: now));
+      await open(tester, KpiPage(months: true, now: now));
       await tester.tap(find.byKey(const ValueKey('kpi-close-2026-04')));
       await settle(tester);
       await tester.tap(find.widgetWithText(ElevatedButton, 'قفل الشهر'));
@@ -194,7 +196,7 @@ void main() {
         closedApril = false;
         return _json({'period': '2026-04-01', 'status': 'open'});
       };
-      await open(tester, KpiPeriodsPage(now: now));
+      await open(tester, KpiPage(months: true, now: now));
       await tester.tap(find.byKey(const ValueKey('kpi-reopen-2026-04')));
       await settle(tester);
       await tester.enterText(find.byKey(const ValueKey('kpi-reopen-reason')), 'لا');
@@ -211,7 +213,7 @@ void main() {
     testWidgets('not authorised (server canManage false): status and history only, no buttons', (tester) async {
       closedApril = true;
       handler = (r) => periods(false);
-      await open(tester, KpiPeriodsPage(now: now));
+      await open(tester, KpiPage(months: true, now: now));
       expect(find.textContaining('عرض فقط'), findsOneWidget);
       expect(find.byKey(const ValueKey('kpi-reopen-2026-04')), findsNothing);
       expect(find.byKey(const ValueKey('kpi-close-2026-05')), findsNothing);
@@ -226,7 +228,7 @@ void main() {
         manage = false;
         return _err(403, 'forbidden', 'Only the owner or the administrative officer can do this');
       };
-      await open(tester, KpiPeriodsPage(now: now));
+      await open(tester, KpiPage(months: true, now: now));
       await tester.tap(find.byKey(const ValueKey('kpi-close-2026-04')));
       await settle(tester);
       await tester.tap(find.widgetWithText(ElevatedButton, 'قفل الشهر'));
@@ -234,6 +236,39 @@ void main() {
       expect(find.text('ليس لديك صلاحية لهذا الإجراء'), findsOneWidget);
       expect(find.byKey(const ValueKey('kpi-close-2026-05')), findsNothing);
     });
+
+    testWidgets('looking at the months only (no kpi.config); a reopened month keeps its history', (tester) async {
+      JphBridge.session.permissions = {'kpi.read_team'};
+      handler = (r) => _json({'installed': true, 'canManage': false, 'periods': [
+            {'period': '2026-04-01', 'status': 'open', 'history': [
+              {'action': 'close', 'at': '2026-06-01T10:00:00Z', 'by': 'المالك', 'reason': null},
+              {'action': 'reopen', 'at': '2026-06-02T10:00:00Z', 'by': 'المالك', 'reason': 'تصحيح صفقة'},
+            ]},
+          ]});
+      await open(tester, KpiPage(months: true, now: now));
+      expect(KpiPage.canOpen, isTrue);
+      expect(find.text('مايو 2026'), findsOneWidget);
+      expect(requests.map((r) => r.url.path).toSet(), {'/kpi/periods'});
+      expect(find.textContaining('تصحيح صفقة'), findsOneWidget);
+      expect(find.textContaining('اتقفل •'), findsNothing);
+      await tester.tap(find.text('السجل كله (2)'));
+      await settle(tester);
+      expect(find.textContaining('اتقفل •'), findsOneWidget);
+    });
+
+    for (final (w, scale) in [(320.0, 1.0), (420.0, 1.4), (1200.0, 1.0)]) {
+      testWidgets('the months fit at $w', (tester) async {
+        closedApril = true;
+        handler = (r) => r.url.path == '/kpi/periods' ? periods(true) : _json({'installed': true, 'templates': []});
+        tester.view.physicalSize = Size(w, 1800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(MediaQuery(data: MediaQueryData(size: Size(w, 1800), textScaler: TextScaler.linear(scale)), child: host(KpiPage(months: true, now: now))));
+        await settle(tester);
+        expect(find.byKey(const ValueKey('kpi-reopen-2026-04')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     test('helpers', () {
       expect(kpiClosableMonths(DateTime(2026, 1, 15), count: 2), ['2025-12', '2025-11']);

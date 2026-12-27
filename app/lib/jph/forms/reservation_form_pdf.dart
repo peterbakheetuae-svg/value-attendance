@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:jph_real_estate_hr/jph/widgets/pdf_font.dart';
 import 'package:printing/printing.dart';
 import 'package:jph_real_estate_hr/jph/widgets/app_pdf_preview.dart';
 import 'package:provider/provider.dart';
@@ -20,7 +21,7 @@ class ReservationForm {
   static const company = 'فاليو جروب للتطوير العقاري';
 
   static Future<Uint8List> build(Map<String, dynamic> unit) async {
-    final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
+    final bold = ArabicPdfFont(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     // the project's development company: its name and its logo (the built-in ones when it has none)
     final devName = '${unit['developerName'] ?? ''}'.trim();
     final company = devName.isNotEmpty ? devName : ReservationForm.company;

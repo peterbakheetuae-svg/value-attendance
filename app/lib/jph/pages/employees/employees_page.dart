@@ -813,7 +813,7 @@ class _EmployeesPageState extends State<EmployeesPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(isDark ? 0.2 : 0.1),
+        color: JphUi.wash(color, 0.2),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: color.withOpacity(0.3),
@@ -823,13 +823,13 @@ class _EmployeesPageState extends State<EmployeesPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: color),
+          Icon(icon, size: 14, color: JphUi.on(color)),
           const SizedBox(width: 4),
           Text(
             text,
             style: TextStyle(
               fontSize: 12,
-              color: color,
+              color: JphUi.on(color),
             ),
           ),
         ],

@@ -6,20 +6,34 @@ import '../../theme/app_colors.dart';
 import '../../widgets/app_background.dart';
 import '../../widgets/glass_ui_widgets.dart';
 import '../../widgets/glass_ui.dart';
+import '../../widgets/filter_tab.dart';
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/pick_squares.dart';
+import '../../widgets/side_sheet.dart';
+import '../leads/connection_path.dart' show pathSub, pathText;
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 import '../../widgets/app_search_field.dart';
 
-/// «إعدادات الشركة ← الصلاحيات»: the one place permissions are managed — job-title profiles, individual exceptions,
-/// comparing two profiles and the change history. Everything here is enforced by the server too (it refuses changing
+/// «إعدادات الشركة ← الوظايف والصلاحيات» (one page for both since 2026-12-27, owner): the company's positions — added, renamed,
+/// stopped — with what each may do, individual exceptions, comparing two positions and the change history. Someone who
+/// manages positions but not permissions («positions.manage» alone) sees the positions only. Everything here is enforced by the server too (it refuses changing
 /// your own permissions, granting what you do not hold, and taking the last «إدارة الصلاحيات» away).
 class PermissionsPage extends StatefulWidget {
   const PermissionsPage({super.key});
-  static bool get canOpen => ApiService.can('roles.manage');
+  static bool get canOpen => ApiService.can('positions.manage') || _canGrant;
+  static bool get _canGrant => ApiService.can('roles.manage');
 
   @override
   State<PermissionsPage> createState() => _PermissionsPageState();
 }
+
+const _baseRoles = {
+  'sales_employee': 'موظف مبيعات',
+  'sales_manager': 'مدير مبيعات',
+  'hr_manager': 'موارد بشرية',
+  'accountant': 'محاسب',
+  'manager': 'المدير',
+};
 
 Future<Map<String, dynamic>> _get(String path, [Map<String, String?>? q]) =>
     ApiService.post({'action': 'cash_get', 'path': path, if (q != null) 'query': q});
@@ -39,13 +53,23 @@ class _Perm {
         delegable = m['delegable'] == true;
 }
 
-class _PermissionsPageState extends State<PermissionsPage> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 4, vsync: this);
-  bool _loading = true;
-  String _error = '';
+class _PermissionsPageState extends State<PermissionsPage> {
+  bool _loading = true, _people = false, _canManage = false, _saving = false;
+  String _error = '', _q = '';
   List<Map<String, dynamic>> _modules = [];
   List<_Perm> _perms = [];
-  List<Map<String, dynamic>> _roles = [];
+  List<Map<String, dynamic>> _roles = [], _emps = [];
+
+  /// the position shown, its permissions as they will be saved, the sections opened
+  String? _key;
+  Set<String> _next = {};
+  final Set<String> _open = {};
+
+  Map<String, dynamic>? get _role => _roles.where((r) => r['key'] == _key).firstOrNull;
+  Set<String> _permsOf(Map<String, dynamic>? r) => ((r?['perms'] as List?) ?? const []).map((e) => '$e').toSet();
+  Set<String> get _granted => _next.difference(_permsOf(_role));
+  Set<String> get _revoked => _permsOf(_role).difference(_next);
+  int get _changes => _granted.length + _revoked.length;
 
   @override
   void initState() {
@@ -53,69 +77,373 @@ class _PermissionsPageState extends State<PermissionsPage> with SingleTickerProv
     _load();
   }
 
+  static List<Map<String, dynamic>> _maps(Object? l) => ((l as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final reg = await _get('/permissions/registry');
-    final roles = await _get('/permissions/roles');
+    final grant = PermissionsPage._canGrant;
+    final r = await Future.wait([
+      ApiService.post({'action': 'get_roles'}),
+      if (grant) ...[_get('/permissions/registry'), _get('/permissions/roles'), _get('/permissions/employees')],
+    ]);
     if (!mounted) return;
     setState(() {
       _loading = false;
-      if (reg['success'] != true || roles['success'] != true) {
-        _error = '${reg['message'] ?? roles['message'] ?? ''}';
+      final bad = r.where((x) => x['success'] != true).firstOrNull;
+      if (bad != null) {
+        _error = '${bad['message'] ?? ''}';
         return;
       }
       _error = '';
-      _modules = ((reg['modules'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
-      // only keys this database has (a key waiting for its migration is not offered)
-      _perms = ((reg['permissions'] as List?) ?? const []).whereType<Map>().map(_Perm.new).where((p) => p.available).toList();
-      _roles = ((roles['roles'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+      _canManage = r[0]['canManagePositions'] == true;
+      if (grant) {
+        _modules = _maps(r[1]['modules']);
+        // only keys this database has (a key waiting for its migration is not offered)
+        _perms = _maps(r[1]['permissions']).map(_Perm.new).where((p) => p.available).toList();
+        _emps = _maps(r[3]['employees']);
+      }
+      final locks = {for (final x in grant ? _maps(r[2]['roles']) : const <Map<String, dynamic>>[]) x['key']: x};
+      _roles = [
+        for (final x in _maps(r[0]['roles']))
+          {
+            ...x,
+            'nameAr': x['name_ar'],
+            'employees': x['employee_count'] ?? 0,
+            'perms': locks[x['key']]?['perms'] ?? x['permissions'] ?? const [],
+            'editable': locks[x['key']]?['editable'] == true,
+            'lockedReason': locks[x['key']]?['lockedReason'],
+          },
+      ];
+      if (_role == null) _key = _roles.firstOrNull?['key'] as String?;
+      _next = _permsOf(_role);
     });
   }
 
   String _moduleName(String k) => '${_modules.firstWhere((m) => m['key'] == k, orElse: () => {'nameAr': k})['nameAr']}';
 
-  static const _sections = [
-    ('المسميات الوظيفية', Icons.badge_rounded),
-    ('الموظفين', Icons.people_alt_rounded),
-    ('مقارنة', Icons.compare_arrows_rounded),
-    ('سجل التغييرات', Icons.history_rounded),
-  ];
+  /// leaving changes that were not saved is asked first
+  Future<bool> _mayLeave() async {
+    if (_changes == 0) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('فيه تغييرات ماتحفظتش'),
+        content: Text('غيّرت $_changes صلاحية في «${_role?['nameAr']}» ولسه ماحفظتش. لو كمّلت هتتلغي.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('ارجع')),
+          ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('الغيها')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) setState(() => _next = _permsOf(_role));
+    return ok == true;
+  }
 
-  /// owner 2026-12-15: the sections as the bar of «الخزينة» (whole names; it scrolls when they don't fit)
-  Widget _bar(bool isDark) => AnimatedBuilder(
-        animation: _tabs,
-        builder: (context, _) => JphUi.segmented(isDark, [for (final x in _sections) txs(x.$1)], _tabs.index, (i) => _tabs.animateTo(i)),
-      );
+  Future<void> _pick(String key) async {
+    if (key == _key || !await _mayLeave() || !mounted) return;
+    setState(() {
+      _key = key;
+      _next = _permsOf(_role);
+    });
+  }
+
+  Future<void> _then(VoidCallback f) async {
+    if (await _mayLeave() && mounted) f();
+  }
+
+  void _page(String title, Widget body) => Navigator.push(context, MaterialPageRoute(builder: (_) => _SubPage(title: title, child: body)));
+
+  Future<void> _save() async {
+    final role = _role;
+    if (role == null || _saving) return;
+    final grant = _granted.toList(), revoke = _revoked.toList();
+    final changed = _perms.where((p) => grant.contains(p.key) || revoke.contains(p.key)).toList();
+    if (!await confirmSensitive(changed, 'هتتغير صلاحيات «${role['nameAr']}» لكل موظفيه (${role['employees']}):')) return;
+    setState(() => _saving = true);
+    final r = await _put('/permissions/roles/${role['key']}', {'grant': grant, 'revoke': revoke, 'confirm': true});
+    if (!mounted) return;
+    setState(() => _saving = false);
+    snack(r);
+    if (r['success'] == true) await _load();
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Provider.of<AppController>(context).isDark;
-    final views = TabBarView(controller: _tabs, children: [
-      _RolesTab(state: this),
-      _EmployeesTab(state: this),
-      _CompareTab(state: this),
-      const _AuditTab(),
-    ]);
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
+    final grant = PermissionsPage._canGrant;
+    return PopScope(
+      canPop: _changes == 0,
+      onPopInvokedWithResult: (did, _) async {
+        if (!did && await _mayLeave() && context.mounted) Navigator.pop(context);
+      },
+      child: AppBackground(
+        child: Scaffold(
           backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Text('الصلاحيات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).pop()),
-          actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            title: const Text('الوظايف والصلاحيات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => Navigator.of(context).maybePop()),
+            actions: [
+              if (grant && !_loading && _error.isEmpty) ...[
+                IconButton(tooltip: txs('مقارنة'), icon: const Icon(Icons.compare_arrows_rounded), onPressed: () => _page('مقارنة بين وظيفتين', _CompareTab(state: this))),
+                IconButton(tooltip: txs('سجل التغييرات'), icon: const Icon(Icons.history_rounded), onPressed: () => _page('سجل التغييرات', const _AuditTab())),
+              ],
+              IconButton(tooltip: txs('تحديث'), icon: const Icon(Icons.refresh), onPressed: () => _then(_load)),
+            ],
+          ),
+          body: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error.isNotEmpty
+                  ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error, textAlign: TextAlign.center)))
+                  : Column(children: [
+                      if (grant)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                          child: Row(children: [
+                            FilterTab(isDark: isDark, expand: true, selected: !_people, icon: Icons.work_rounded, label: 'الوظايف', onTap: () => setState(() => _people = false)),
+                            const SizedBox(width: 8),
+                            FilterTab(isDark: isDark, expand: true, selected: _people, icon: Icons.person_rounded, label: 'الموظفين', onTap: () => _then(() => setState(() => _people = true))),
+                          ]),
+                        ),
+                      Expanded(child: _people ? _EmployeesTab(state: this) : ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 32), children: _positions(isDark))),
+                      if (_changes > 0) _saveBar(isDark),
+                    ]),
         ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error.isNotEmpty
-                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error, textAlign: TextAlign.center)))
-                : Column(children: [
-                    Padding(padding: const EdgeInsets.fromLTRB(14, 4, 14, 8), child: _bar(isDark)),
-                    Expanded(child: views),
-                  ]),
       ),
     );
+  }
+
+  Widget _saveBar(bool isDark) => SafeArea(
+        top: false,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+          padding: const EdgeInsets.all(10),
+          decoration: JphUi.box(isDark),
+          child: Row(children: [
+            FilterTab(isDark: isDark, expand: true, selected: true, icon: Icons.check_rounded, label: _saving ? 'لحظة…' : 'احفظ ($_changes)', onTap: _saving ? null : _save),
+            const SizedBox(width: 8),
+            FilterTab(isDark: isDark, icon: Icons.undo_rounded, label: 'تراجع', onTap: _saving ? null : () => setState(() => _next = _permsOf(_role))),
+          ]),
+        ),
+      );
+
+  // ---------------------------------------------------------------------------------------------- the positions
+  List<Widget> _positions(bool isDark) {
+    final role = _role;
+    return [
+      PickSquares(isDark: isDark, minTile: 112, items: [
+        for (final r in _roles)
+          PickSquare('${r['nameAr']}', '${r['employees']} موظف · ${(r['perms'] as List).length} صلاحية', PickSquares.roleIcon(r['key'], r['base_key']),
+              selected: r['key'] == _key, onTap: () => _pick('${r['key']}')),
+        if (_canManage) PickSquare('وظيفة جديدة', '', Icons.add_rounded, color: Ar.grey, onTap: () => _then(() => _editPosition(null))),
+      ]),
+      if (role != null) ...[
+        const SizedBox(height: 3),
+        _head(isDark, role),
+        if (_modules.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          AppSearchField(hint: 'ابحث باسم الصلاحية أو القسم', onChanged: (v) => setState(() => _q = v.trim())),
+          const SizedBox(height: 10),
+          for (final m in _modules) ?_module(isDark, role, m),
+        ],
+      ],
+    ];
+  }
+
+  Color _color(Map<String, dynamic> role) => PickSquares.colorAt(_roles.indexOf(role));
+
+  Widget _head(bool isDark, Map<String, dynamic> role) {
+    final c = _color(role), people = _emps.where((e) => e['roleKey'] == role['key']).toList();
+    final lock = switch (role['lockedReason']) {
+      'owner' => 'المالك عنده كل الصلاحيات دايمًا.',
+      'own_profile' => 'دي وظيفتك: مش ممكن تعدّل صلاحياتك بنفسك.',
+      _ => null,
+    };
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: Glass.tile(isDark, r: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(PickSquares.roleIcon(role['key'], role['base_key']), color: JphUi.ink(isDark, c)),
+          const SizedBox(width: 8),
+          Expanded(child: pathText(isDark, '${role['nameAr']}', size: 16, w: FontWeight.w900)),
+          // a system role is renamed by whoever manages the permissions only (the server's rule)
+          if (_canManage && (role['builtin'] != true || PermissionsPage._canGrant))
+            IconButton(tooltip: txs('تعديل الوظيفة'), icon: Icon(Icons.edit_rounded, size: 20, color: JphUi.ink(isDark, Ar.accent)), onPressed: () => _then(() => _editPosition(role))),
+        ]),
+        pathSub(isDark, [
+          if (_perms.isEmpty) '${(role['perms'] as List).length} صلاحية' else '${_next.length} من ${_perms.length} صلاحية',
+          if (role['base_name_ar'] != null) 'مبنية على ${role['base_name_ar']}',
+          if (_emps.isEmpty) '${role['employees']} موظف',
+        ].join(' · ')),
+        if ('${role['description'] ?? ''}'.isNotEmpty) pathSub(isDark, '${role['description']}'),
+        if (lock != null) pathSub(isDark, lock, color: JphUi.ink(isDark, Ar.amber)),
+        if (_emps.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          if (people.isEmpty)
+            pathSub(isDark, 'مفيش موظفين عليها')
+          else
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final e in people)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(color: c.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(16)),
+                  child: pathText(isDark, '${e['name']}', size: 12, w: FontWeight.w700),
+                ),
+            ]),
+        ],
+      ]),
+    );
+  }
+
+  static const _moduleIcons = {
+    'employees': Icons.badge_rounded, 'attendance': Icons.fingerprint_rounded, 'requests': Icons.event_note_rounded, 'performance': Icons.insights_rounded,
+    'custody': Icons.inventory_2_rounded, 'finance': Icons.payments_rounded, 'cash': Icons.account_balance_wallet_rounded, 'commissions': Icons.percent_rounded,
+    'sales': Icons.apartment_rounded, 'leads': Icons.groups_rounded, 'forms': Icons.description_rounded, 'notifications': Icons.notifications_rounded,
+    'settings': Icons.settings_rounded,
+  };
+
+  /// one section: how much of it the position has; opened, a switch per permission (null: nothing in it matches the search)
+  Widget? _module(bool isDark, Map<String, dynamic> role, Map<String, dynamic> m) {
+    final key = '${m['key']}', all = _perms.where((p) => p.module == key).toList();
+    final shown = _q.isEmpty || '${m['nameAr']}'.contains(_q) ? all : all.where((p) => p.name.contains(_q) || p.desc.contains(_q) || p.key.contains(_q)).toList();
+    if (shown.isEmpty) return null;
+    final n = all.where((p) => _next.contains(p.key)).length, open = _q.isNotEmpty || _open.contains(key);
+    final editable = role['editable'] == true && !_saving;
+    final mine = shown.where((p) => p.delegable).toList(), allOn = mine.every((p) => _next.contains(p.key));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: Glass.tile(isDark, r: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          onTap: () => setState(() => _open.contains(key) ? _open.remove(key) : _open.add(key)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(children: [
+              Row(children: [
+                Icon(_moduleIcons[key] ?? Icons.key_rounded, size: 19, color: n == 0 ? JphUi.sub(isDark) : JphUi.ink(isDark, Ar.accent)),
+                const SizedBox(width: 9),
+                Expanded(child: pathText(isDark, '${m['nameAr']}', size: 13.5, color: n == 0 ? JphUi.sub(isDark) : null)),
+                pathSub(isDark, '$n من ${all.length}'),
+                Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: JphUi.sub(isDark)),
+              ]),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(value: n / all.length, minHeight: 5, color: _color(role), backgroundColor: JphUi.sub(isDark).withValues(alpha: 0.22)),
+              ),
+            ]),
+          ),
+        ),
+        if (open) ...[
+          if (editable && mine.length > 1)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                onPressed: () => setState(() => _next = allOn ? _next.difference(mine.map((p) => p.key).toSet()) : {..._next, ...mine.map((p) => p.key)}),
+                child: Text(allOn ? 'إلغاء كل القسم' : 'تحديد كل القسم'),
+              ),
+            ),
+          for (final p in shown)
+            MergeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Flexible(child: pathText(isDark, p.name, size: 13.5, w: FontWeight.w700)),
+                        if (p.sensitive) const Padding(padding: EdgeInsetsDirectional.only(start: 6), child: Icon(Icons.shield_outlined, size: 15, color: Ar.amber)),
+                      ]),
+                      if (p.desc.isNotEmpty || !p.delegable)
+                        Text([if (p.desc.isNotEmpty) p.desc, if (!p.delegable) 'مش معاك، فمش ممكن تديها'].join(' — '), style: TextStyle(fontSize: 11.5, color: JphUi.sub(isDark))),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Switch(
+                    value: _next.contains(p.key),
+                    activeColor: JphUi.primary(isDark),
+                    onChanged: !editable || !p.delegable ? null : (v) => setState(() => _next = v ? {..._next, p.key} : _next.difference({p.key})),
+                  ),
+                ]),
+              ),
+            ),
+        ],
+      ]),
+    );
+  }
+
+  InputDecoration _input(String label) => JphUi.field(Theme.of(context).brightness == Brightness.dark, label);
+
+  Future<void> _editPosition(Map<String, dynamic>? r) async {
+    final name = TextEditingController(text: '${r?['name_ar'] ?? ''}');
+    final nameEn = TextEditingController(text: '${r?['name_en'] ?? ''}');
+    final desc = TextEditingController(text: '${r?['description'] ?? ''}');
+    String base = 'sales_employee';
+    bool active = r?['active'] != false;
+    final isDark = Provider.of<AppController>(context, listen: false).isDark;
+    await showAppSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, set) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: Container(
+          decoration: BoxDecoration(
+            color: isDark ? Ar.grey.shade900.withOpacity(0.98) : Colors.white.withOpacity(0.98),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Ar.grey.shade400, borderRadius: BorderRadius.circular(2)))),
+              const SizedBox(height: 14),
+              Text(r == null ? 'وظيفة جديدة' : 'تعديل الوظيفة', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              TextField(controller: name, decoration: _input('اسم الوظيفة *')),
+              const SizedBox(height: 10),
+              TextField(controller: nameEn, decoration: _input('الاسم بالإنجليزي')),
+              const SizedBox(height: 10),
+              TextField(controller: desc, maxLines: 2, decoration: _input('وصف مختصر')),
+              const SizedBox(height: 10),
+              if (r == null)
+                DropdownButtonFormField<String>(
+                  value: base,
+                  decoration: _input('بتتبع أي دور في النظام؟ *'),
+                  items: _baseRoles.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
+                  onChanged: (v) => set(() => base = v ?? base),
+                ),
+              if (r != null && r['builtin'] != true)
+                Material(type: MaterialType.transparency, child: SwitchListTile(contentPadding: EdgeInsets.zero, value: active, title: const Text('الوظيفة شغالة'),
+                    subtitle: const Text('لو وقفتها هتختفي من التطبيق كله. لازم مايكونش عليها موظفين.'), onChanged: (v) => set(() => active = v))),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 52,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  onPressed: () async {
+                    if (name.text.trim().length < 2) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('اكتب اسم الوظيفة'), backgroundColor: Ar.red));
+                      return;
+                    }
+                    final res = r == null
+                        ? await ApiService.post({'action': 'add_position', 'nameAr': name.text.trim(), 'nameEn': nameEn.text.trim(), 'baseKey': base, 'description': desc.text.trim()})
+                        : await ApiService.post({'action': 'update_position', 'key': r['key'], 'nameAr': name.text.trim(),
+                            if (nameEn.text.trim().isNotEmpty) 'nameEn': nameEn.text.trim(), 'description': desc.text.trim(),
+                            if (r['builtin'] != true) 'active': active});
+                    snack(res);
+                    if (res['success'] == true && ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('حفظ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16)),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      )),
+    );
+    _load();
   }
 
   void snack(Map<String, dynamic> r) {
@@ -146,7 +474,6 @@ class _PermissionsPageState extends State<PermissionsPage> with SingleTickerProv
   Widget matrix({
     required String query,
     required Widget Function(_Perm p) row,
-    Widget Function(String module, List<_Perm> perms)? groupAction,
   }) {
     final q = query.trim();
     final byModule = <String, List<_Perm>>{};
@@ -170,7 +497,6 @@ class _PermissionsPageState extends State<PermissionsPage> with SingleTickerProv
                 title: Text(_moduleName(m), style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text('${byModule[m]!.length} صلاحية', style: const TextStyle(fontSize: 12)),
                 children: [
-                  if (groupAction != null) groupAction(m, byModule[m]!),
                   ...byModule[m]!.map(row),
                 ],
               ),
@@ -186,117 +512,20 @@ Widget _permTitle(_Perm p) => Row(children: [
       if (p.sensitive) const Padding(padding: EdgeInsetsDirectional.only(start: 6), child: Icon(Icons.shield_outlined, size: 15, color: Ar.amber)),
     ]);
 
-// ------------------------------------------------------------------------------------------------ job-title profiles
-class _RolesTab extends StatelessWidget {
-  final _PermissionsPageState state;
-  const _RolesTab({required this.state});
+/// «مقارنة» / «سجل التغييرات»: opened from the icons at the top
+class _SubPage extends StatelessWidget {
+  final String title;
+  final Widget child;
+  const _SubPage({required this.title, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Provider.of<AppController>(context).isDark;
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
-      const Text('كل مسمى وظيفي له مجموعة صلاحيات؛ أي تغيير فيها بيسري على كل موظفيه من الطلب اللي بعده. '
-          'المالك عنده كل الصلاحيات دايمًا (مسار الاسترداد)، ومش ممكن تعدّل صلاحيات مسماك أنت.',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 10),
-      for (final r in state._roles)
-        Card(
-          color: isDark ? Colors.white10 : Colors.white,
-          child: ListTile(
-            leading: Icon(r['builtin'] == true ? Icons.verified_user_rounded : Icons.work_outline_rounded,
-                color: r['active'] == false ? Ar.grey : AppColors.primary),
-            title: Text('${r['nameAr']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text([
-              if (r['baseNameAr'] != null) 'تتبع: ${r['baseNameAr']}',
-              '${r['employees']} موظف',
-              '${(r['perms'] as List).length} صلاحية',
-              if (r['lockedReason'] == 'owner') 'ثابتة',
-              if (r['lockedReason'] == 'own_profile') 'مسماك (للعرض بس)',
-            ].join(' • ')),
-            trailing: const Icon(Icons.chevron_left_rounded),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _RoleEditor(state: state, role: r))),
-          ),
+  Widget build(BuildContext context) => AppBackground(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0, title: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+          body: child,
         ),
-    ]);
-  }
-}
-
-class _RoleEditor extends StatefulWidget {
-  final _PermissionsPageState state;
-  final Map<String, dynamic> role;
-  const _RoleEditor({required this.state, required this.role});
-  @override
-  State<_RoleEditor> createState() => _RoleEditorState();
-}
-
-class _RoleEditorState extends State<_RoleEditor> {
-  late Set<String> _orig = ((widget.role['perms'] as List?) ?? const []).map((e) => '$e').toSet();
-  late Set<String> _next = {..._orig};
-  bool _editing = false, _saving = false;
-  String _q = '';
-
-  bool get _editable => widget.role['editable'] == true;
-
-  Future<void> _save() async {
-    final grant = _next.difference(_orig).toList(), revoke = _orig.difference(_next).toList();
-    if (grant.isEmpty && revoke.isEmpty) return setState(() => _editing = false);
-    final changed = widget.state._perms.where((p) => grant.contains(p.key) || revoke.contains(p.key)).toList();
-    if (!await widget.state.confirmSensitive(changed, 'هتتغير صلاحيات «${widget.role['nameAr']}» لكل موظفيه (${widget.role['employees']}):')) return;
-    setState(() => _saving = true);
-    final r = await _put('/permissions/roles/${widget.role['key']}', {'grant': grant, 'revoke': revoke, 'confirm': true});
-    if (!mounted) return;
-    setState(() => _saving = false);
-    widget.state.snack(r);
-    if (r['success'] == true) {
-      setState(() { _orig = {..._next}; _editing = false; });
-      widget.state._load();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.state;
-    return AppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent, elevation: 0,
-          title: Text('${widget.role['nameAr']}'),
-          actions: [
-            if (_editable && !_editing) TextButton.icon(onPressed: () => setState(() => _editing = true), icon: const Icon(Icons.edit_outlined), label: const Text('تعديل')),
-            if (_editing) TextButton(onPressed: () => setState(() { _next = {..._orig}; _editing = false; }), child: const Text('إلغاء')),
-            if (_editing) TextButton(onPressed: _saving ? null : _save, child: const Text('حفظ')),
-          ],
-        ),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
-          if (!_editable)
-            Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
-                widget.role['lockedReason'] == 'owner' ? 'صلاحيات المالك ثابتة: عنده كل الصلاحيات دايمًا.' : 'ده مسماك الوظيفي: مش ممكن تعدّل صلاحياتك بنفسك.',
-                style: const TextStyle(color: Ar.amber))),
-          AppSearchField(hint: 'ابحث باسم الصلاحية أو القسم', onChanged: (v) => setState(() => _q = v)),
-          const SizedBox(height: 10),
-          s.matrix(
-            query: _q,
-            groupAction: !_editing ? null : (m, perms) {
-              final mine = perms.where((p) => p.delegable).toList();
-              final all = mine.every((p) => _next.contains(p.key));
-              return Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(
-                onPressed: () => setState(() => all ? _next.removeAll(mine.map((p) => p.key)) : _next.addAll(mine.map((p) => p.key))),
-                child: Text(all ? 'إلغاء كل القسم' : 'تحديد كل القسم'),
-              ));
-            },
-            row: (p) => CheckboxListTile(
-              dense: true, contentPadding: EdgeInsets.zero,
-              value: _next.contains(p.key),
-              title: _permTitle(p),
-              subtitle: Text(p.desc + (p.delegable ? '' : ' — مش معاك، فمش ممكن تديها'), style: const TextStyle(fontSize: 11)),
-              onChanged: !_editing || !p.delegable ? null : (v) => setState(() => v == true ? _next.add(p.key) : _next.remove(p.key)),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
+      );
 }
 
 // ------------------------------------------------------------------------------------------------ individual employees
@@ -504,9 +733,9 @@ class _CompareTabState extends State<_CompareTab> {
           onChanged: on,
         );
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
-      pick(_a, (v) => setState(() => _a = v), 'المسمى الأول'),
+      pick(_a, (v) => setState(() => _a = v), 'الوظيفة الأولى'),
       const SizedBox(height: 10),
-      pick(_b, (v) => setState(() => _b = v), 'المسمى التاني'),
+      pick(_b, (v) => setState(() => _b = v), 'الوظيفة التانية'),
       const SizedBox(height: 12),
       if (_a != null && _b != null) ...[
         Text('مشتركة: ${pa.intersection(pb).length} • في الأول بس: ${pa.difference(pb).length} • في التاني بس: ${pb.difference(pa).length}'),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:jph_real_estate_hr/jph/widgets/pdf_font.dart';
 
 import 'png_image.dart';
 
@@ -54,8 +55,8 @@ class CustodyReceiptTemplate {
       version,
       spec,
       [for (final p in paths) (await ld(p)).buffer.asUint8List()],
-      pw.Font.ttf(await ld(font['arabic'] as String)),
-      pw.Font.ttf(await ld(font['latin'] as String)),
+      ArabicPdfFont(await ld(font['arabic'] as String)),
+      ArabicPdfFont(await ld(font['latin'] as String)),
     );
     return _cache[key] = t;
   }

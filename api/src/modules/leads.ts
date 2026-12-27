@@ -183,6 +183,8 @@ export function shape(l: any, now: Date, pendingMin: number, seesDup = false) {
     // 134: a listed property (إعادة بيع / إيجار) instead of a project
     listing: l.listing_id ? { id: l.listing_id, kind: l.listing_kind, name: l.listing_title ?? '' } : null,
     channel: l.channel_id ? { id: l.channel_id, name: l.channel_name } : null,
+    // 143: «ترشيح من عميل» — the client who recommended this one
+    referredBy: l.referred_by || null,
     campaign: l.campaign_id ? { id: l.campaign_id, name: l.campaign_name } : null,
     cancelReason: l.cancel_reason_id ? { id: l.cancel_reason_id, name: l.cancel_reason_name } : null,
     duplicateOf: l.duplicate_of ? { id: l.duplicate_of, name: l.duplicate_of_name, ...(seesDup ? { owner: l.duplicate_of_owner ?? null } : {}) } : null,
@@ -196,6 +198,13 @@ export function shape(l: any, now: Date, pendingMin: number, seesDup = false) {
 export async function pendingMinutes(q: Q): Promise<number> {
   const s = await one(q, `SELECT lead_pending_minutes FROM company_settings LIMIT 1`);
   return n(s?.lead_pending_minutes) || 25;
+}
+
+/** 143: the client who recommended this one («بواسطة»); null: none. Before 143 a name cannot be stored → 409, never lost silently */
+async function readReferredBy(q: Q, b: Record<string, unknown>): Promise<string | null> {
+  const v = (str(b, 'referredBy', { optional: true, max: 120 }) ?? '').trim() || null;
+  if (v && !await hasColumn(q, 'leads', 'referred_by')) throw new AppError('conflict', 'اسم المرشّح محتاج تحديث 143 للقاعدة', { reason: 'migration_143_missing' });
+  return v;
 }
 
 /** a campaign's channels: channel_ids (130) or else its single channel_id */
@@ -466,6 +475,8 @@ export const leadsModule: Module = (r, { db, clock }) => {
     };
     const activity = qs.get('activity') ?? '';
     if (ACTIVITY[activity]) add(ACTIVITY[activity], now);
+    // «لوحة التسويق» → the leads nobody classified yet (of its days: from / to above)
+    if (activity === 'unreviewed') base.push(`l.quality = 'unreviewed'`);
     const search = (qs.get('q') ?? '').trim();
     if (search) {
       const digits = phoneNorm(search);
@@ -547,6 +558,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       // 134: a listed property (إعادة بيع / إيجار) instead of a project
       const listing = await pickListing(q, b.listingId);
       if (listing) x.projectId = null;
+      const referredBy = await readReferredBy(q, b);
       // «هيتحدد بعد المكالمة»: the project is set later, from the lead
       if (!x.projectId && !listing && b.projectLater !== true) throw invalid('اختار المشروع', { field: 'projectId' });
       x.projectPending = !x.projectId && !listing && b.projectLater === true;
@@ -562,6 +574,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
         else if (!canDistribute(a)) to = a.id;
       } else to = a.id;
       const res = await insertLead(q, a, x, to, now, 'create', pool, { confirmedRepeat: !!dup });
+      if (referredBy) await q.query(`UPDATE leads SET referred_by = $2 WHERE id = $1`, [res.lead.id, referredBy]);
       if (listing) {
         await q.query(`UPDATE leads SET listing_id = $2, listing_kind = $3, listing_title = $4 WHERE id = $1`, [res.lead.id, listing.id, listing.kind, listing.title]);
       }
@@ -743,6 +756,47 @@ export const leadsModule: Module = (r, { db, clock }) => {
   //   move_fresh         — it disappears from the original's salesman and stays with the new one as a fresh lead
   //                        (the original's history is kept in the audit log only)
   // Who: whoever may know who has the original (المالك / المدير العام / مدير المبيعات / المسؤول الإداري).
+  // Both leads side by side for that decision: when each was added, how far it got, everything done on it and by whom.
+  // (not GET /leads/:id twice: that one writes «فتح صفحة العميل», and a team's manager may not open the other team's lead)
+  r.get('/leads/:id/duplicate-review', async (req) => {
+    const a = await auth(req);
+    if (!isUuid(req.params.id)) throw notFound();
+    if (!await seesDuplicates(db, a.id)) throw forbidden();
+    const [rep] = (await db.query(`${LIST_SELECT} WHERE l.id = $1`, [req.params.id])).rows;
+    if (!rep) throw notFound();
+    if (!rep.duplicate_of) throw invalid('الليد ده مش مكرر (أو اتقرر خلاص)', { reason: 'not_duplicate' });
+    const [orig] = (await db.query(`${LIST_SELECT} WHERE l.id = $1`, [rep.duplicate_of])).rows;
+    if (!orig) throw notFound();
+    const ids = [orig.id, rep.id];
+    const [acts, owners, units, stages, pend] = await Promise.all([
+      db.query(`SELECT x.*, e.full_name AS by_name FROM lead_actions x LEFT JOIN employees e ON e.id = x.by_id
+                 WHERE x.lead_id = ANY($1::uuid[]) AND x.parent_id IS NULL ORDER BY x.created_at DESC`, [ids]),
+      db.query(`SELECT g.lead_id, g.data FROM lead_logs g WHERE g.lead_id = ANY($1::uuid[]) AND g.kind = 'assign' ORDER BY g.created_at`, [ids]),
+      db.query(`SELECT lead_id, count(*)::int AS n FROM ex_units WHERE lead_id = ANY($1::uuid[]) AND status <> 'cancelled' GROUP BY lead_id`, [ids]),
+      stagesOf(db), pendingMinutes(db),
+    ]);
+    const stNames = new Map(stages.map((x) => [x.key as string, x.name_ar as string]));
+    const was = owners.rows.map((g) => ({ lead: g.lead_id, id: g.data?.from })).filter((x) => typeof x.id === 'string' && isUuid(x.id));
+    const names = new Map<string, string>(was.length ? (await db.query(`SELECT id, full_name FROM employees WHERE id = ANY($1::uuid[])`, [was.map((x) => x.id)])).rows
+      .map((e) => [e.id, e.full_name]) : []);
+    const now = clock();
+    const side = (l: any) => {
+      const mine = acts.rows.filter((x) => x.lead_id === l.id);
+      // the history brought from the old system says it in the comment only
+      const missed = (x: any) => x.answered === false || /^\s*no answer\s*$/i.test(x.comment ?? '');
+      const others = new Map<string, string>();
+      for (const x of was) if (x.lead === l.id && names.has(x.id)) others.set(x.id, names.get(x.id)!);
+      for (const x of [...mine].reverse()) if (x.by_id && x.by_name) others.set(x.by_id, x.by_name);
+      others.delete(l.assigned_to);
+      return {
+        lead: shape(l, now, pend), others: [...others.values()], units: units.rows.find((u) => u.lead_id === l.id)?.n ?? 0, missed: mine.filter(missed).length,
+        actions: mine.map((x) => ({ id: x.id, stage: x.stage, stageAr: x.stage ? (stNames.get(x.stage) ?? STAGE_AR[x.stage as Stage] ?? x.stage) : null,
+          missed: missed(x), comment: x.comment, nextAt: iso(x.next_at), byId: x.by_id, byName: x.by_name ?? 'النظام', at: iso(x.created_at) })),
+      };
+    };
+    return ok({ old: side(orig), new: side(rep) });
+  });
+
   r.post('/leads/:id/duplicate-resolve', async (req) => {
     const a = await auth(req);
     if (!isUuid(req.params.id)) throw notFound();
@@ -1410,7 +1464,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
         const extras = Array.isArray(b.extraPhones) ? b.extraPhones.filter((x): x is string => typeof x === 'string' && phoneNorm(x).length >= 7).slice(0, 5) : [];
         put('extra_phones', extras.map((x) => x.trim()), 'extraPhones');
       }
-      if (b.phone !== undefined || b.channelId !== undefined || b.campaignId !== undefined) {
+      if (b.phone !== undefined || b.channelId !== undefined || b.campaignId !== undefined || b.referredBy !== undefined) {
         if (!canDistribute(a)) throw forbidden('رقم العميل ومصدره بيعدّلهم موزّع الليدز بس');
         if (b.phone !== undefined) {
           const phone = str(b, 'phone', { min: 5, max: 30 })!;
@@ -1419,6 +1473,10 @@ export const leadsModule: Module = (r, { db, clock }) => {
         }
         if (b.channelId !== undefined) put('channel_id', await ref(q, 'lead_channels', b.channelId, 'channelId', 'اختار القناة'), 'channelId');
         if (b.campaignId !== undefined) put('campaign_id', await ref(q, 'lead_campaigns', b.campaignId, 'campaignId', 'اختار الحملة'), 'campaignId');
+        if (b.referredBy !== undefined) {
+          const by = await readReferredBy(q, b);
+          if (by !== (l.referred_by ?? null)) put('referred_by', by, 'referredBy');
+        }
       }
       if (!set.length) return;
       vals.push(now);

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Text;
-import 'package:url_launcher/url_launcher.dart';
 import 'permissions_page.dart';
 import '../../../core/app_updater.dart';
 import '../cash/cashbox_hub_page.dart';
@@ -21,6 +20,7 @@ import '../../services/app_controller.dart';
 import '../../services/update_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../widgets/app_background.dart';
+import '../../widgets/app_downloads.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/glass_bottom_nav.dart';
 import '../../widgets/settings/settings_tile.dart';
@@ -44,12 +44,8 @@ import '../leave_summary.dart';
 import '../advance_request_page.dart';
 import '../public_holidays_page.dart'; // إضافة
 import '../multi_company/company_info_page.dart';
-import '../multi_company/company_logo_page.dart';
-import '../multi_company/positions_page.dart';
 import 'late_rules_page.dart';
 import 'gps_policy_page.dart';
-import '../multi_company/kpi_periods_page.dart';
-import '../multi_company/kpi_templates_page.dart';
 import '../multi_company/kpi_page.dart';
 import '../multi_company/platform_dashboard_page.dart';
 import '../../widgets/app_nav.dart';
@@ -372,25 +368,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       const SizedBox(height: 14),
                     ],
 
-                    // KPI
-                    if (ApiService.can('kpi.config') || ApiService.can('kpi.read_all') || ApiService.can('kpi.read_team')) ...[
-                    SettingsTile(
-                      title: AppLocalizations.of(context, 'kpi_definitions'),
-                      icon: Icons.insights,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const KpiPage(),
-                          ),
-                        );
-                      },
-                    ),
-
-                    const SizedBox(height: 14),
-                    ],
-
-
                     // Platform Dashboard (only for Platform Owners)
                     if (appController.isPlatformOwner) ...[
                       SettingsTile(
@@ -584,25 +561,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         margin: const EdgeInsets.symmetric(vertical: 7),
                         padding: const EdgeInsets.all(12),
                         decoration: Glass.panel(appController.isDark, r: 18),
-                        child: Row(children: [
-                          Expanded(
-                            child: _DownloadButton(
-                              label: 'تنزيل APK',
-                              icon: const Icon(Icons.android_rounded, color: Colors.white, size: 24),
-                              color: const Color(0xFF3DDC84),
-                              url: _androidApkUrl,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _DownloadButton(
-                              label: 'تنزيل EXE',
-                              icon: const _WindowsLogo(size: 20, color: Colors.white),
-                              color: const Color(0xFF0078D4),
-                              url: _windowsSetupUrl,
-                            ),
-                          ),
-                        ]),
+                        child: const AppDownloads(),
                       )
                     else
                     Container(
@@ -746,19 +705,12 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   List<(String, IconData, Widget Function())> _companyItems() => [
-        if (ApiService.can('settings.manage')) ('معلومات الشركة', Icons.business, () => const CompanyInfoPage()),
-        if (PermissionsPage.canOpen) ('الصلاحيات', Icons.admin_panel_settings_rounded, () => const PermissionsPage()),
-        if (ApiService.can('positions.manage') || ApiService.can('roles.manage'))
-          ('المسميات الوظيفية', Icons.work_outline_rounded, () => const PositionsPage()),
+        if (CompanyInfoPage.canOpen) ('معلومات الشركة', Icons.business, () => const CompanyInfoPage()),
+        if (PermissionsPage.canOpen) ('الوظايف والصلاحيات', Icons.admin_panel_settings_rounded, () => const PermissionsPage()),
         if (ApiService.can('settings.manage')) ('خصم التأخير', Icons.timer_off_outlined, () => const LateRulesPage()),
         if (ApiService.ownerOrAdminOfficer || ApiService.can('settings.manage') || ApiService.can('attendance.config'))
           ('سياسة موقع الحضور', Icons.gps_fixed_rounded, () => const GpsPolicyPage()),
-        if (ApiService.ownerOrAdminOfficer || ApiService.can('kpi.config') || ApiService.can('kpi.read_all') || ApiService.can('kpi.read_team'))
-          ('قفل شهور الـ KPI', Icons.event_available_rounded, () => const KpiPeriodsPage()),
-        if (ApiService.can('kpi.config'))
-          ('قوالب الـ KPI حسب الوظيفة', Icons.view_list_rounded, () => const KpiTemplatesPage()),
-        if (ApiService.can('settings.manage') || ApiService.can('attendance.config'))
-          ('لوجو الشركة', Icons.verified_rounded, () => const CompanyLogoPage()),
+        if (KpiPage.canOpen) ('KPI', Icons.insights_rounded, () => const KpiPage()),
         if (ApiService.can('attendance.config'))
           ('العطلات الرسمية', Icons.event_note, () => PublicHolidaysPage(uid: widget.uid, name: widget.name, role: widget.role)),
       ];
@@ -907,61 +859,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// the fixed download links the site serves (app/deploy/hostinger: the latest APK, the latest Windows installer)
-const _androidApkUrl = 'https://jaurea.com/valunivo/android/valunivo.apk';
-const _windowsSetupUrl = 'https://jaurea.com/valunivo/windows/VALUNIVO-Setup.exe';
-
-/// one download button of the web app's settings (an icon and a label on the platform's colour)
-class _DownloadButton extends StatelessWidget {
-  final String label, url;
-  final Widget icon;
-  final Color color;
-  const _DownloadButton({required this.label, required this.icon, required this.color, required this.url});
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 52,
-        child: ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          onPressed: () => launchUrl(Uri.parse(url), webOnlyWindowName: '_blank'),
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-            icon,
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(label, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Colors.white)),
-            ),
-          ]),
-        ),
-      );
-}
-
-/// the Windows mark: four panes
-class _WindowsLogo extends StatelessWidget {
-  final double size;
-  final Color color;
-  const _WindowsLogo({required this.size, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final gap = size * 0.08, pane = (size - gap) / 2;
-    Widget p() => Container(width: pane, height: pane, color: color);
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [p(), p()]),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [p(), p()]),
-      ]),
     );
   }
 }

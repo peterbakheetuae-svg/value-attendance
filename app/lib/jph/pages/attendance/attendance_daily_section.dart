@@ -3,6 +3,7 @@ import '../../theme/app_colors.dart';
 import '../../widgets/glass_ui.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 import '../../l10n/app_localizations.dart'; // 🔥 استيراد الترجمة
+import '../../widgets/jph_form_ui.dart';
 
 
 class DailySection extends StatelessWidget {
@@ -232,7 +233,7 @@ class DailyInfoRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        color: bgColor,
+        color: isDark ? bgColor : JphUi.statFill(false, iconColor),
         border: Border.all(
           color: iconColor.withOpacity(0.3),
           width: 1,
@@ -244,7 +245,7 @@ class DailyInfoRow extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: Glass.tile(isDark, r: 12),
-            child: Icon(icon, color: iconColor, size: 22),
+            child: Icon(icon, color: JphUi.ink(isDark, iconColor), size: 22),
           ),
           const SizedBox(width: 12),
           Expanded(

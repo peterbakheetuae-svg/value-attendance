@@ -338,7 +338,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
   r.get('/leads/permissions', async (req) => {
     const a = await auth(req);
     if (!has(a, 'roles.manage')) throw forbidden('صلاحيات الأدوار للمالك بس');
-    const roles = await db.query(`SELECT key, name_ar, name_en, rank, builtin, base_key FROM roles WHERE key <> 'owner' ORDER BY rank DESC, name_ar`);
+    const roles = await db.query(`SELECT key, name_ar, name_en, rank, builtin, base_key FROM roles WHERE key <> 'owner' AND active ORDER BY rank DESC, name_ar`);
     const grants = await db.query(`SELECT role_key, perm_key FROM role_permissions WHERE perm_key LIKE 'leads.%' OR perm_key LIKE 'deals.%'`);
     const people = await db.query(`
       SELECT e.id, e.full_name, e.code, COALESCE(p.name_ar, r.name_ar) AS role_name, COALESCE(e.position_key, e.role_key) AS role_key

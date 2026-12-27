@@ -61,3 +61,24 @@ test('the editor offers the fields; a template with them prints the values', asy
   assert.equal(p.status, 200, JSON.stringify(p.body));
   assert.ok(p.body.html.replace(/<[^>]+>/g, '').includes('المشروع: برج النخيل'));
 });
+
+test('143 «ترشيح من عميل»: who recommended him is kept with the lead and printed beside the channel', async () => {
+  const ch = (await h.db.query(`SELECT id FROM lead_channels WHERE name = 'ترشيح من عميل'`)).rows[0].id;
+  const pid = (await h.db.query(`SELECT id FROM commission_projects LIMIT 1`)).rows[0].id;
+  const r = await h.call(c.t.owner, 'POST', '/leads', { fullName: 'سمير', phone: '01055555555', projectId: pid, channelId: ch, referredBy: ' محمد البيه ' });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const id = r.body.lead.id;
+  assert.equal((await h.call(c.t.owner, 'GET', `/leads/${id}`)).body.lead.referredBy, 'محمد البيه');
+  const f = await save(c.t.owner, '01055555555', { leadId: id });
+  assert.equal((await leadOf(c.t.owner, f)).lead_channel, 'ترشيح من عميل بواسطة محمد البيه');
+  // the source is the distributor's to change; another channel takes the name away
+  await h.db.query(`UPDATE leads SET assigned_to = $1 WHERE id = $2`, [c.ids.e1, id]);
+  assert.equal((await h.call(c.t.e1, 'PATCH', `/leads/${id}`, { referredBy: 'غيره' })).status, 403);
+  assert.equal((await h.call(c.t.owner, 'PATCH', `/leads/${id}`, { referredBy: '' })).body.lead.referredBy, null);
+  assert.equal((await leadOf(c.t.owner, f)).lead_channel, 'ترشيح من عميل');
+  // before 143: a lead without a name is added as ever; a name is refused, not lost
+  await h.db.query(`ALTER TABLE leads DROP COLUMN referred_by`);
+  assert.equal((await h.call(c.t.owner, 'POST', '/leads', { fullName: 'سامي', phone: '01055555556', projectId: pid, channelId: ch, referredBy: '' })).status, 201);
+  assert.equal((await h.call(c.t.owner, 'PATCH', `/leads/${id}`, { referredBy: '', notes: 'x' })).status, 200);
+  assert.equal((await h.call(c.t.owner, 'POST', '/leads', { fullName: 'سامح', phone: '01055555557', projectId: pid, channelId: ch, referredBy: 'علي' })).body.error.details.reason, 'migration_143_missing');
+});

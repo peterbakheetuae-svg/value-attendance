@@ -1,6 +1,7 @@
 //login_page.dart
 import '../partner/partner_home.dart';
 import '../../widgets/app_nav.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Text;
 import '../../../pages/change_password_page.dart';
 import '../../services/jph_bridge.dart';
@@ -16,6 +17,7 @@ import '../dashboard_employers/dashboard_page.dart';     // لوحة أصحاب 
 import '../dashboard_employees/dashboard_page_team.dart'; // لوحة الموظفين
 import '../../widgets/glass_ui_widgets.dart';
 import '../../widgets/app_background.dart';
+import '../../widgets/app_downloads.dart';
 import '../../widgets/primary_button.dart';
 import 'forgot_password_page.dart';
 import '../../widgets/glass_ui.dart';
@@ -23,7 +25,9 @@ import '../attendance/attendance_report_page.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  /// the installers' buttons — on the web app only
+  final bool downloads;
+  const LoginPage({super.key, this.downloads = kIsWeb});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -401,7 +405,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                             _buildLoginForm(textColor, subduedTextColor),
                             const SizedBox(height: 16),
                             _buildForgotPasswordAndRegister(subduedTextColor),
-                            const SizedBox(height: 0),
+                            if (widget.downloads) const Padding(padding: EdgeInsets.fromLTRB(0, 10, 0, 20), child: AppDownloads()),
                             _buildFooter(subduedTextColor),
                           ],
                         ),
@@ -461,13 +465,16 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   }
 
   Widget _buildHeader(Color textColor) {
+    // a laptop's short browser window: a smaller logo, so the download buttons are in sight without a scroll
+    final screen = MediaQuery.sizeOf(context);
+    final logo = widget.downloads && screen.width > 600 ? (screen.height - 548).clamp(96.0, 192.0) : 192.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Center(
           child: Container(
-            width: 192,
-            height: 192,
+            width: logo,
+            height: logo,
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(0)),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(0),
