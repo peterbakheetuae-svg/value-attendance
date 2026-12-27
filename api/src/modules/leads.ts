@@ -9,6 +9,7 @@ import { adminOfficerSql, audit, authenticate, has, teamMemberIds, type Actor } 
 import type { Req } from '../http/router.ts';
 import { notify } from './notify.ts';
 import { defineCommand } from '../split/commands.ts';
+import { dropWanted, pushWanted } from './wanted.ts';
 import { foreign, pinTo, splitMark } from '../split/outbox.ts';
 import { jobsInstalled, markDue } from '../split/jobs.ts';
 import { refreshClientInDrafts } from './project-forms.ts';
@@ -305,6 +306,7 @@ async function moveWhatsApp(q: Q, fromId: string, intoId: string) {
 async function mergeLead(q: Q, fromId: string, intoId: string) {
   await moveWhatsApp(q, fromId, intoId);
   await q.query(`DELETE FROM lead_referrals f WHERE f.lead_id = $1 AND EXISTS (SELECT 1 FROM lead_referrals t WHERE t.lead_id = $2 AND t.employee_id = f.employee_id)`, [fromId, intoId]);
+  if (await one(q, `SELECT 1 FROM lead_requests WHERE lead_id = $1`, [intoId])) await dropWanted(q, fromId);
   await q.query(`DELETE FROM lead_requests WHERE lead_id = $1 AND EXISTS (SELECT 1 FROM lead_requests WHERE lead_id = $2)`, [fromId, intoId]);
   for (const t of ['lead_actions', 'lead_attachments', 'lead_checkins', 'lead_logs', 'lead_referrals', 'lead_requests', 'lead_whatsapp', 'tasks', 'deals'])
     await q.query(`UPDATE ${t} SET lead_id = $2 WHERE lead_id = $1`, [fromId, intoId]);
@@ -649,6 +651,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
           last_action_at = $3, last_action_by = $5, last_comment = $6, no_answer_count = no_answer_count + CASE WHEN $7 THEN 0 ELSE 1 END,
           cancel_reason_id = $8, updated_at = $3 WHERE id = $1`,
         [l.id, stage, now, nextAt, a.id, comment.slice(0, 300), answered, reasonId]);
+      await pushWanted(q, [l.id]);
       if (l.assigned_to && l.assigned_to !== a.id) {
         await notify(q, { to: l.assigned_to, type: 'lead_comment', title: `${a.fullName} علّق على عميلك ${l.full_name}`, body: comment.slice(0, 120),
           entity: 'lead', entityId: l.id, dedupeKey: `lead:action:${x.id}` });
@@ -843,6 +846,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       await q.query(`DELETE FROM lead_checkins WHERE lead_id = $1`, [orig.id]);
       await q.query(`DELETE FROM lead_logs WHERE lead_id = $1`, [orig.id]);
       await q.query(`DELETE FROM lead_referrals WHERE lead_id = $1`, [orig.id]);
+      await dropWanted(q, orig.id);
       await q.query(`DELETE FROM lead_requests WHERE lead_id = $1`, [orig.id]);
       await moveWhatsApp(q, orig.id, rep.id);
       await q.query(`DELETE FROM lead_whatsapp WHERE lead_id = $1`, [orig.id]);
@@ -1643,6 +1647,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
  *  - a task whose time came rings its person
  */
 export async function leadsSweep(q: Q, now: Date) {
+  await pushWanted(q, null);   // a request whose lead ended or came back in a way that did not tell Value Aqar at once
   const due = await q.query(`
     SELECT l.id, l.full_name, l.stage, l.assigned_to, l.next_at, st.name_ar AS stage_name, COALESCE(st.alert_minutes, 0) AS alert FROM leads l
       LEFT JOIN lead_stages st ON st.key = l.stage
@@ -1739,6 +1744,7 @@ const leadUnitEvent = defineCommand<{ unitId: string; event: 'reserved' | 'depos
   await q.query(`UPDATE leads SET stage = $2, stage_changed_at = CASE WHEN stage = $2 THEN stage_changed_at ELSE $3 END, next_at = $4, reminded_at = NULL,
       last_action_at = $3, last_action_by = COALESCE($5, last_action_by), last_comment = $6, updated_at = $3 WHERE id = $1`,
     [l.id, stage, now, next, byId, text2]);
+  await pushWanted(q, [l.id]);
 });
 
 /** the reservation form asks for a lead: may this person reserve for it? (its salesman / his manager / the distributor) */
