@@ -6,7 +6,7 @@ import '../../widgets/jph_form_ui.dart';
 import '../../widgets/lead_client_picker.dart';
 import 'leads_api.dart';
 
-/// What a client is looking for — one request per client, the same one on his page («طلبات المشتري») and in «مطلوب» of the
+/// What a client is looking for — the same request on his page («طلبات المشتري») and in «مطلوب» of the
 /// projects page (server: lead_requests, 144).
 const requestPurposes = {'buy': 'شراء', 'rent': 'إيجار', 'summer': 'مصيف'};
 Color requestColor(Object? purpose) => switch (purpose) { 'rent' => Ar.info, 'summer' => Ar.amber, _ => Ar.green };
@@ -94,7 +94,7 @@ Future<bool> editBuyerRequest(BuildContext context, bool isDark, {Map<String, dy
     final r = await lpost('/leads/${madeLead ?? client!['id']}/request', {
       'purpose': purpose, 'unitType': type.text.trim(), 'place': place.text.trim(), 'projectId': pid, 'floor': floor.text.trim(),
       'minArea': n(minA), 'maxArea': n(maxA), 'maxPrice': n(price), 'payment': purpose == 'buy' ? payment : 'any', 'notes': notes.text.trim(),
-      if (lead == null) 'fromTab': true,
+      if (lead == null) 'fromTab': true else if (rq?['id'] != null) 'id': rq!['id'],
     }, ok: tr('اتحفظ الطلب ✅'));
     if (context.mounted) JphUi.toast(context, r);
     return r['success'] == true;
@@ -102,8 +102,8 @@ Future<bool> editBuyerRequest(BuildContext context, bool isDark, {Map<String, dy
 }
 
 /// «اقفل الطلب» / «افتحه تاني»
-Future<bool> setRequestOpen(BuildContext context, Object? leadId, bool open) async {
-  final r = await lpost('/leads/$leadId/request/status', {'open': open}, ok: open ? tr('الطلب اتفتح تاني ✅') : tr('الطلب اتقفل ✅'));
+Future<bool> setRequestOpen(BuildContext context, Object? leadId, bool open, {Object? id}) async {
+  final r = await lpost('/leads/$leadId/request/status', {'open': open, if (id != null) 'id': id}, ok: open ? tr('الطلب اتفتح تاني ✅') : tr('الطلب اتقفل ✅'));
   if (context.mounted) JphUi.toast(context, r);
   return r['success'] == true;
 }

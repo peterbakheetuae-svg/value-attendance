@@ -9,7 +9,7 @@ import { assertDelegable, assertNotOwnProfile } from '../auth/permission-admin.t
 import type { Req } from '../http/router.ts';
 import { notify } from './notify.ts';
 import { deliverLead, onlineAmong } from './lead_routing.ts';
-import { pushWanted } from './wanted.ts';
+import { announceWanted, ENDED_SQL, pushWanted } from './wanted.ts';
 import { isHeic, readFileBytes, signedFileLink, storeFile, unsupportedFile } from '../lib/files.ts';
 import {
   anyLeads, assignable, canAll, canConfig, canDistribute, canSee, canTeam, canWork, insertLead, log, OPEN_SQL, phoneNorm, readLead, ref,
@@ -231,18 +231,23 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
       price: u.price == null ? null : r2(n(u.price)), projectId: u.project_id, projectName: u.project_name }));
   }
 
+  /** the request a client's page shows (one asked for by its id, else the open one, the newest first) */
+  const requestOf = (q: Q, leadId: string, id: unknown = null) => one(q, `SELECT r.*, p.name AS project_name FROM lead_requests r
+      LEFT JOIN commission_projects p ON p.id = r.project_id WHERE r.lead_id = $1 AND ($2::uuid IS NULL OR r.public_id = $2)
+      ORDER BY r.closed_at IS NOT NULL, r.created_at DESC LIMIT 1`, [leadId, typeof id === 'string' && isUuid(id) ? id : null]);
+
   r.get('/leads/:id/extra', async (req) => {
     const a = await auth(req);
     const l = await workLead(db, a, req.params.id, 'see');
     const [files, rq, checkins] = await Promise.all([
       db.query(`SELECT f.id, f.file_name, f.mime, f.size_bytes, f.created_at, e.full_name AS by_name
                   FROM lead_attachments f LEFT JOIN employees e ON e.id = f.by_id WHERE f.lead_id = $1 ORDER BY f.created_at DESC`, [l.id]),
-      one(db, `SELECT r.*, p.name AS project_name FROM lead_requests r LEFT JOIN commission_projects p ON p.id = r.project_id WHERE r.lead_id = $1`, [l.id]),
+      requestOf(db, l.id),
       db.query(`SELECT c.*, e.full_name FROM lead_checkins c JOIN employees e ON e.id = c.employee_id WHERE c.lead_id = $1 ORDER BY c.created_at DESC`, [l.id]),
     ]);
     return ok({
       attachments: files.rows.map((f) => ({ id: f.id, fileName: f.file_name, mime: f.mime, size: f.size_bytes, at: iso(f.created_at), byName: f.by_name })),
-      request: rq ? { projectId: rq.project_id, projectName: rq.project_name, unitType: rq.unit_type, floor: rq.floor,
+      request: rq ? { id: rq.public_id, projectId: rq.project_id, projectName: rq.project_name, unitType: rq.unit_type, floor: rq.floor,
         minArea: rq.min_area == null ? null : n(rq.min_area), maxArea: rq.max_area == null ? null : n(rq.max_area),
         maxPrice: rq.max_price == null ? null : n(rq.max_price), payment: rq.payment, notes: rq.notes, purpose: rq.purpose, place: rq.place, closed: !!rq.closed_at } : null,
       matches: await matches(db, rq),
@@ -423,20 +428,25 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
       source: b.fromTab === true ? 'tab' : 'lead',   // kept from the first time it was written
     };
     if (x.minArea && x.maxArea && x.maxArea < x.minArea) throw invalid('أقصى مساحة أقل من أقل مساحة', { field: 'maxArea' });
-    await db.tx(async (q) => {
-      await q.query(`INSERT INTO lead_requests (lead_id, project_id, unit_type, floor, min_area, max_area, max_price, payment, notes, updated_by, updated_at, purpose, place, source, created_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$11)
-          ON CONFLICT (lead_id) DO UPDATE SET project_id = EXCLUDED.project_id, unit_type = EXCLUDED.unit_type, floor = EXCLUDED.floor, min_area = EXCLUDED.min_area,
-            max_area = EXCLUDED.max_area, max_price = EXCLUDED.max_price, payment = EXCLUDED.payment, notes = EXCLUDED.notes,
-            purpose = EXCLUDED.purpose, place = EXCLUDED.place, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
-        [l.id, x.projectId, x.unitType, x.floor, x.minArea, x.maxArea, x.maxPrice, x.payment, x.notes, a.id, now, x.purpose, x.place, x.source]);
+    const savedId = await db.tx(async (q) => {
+      const vals = [x.projectId, x.unitType, x.floor, x.minArea, x.maxArea, x.maxPrice, x.payment, x.notes, a.id, now, x.purpose, x.place];
+      // from the tab: another one; from his page: the one asked for, else the one it shows, else his first
+      const cur = x.source === 'tab' ? null : await requestOf(q, l.id, b.id);
+      if (!cur && b.id && x.source !== 'tab') throw notFound();
+      const saved = cur
+        ? await one(q, `UPDATE lead_requests SET project_id = $2, unit_type = $3, floor = $4, min_area = $5, max_area = $6, max_price = $7, payment = $8, notes = $9,
+              updated_by = $10, updated_at = $11, purpose = $12, place = $13 WHERE public_id = $1 RETURNING public_id, false AS fresh`, [cur.public_id, ...vals])
+        : await one(q, `INSERT INTO lead_requests (lead_id, project_id, unit_type, floor, min_area, max_area, max_price, payment, notes, updated_by, updated_at, purpose, place, source, created_at)
+              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$11)
+              RETURNING public_id, true AS fresh`, [l.id, ...vals, x.source]);
+      if (saved.fresh) await announceWanted(q, saved.public_id, a.id);
       // a monthly rent is not his budget
       if (x.maxPrice && x.purpose === 'buy') await q.query(`UPDATE leads SET budget = COALESCE(budget, $2) WHERE id = $1`, [l.id, x.maxPrice]);
       await log(q, l.id, 'request', a.id, {});
       await pushWanted(q, [l.id]);
+      return saved.public_id as string;
     });
-    const rq = await one(db, `SELECT * FROM lead_requests WHERE lead_id = $1`, [l.id]);
-    return ok({ matches: await matches(db, rq) });
+    return ok({ matches: await matches(db, await requestOf(db, l.id, savedId)) });
   });
 
   /** «لسه مطلوب» / «اتقفل» */
@@ -446,8 +456,9 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     if (open === undefined) throw invalid('اختار الحالة', { field: 'open' });
     const l = await workLead(db, a, req.params.id, 'work');
     await db.tx(async (q) => {
-      const u = await q.query(`UPDATE lead_requests SET closed_at = CASE WHEN $2 THEN NULL ELSE COALESCE(closed_at, $3::timestamptz) END, updated_by = $4, updated_at = $3 WHERE lead_id = $1`,
-        [l.id, open, clock(), a.id]);
+      const cur = await requestOf(q, l.id, obj(req.body).id);
+      const u = await q.query(`UPDATE lead_requests SET closed_at = CASE WHEN $2 THEN NULL ELSE COALESCE(closed_at, $3::timestamptz) END, updated_by = $4, updated_at = $3 WHERE public_id = $1`,
+        [cur?.public_id ?? null, open, clock(), a.id]);
       if (!u.rowCount) throw notFound();
       await log(q, l.id, 'request', a.id, { open });
       await pushWanted(q, [l.id]);
@@ -467,7 +478,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     const scope = anyLeads(a) ? await scopeSql(db, a, params) : 'FALSE';
     const team = new Set(canTeam(a) ? await teamMemberIds(db, a.id) : []);
     const rows = await db.query(`
-      SELECT r.*, l.ref_no, l.full_name, l.phone, l.assigned_to, s.full_name AS sales_name, p.name AS project_name, st.kind AS stage_kind, ${scope} AS sees,
+      SELECT r.*, l.ref_no, l.full_name, l.phone, l.assigned_to, s.full_name AS sales_name, p.name AS project_name, ${ENDED_SQL} AS ended, ${scope} AS sees,
              EXISTS (SELECT 1 FROM lead_referrals rf WHERE rf.lead_id = l.id AND rf.employee_id = $1) AS shared
         FROM lead_requests r JOIN leads l ON l.id = r.lead_id
         LEFT JOIN lead_stages st ON st.key = l.stage
@@ -478,9 +489,9 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     return ok({
       canAdd: has(a, 'leads.create') || anyLeads(a), canCreateLead: has(a, 'leads.create'),
       requests: rows.rows.map((x) => ({
-        leadId: x.lead_id, purpose: x.purpose, unitType: x.unit_type, place: x.place, floor: x.floor, projectId: x.project_id, projectName: x.project_name,
+        id: x.public_id, leadId: x.lead_id, purpose: x.purpose, unitType: x.unit_type, place: x.place, floor: x.floor, projectId: x.project_id, projectName: x.project_name,
         minArea: v(x.min_area), maxArea: v(x.max_area), maxPrice: v(x.max_price), payment: x.payment, source: x.source,
-        closed: !!x.closed_at || ['lost', 'won', 'reserve'].includes(x.stage_kind), closedByStage: ['lost', 'won', 'reserve'].includes(x.stage_kind),
+        closed: !!x.closed_at || x.ended, closedByStage: x.ended,
         salesName: x.sales_name ?? null, createdAt: iso(x.created_at), sees: x.sees === true,
         canWork: x.sees === true && (x.assigned_to === a.id || canDistribute(a) || x.shared || team.has(x.assigned_to)),
         ...(x.sees === true ? { refNo: Number(x.ref_no), clientName: x.full_name, phone: x.phone, notes: x.notes } : {}),

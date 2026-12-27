@@ -113,6 +113,7 @@ class AlertCenter with WidgetsBindingObserver {
     if (type.startsWith('lead_') && id == null) return go(const LeadsDashboardPage());
     // 2026-12-21: kinds that used to fall through to the notifications page
     if (type == 'custody_assigned' && CustodyAssetsPage.visible) return go(const CustodyAssetsPage());
+    if (type == 'wanted_new') return go(const ProjectsPage(wanted: true));
     if (type == 'brokerage_handover' || type == 'brokerage_sale') return go(const ProjectsPage());
     if (_myAttendanceRecord.contains(type)) return go(AttendanceReportPage(uid: uid, name: name, role: role));
     if (await _openSpecial(ctx, type, id)) return;

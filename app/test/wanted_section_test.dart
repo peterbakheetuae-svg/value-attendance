@@ -13,11 +13,11 @@ import 'package:jph_real_estate_hr/jph/services/jph_bridge.dart';
 import 'package:jph_real_estate_hr/jph/pages/exclusive/exclusive_projects_page.dart';
 
 final requests = [
-  {'leadId': 'L1', 'purpose': 'buy', 'unitType': 'شقة', 'place': 'الحي التاني', 'maxPrice': 3000000, 'minArea': 200, 'payment': 'any', 'source': 'lead', 'closed': false, 'closedByStage': false,
+  {'id': 'R1', 'leadId': 'L1', 'purpose': 'buy', 'unitType': 'شقة', 'place': 'الحي التاني', 'maxPrice': 3000000, 'minArea': 200, 'payment': 'any', 'source': 'lead', 'closed': false, 'closedByStage': false,
     'salesName': 'دنيا بدر', 'createdAt': DateTime.now().toUtc().toIso8601String(), 'sees': true, 'canWork': true, 'clientName': 'محمد البيه', 'phone': '01000000000', 'notes': 'دورين متشطب'},
-  {'leadId': 'L2', 'purpose': 'rent', 'unitType': 'محل', 'place': 'برج العرب', 'maxPrice': 7500, 'payment': 'any', 'source': 'valueaqar', 'closed': false, 'closedByStage': false,
+  {'id': 'R2', 'leadId': 'L2', 'purpose': 'rent', 'unitType': 'محل', 'place': 'برج العرب', 'maxPrice': 7500, 'payment': 'any', 'source': 'valueaqar', 'closed': false, 'closedByStage': false,
     'salesName': 'چود هشام', 'createdAt': DateTime.now().toUtc().toIso8601String(), 'sees': false, 'canWork': false},
-  {'leadId': 'L3', 'purpose': 'buy', 'unitType': 'أرض', 'place': 'الساحل', 'payment': 'any', 'source': 'tab', 'closed': true, 'closedByStage': true,
+  {'id': 'R3', 'leadId': 'L3', 'purpose': 'buy', 'unitType': 'أرض', 'place': 'الساحل', 'payment': 'any', 'source': 'tab', 'closed': true, 'closedByStage': true,
     'salesName': 'چود هشام', 'createdAt': DateTime.now().toUtc().toIso8601String(), 'sees': true, 'canWork': true, 'clientName': 'سمير', 'phone': '011'},
 ];
 final sent = <(String, Map<String, dynamic>)>[];
@@ -36,13 +36,14 @@ final client = MockClient((r) async {
 });
 
 Future<void> settle(WidgetTester t) async { for (var i = 0; i < 8; i++) { await t.pump(const Duration(milliseconds: 150)); } }
-Future<void> open(WidgetTester t, {double width = 420}) async {
+Future<void> open(WidgetTester t, {double width = 420, bool wanted = false}) async {
   SharedPreferences.setMockInitialValues({});
   sent.clear();
   JphBridge.session = Session(ApiClient(baseUrl: 'http://x', client: client)..token = 'tok')..permissions = {'exclusive.reserve'};
   t.view.physicalSize = Size(width, 1500); t.view.devicePixelRatio = 1; addTearDown(t.view.reset);
-  await t.pumpWidget(ChangeNotifierProvider(create: (_) => AppController(), child: MaterialApp(home: const ProjectsPage())));
+  await t.pumpWidget(ChangeNotifierProvider(create: (_) => AppController(), child: MaterialApp(home: ProjectsPage(wanted: wanted))));
   await settle(t);
+  if (wanted) return;
   await t.tap(find.text('مطلوب'));
   await settle(t);
 }
@@ -95,7 +96,14 @@ void main() {
     await settle(t);
     expect(sent.single.$1, '/leads/L1/request/status');
     expect(sent.single.$2['open'], false);
+    expect(sent.single.$2['id'], 'R1', reason: 'this one, not another of the same client');
     await t.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('its notification opens the page on «مطلوب»', (t) async {
+    await open(t, wanted: true);
+    expect(find.text('إضافة طلب'), findsOneWidget);
+    expect(find.text('شقة'), findsOneWidget);
   });
 
   for (final w in [320.0, 1200.0]) {

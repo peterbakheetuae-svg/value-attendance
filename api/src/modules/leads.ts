@@ -306,8 +306,6 @@ async function moveWhatsApp(q: Q, fromId: string, intoId: string) {
 async function mergeLead(q: Q, fromId: string, intoId: string) {
   await moveWhatsApp(q, fromId, intoId);
   await q.query(`DELETE FROM lead_referrals f WHERE f.lead_id = $1 AND EXISTS (SELECT 1 FROM lead_referrals t WHERE t.lead_id = $2 AND t.employee_id = f.employee_id)`, [fromId, intoId]);
-  if (await one(q, `SELECT 1 FROM lead_requests WHERE lead_id = $1`, [intoId])) await dropWanted(q, fromId);
-  await q.query(`DELETE FROM lead_requests WHERE lead_id = $1 AND EXISTS (SELECT 1 FROM lead_requests WHERE lead_id = $2)`, [fromId, intoId]);
   for (const t of ['lead_actions', 'lead_attachments', 'lead_checkins', 'lead_logs', 'lead_referrals', 'lead_requests', 'lead_whatsapp', 'tasks', 'deals'])
     await q.query(`UPDATE ${t} SET lead_id = $2 WHERE lead_id = $1`, [fromId, intoId]);
   await moveUnitsLead(q, { fromId, intoId });                     // the unit sales are finance (a command)
@@ -847,7 +845,6 @@ export const leadsModule: Module = (r, { db, clock }) => {
       await q.query(`DELETE FROM lead_logs WHERE lead_id = $1`, [orig.id]);
       await q.query(`DELETE FROM lead_referrals WHERE lead_id = $1`, [orig.id]);
       await dropWanted(q, orig.id);
-      await q.query(`DELETE FROM lead_requests WHERE lead_id = $1`, [orig.id]);
       await moveWhatsApp(q, orig.id, rep.id);
       await q.query(`DELETE FROM lead_whatsapp WHERE lead_id = $1`, [orig.id]);
       await q.query(`DELETE FROM leads WHERE id = $1`, [orig.id]);

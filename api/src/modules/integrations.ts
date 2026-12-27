@@ -11,7 +11,7 @@ import { assignable, duplicateWatchers, findDuplicate, phoneNorm, readLead, type
 import { deliverLead, onlineAmong, ROUTE_MODES, valueAqarRoute, type RouteMode } from './lead_routing.ts';
 import { canSetup, projectInUse, resolveDeveloper } from './exclusive.ts';
 import { addListingPhoto, FIN_KEYS, listingFields, listingsInstalled, MAX_PHOTOS } from './brokerage.ts';
-import { pushWanted } from './wanted.ts';
+import { announceWanted, pushWanted } from './wanted.ts';
 import { sendActionCode, takeActionCode } from '../auth/action_otp.ts';
 import { seal, unseal } from '../lib/secretbox.ts';
 import { deletionStatusPage, processDeletionRequest, processPendingDeletions, recordDeletionRequest } from './meta_deletion.ts';
@@ -1184,37 +1184,45 @@ export const integrationsModule: Module = (r, { db, clock }) => {
 
   /**
    * 144: «اطلب عقارك» there → the lead's request, so it shows in «مطلوب». (Its WhatsApp messages arrive as «request» too:
-   * a message is not a request.) What a salesman wrote here himself is never overwritten: the new words are already a comment.
+   * a message is not a request.) Each one is its own card, however many come from one number, and every salesman is told.
    * Its fields when Value Aqar sends them (purpose, property_type, area, budget, size_m2), else what its text always says.
    */
-  async function vaRequest(q: Q, leadId: string, rec: Record<string, any>, now: Date) {
+  async function vaRequest(q: Q, leadId: string, rec: Record<string, any>, now: Date, quiet = false) {
     const text = pick(rec, MSG);
     if (pick(rec, ['kind']) !== 'request' || /رسالة واتساب/.test(text)) return;
     const ext = pick(rec, ['id', 'uuid']).slice(0, 80);
+    if (!ext) return;
     const purpose = ({ sale: 'buy', buy: 'buy', rent: 'rent', summer: 'summer', شراء: 'buy', إيجار: 'rent', مصيف: 'summer' } as Record<string, string>)[
       pick(rec, ['purpose']) || (/— (شراء|إيجار|مصيف)(?= —|$)/.exec(text)?.[1] ?? '')] ?? 'buy';
     const price = numOf(pick(rec, ['budget']) || (/الميزانية ([\d,]+)/.exec(text)?.[1] ?? ''));
     const size = numOf(pick(rec, ['size_m2']));
-    await q.query(`INSERT INTO lead_requests (lead_id, unit_type, place, max_price, min_area, notes, purpose, source, external_ref, created_at, updated_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'valueaqar',$8,$9,$9)
-        ON CONFLICT (lead_id) DO UPDATE SET unit_type = EXCLUDED.unit_type, place = EXCLUDED.place, max_price = EXCLUDED.max_price, min_area = EXCLUDED.min_area,
-          notes = EXCLUDED.notes, purpose = EXCLUDED.purpose, external_ref = EXCLUDED.external_ref, closed_at = NULL, updated_at = EXCLUDED.updated_at
-        WHERE lead_requests.source = 'valueaqar' AND lead_requests.updated_by IS NULL`,
-      [leadId, pick(rec, ['property_type']).slice(0, 60), pick(rec, ['area']).slice(0, 120), price, size, text.slice(0, 1000), purpose, ext ? `valueaqar:${ext}` : null, now]);
+    const at = new Date(pick(rec, ['created_at']) || now);
+    const made = await one(q, `INSERT INTO lead_requests (lead_id, unit_type, place, max_price, min_area, notes, purpose, source, external_ref, created_at, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'valueaqar',$8,$10,$9) ON CONFLICT (external_ref) WHERE external_ref IS NOT NULL DO NOTHING RETURNING public_id`,
+      [leadId, pick(rec, ['property_type']).slice(0, 60), pick(rec, ['area']).slice(0, 120), price, size, text.slice(0, 1000), purpose, `valueaqar:${ext}`, now, Number.isNaN(at.getTime()) || at > now ? now : at]);
+    if (!made) return;   // the same one sent again
     await pushWanted(q, [leadId], true);
+    if (!quiet) await announceWanted(q, made.public_id, null);
   }
 
   /** a request changed, closed or deleted there: the same one here (the last word counts, whoever said it) */
   async function vaRequestChanged(q: Q, rec: Record<string, any>, deleted: boolean, now: Date) {
     await pinTo(q, 'crm');
-    const r = await one(q, `SELECT lead_id FROM lead_requests WHERE external_ref = $1 FOR UPDATE`, [`valueaqar:${pick(rec, ['id', 'uuid']).slice(0, 80)}`]);
-    if (!r) return { skipped: 'no request' };
+    const r = await one(q, `SELECT lead_id, public_id FROM lead_requests WHERE external_ref = $1 FOR UPDATE`, [`valueaqar:${pick(rec, ['id', 'uuid']).slice(0, 80)}`]);
+    if (!r) {
+      // one that was there before the link (sent with its number): taken in quietly, on the lead that number has
+      const phone = pick(rec, PHONE);
+      const lead = !deleted && phoneNorm(phone).length >= 7 ? await findDuplicate(q, [phone]) : null;
+      if (!lead) return { skipped: 'no request' };
+      await vaRequest(q, lead.id, rec, now, true);
+      return { request: lead.id, added: true };
+    }
     const open = !deleted && rec.open !== false;
     const p = ({ sale: 'buy', rent: 'rent', summer: 'summer' } as Record<string, string>)[pick(rec, ['purpose'])] ?? null;
-    if (deleted) await q.query(`UPDATE lead_requests SET closed_at = COALESCE(closed_at, $2), updated_at = $2 WHERE lead_id = $1`, [r.lead_id, now]);
+    if (deleted) await q.query(`UPDATE lead_requests SET closed_at = COALESCE(closed_at, $2), updated_at = $2 WHERE public_id = $1`, [r.public_id, now]);
     else await q.query(`UPDATE lead_requests SET purpose = COALESCE($2, purpose), unit_type = $3, place = $4, max_price = $5, min_area = $6,
-          closed_at = CASE WHEN $7 THEN NULL ELSE COALESCE(closed_at, $8::timestamptz) END, updated_at = $8 WHERE lead_id = $1`,
-      [r.lead_id, p, pick(rec, ['property_type']).slice(0, 60), pick(rec, ['area']).slice(0, 120), numOf(pick(rec, ['budget'])), numOf(pick(rec, ['size_m2'])), open, now]);
+          closed_at = CASE WHEN $7 THEN NULL ELSE COALESCE(closed_at, $8::timestamptz) END, updated_at = $8 WHERE public_id = $1`,
+      [r.public_id, p, pick(rec, ['property_type']).slice(0, 60), pick(rec, ['area']).slice(0, 120), numOf(pick(rec, ['budget'])), numOf(pick(rec, ['size_m2'])), open, now]);
     await pushWanted(q, [r.lead_id], true);
     return { request: r.lead_id, open };
   }
