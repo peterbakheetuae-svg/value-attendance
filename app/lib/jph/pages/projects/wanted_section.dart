@@ -148,7 +148,7 @@ class _WantedSectionState extends State<WantedSection> {
               onSelected: (v) async {
                 final ok = v == 'edit'
                     ? await editBuyerRequest(context, isDark, lead: {'id': x['leadId']}, request: x)
-                    : await setRequestOpen(context, x['leadId'], v == 'open');
+                    : await setRequestOpen(context, x['leadId'], v == 'open', id: x['id']);
                 if (ok) _load();
               },
               itemBuilder: (_) => [
@@ -191,7 +191,7 @@ class _WantedSectionState extends State<WantedSection> {
       child: Semantics(
         button: true,
         child: InkWell(
-          key: ValueKey('wanted-${x['leadId']}'),
+          key: ValueKey('wanted-${x['id']}'),
           borderRadius: BorderRadius.circular(20),
           onTap: () async { await openLead(context, '${x['leadId']}'); _load(); },
           child: card,

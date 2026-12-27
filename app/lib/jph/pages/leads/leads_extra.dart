@@ -432,7 +432,7 @@ class _LeadExtraState extends State<LeadExtra> {
             leadBtn(isDark, rq == null ? tr('سجّل طلب العميل') : tr('عدّل الطلب'), Icons.manage_search_rounded, () => _editRequest(rq), outline: true),
             if (rq != null)
               TextButton(
-                onPressed: () async { if (await setRequestOpen(context, widget.lead['id'], rq['closed'] == true)) _load(); },
+                onPressed: () async { if (await setRequestOpen(context, widget.lead['id'], rq['closed'] == true, id: rq['id'])) _load(); },
                 child: Text(rq['closed'] == true ? tr('افتحه تاني') : tr('اقفل الطلب')),
               ),
           ],
