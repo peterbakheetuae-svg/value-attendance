@@ -9,6 +9,7 @@ import '../../widgets/app_nav.dart';
 import '../../widgets/side_sheet.dart';
 import '../../widgets/app_search_field.dart';
 import '../exclusive/exclusive_projects_page.dart' show newUnit;
+import 'duplicate_review_page.dart';
 import 'leads_api.dart';
 import 'leads_extra.dart';
 import 'leads_whatsapp.dart';
@@ -68,7 +69,7 @@ class _LeadPageState extends State<LeadPage> {
       final q = await lget('/leads/${widget.leadId}/quality');
       if (mounted) setState(() => _q = q['success'] == true ? q : {});
     }
-    // a repeated lead opened by the management: the «إنجاز» decision comes up right away (once per opening)
+    // a repeated lead opened by the management: «مراجعة الليد المكرر» comes up right away (once per opening)
     if (!_askedDuplicate && lm(_d?['can'])['resolveDuplicate'] == true) {
       _askedDuplicate = true;
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _resolveDuplicate(lm(_d!['lead'])); });
@@ -77,77 +78,10 @@ class _LeadPageState extends State<LeadPage> {
 
   bool _askedDuplicate = false;
 
-  /// «إنجاز» a repeated lead: it stays with the original's salesman, or it moves to the one who added it again —
-  /// with its history, or as a fresh lead (gone from the original's salesman)
+  /// «إنجاز» a repeated lead: both leads side by side, and the decision under them
   Future<void> _resolveDuplicate(Map<String, dynamic> l) async {
-    final oldName = '${lm(l['duplicateOf'])['owner'] ?? tr('مش متوزع')}';
-    final newName = '${lm(l['assignedTo'])['name'] ?? tr('مش متوزع')}';
-    final isDark = context.read<AppController>().isDark;
-    Widget choice(BuildContext ctx, String value, IconData icon, Color color, String title, String sub) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Material(
-            color: color.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => Navigator.pop(ctx, value),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(children: [
-                  Icon(icon, color: color, size: 26),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(title, style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-                      const SizedBox(height: 2),
-                      Text(sub, style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
-                    ]),
-                  ),
-                ]),
-              ),
-            ),
-          ),
-        );
-    var decision = await showDialog<String>(
-      context: context,
-      builder: (ctx) => GlassAlertDialog(
-        icon: const Icon(Icons.content_copy_rounded, color: Ar.amber, size: 34),
-        title: Text(tr('إنجاز الليد المكرر')),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('${l['fullName']} — ${tr('الأصلي مع')} $oldName${tr('، واتضاف تاني مع')} $newName',
-                style: TextStyle(color: JphUi.sub(isDark))),
-            const SizedBox(height: 14),
-            choice(ctx, 'keep_old', Icons.person_pin_rounded, Ar.info, '${tr('يفضل عند القديم')} ($oldName)',
-                tr('الليد المكرر يتشال ويتضم للأصلي بتعليقاته')),
-            choice(ctx, 'move', Icons.swap_horiz_rounded, Ar.amber, '${tr('يترحل للجديد')} ($newName)', tr('تختار بعدها: بالسجل بتاعه ولا من غيره')),
-          ]),
-        ),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('بعدين')))],
-      ),
-    );
-    if (!mounted || decision == null) return;
-    if (decision == 'move') {
-      decision = await showDialog<String>(
-        context: context,
-        builder: (ctx) => GlassAlertDialog(
-          icon: const Icon(Icons.swap_horiz_rounded, color: Ar.amber, size: 34),
-          title: Text('${tr('يترحل لـ')} $newName'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            choice(ctx, 'move_with_history', Icons.history_rounded, Ar.green, tr('يترحل بالسجل بتاعه'),
-                tr('الليد الأصلي بكل تعليقاته وسجله يروح للجديد')),
-            choice(ctx, 'move_fresh', Icons.fiber_new_rounded, Ar.red, tr('يختفي من عند القديم ويفضل مع الجديد'),
-                tr('يفضل ليد جديد من غير السجل القديم، والأصلي يتشال من عند القديم')),
-          ]),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('رجوع')))],
-        ),
-      );
-      if (!mounted || decision == null) return;
-    }
-    final r = await lpost('/leads/${l['id']}/duplicate-resolve', {'decision': decision}, ok: tr('اتنجز ✅'));
-    if (!mounted) return;
-    JphUi.toast(context, r);
-    if (r['success'] != true) return;
+    final r = await openLeadsPage<Map<String, dynamic>>(context, DuplicateReviewPage(leadId: '${l['id']}'));
+    if (!mounted || r == null) return;
     final keep = '${r['leadId'] ?? ''}';
     // the repeat itself may be gone (it joined the original): show the lead that stays
     if (keep.isNotEmpty && keep != widget.leadId) {
@@ -626,7 +560,7 @@ class _LeadPageState extends State<LeadPage> {
         kv(tr('رقم الليد'), '#${l['refNo']}'),
         kv(tr('المشروع'), '${leadPlace(l) ?? (l['projectPending'] == true ? tr('هيتحدد بعد المكالمة') : '—')}'),
         kv(tr('مندوب المبيعات'), '${lm(l['assignedTo'])['name'] ?? 'لسه مش متوزع'}'),
-        if (l['channel'] != null) kv(tr('القناة'), '${lm(l['channel'])['name']}'),
+        if (l['channel'] != null) kv(tr('القناة'), '${lm(l['channel'])['name']}${l['referredBy'] == null ? '' : ' ${tr('بواسطة')} ${l['referredBy']}'}'),
         if (l['campaign'] != null) kv(tr('الحملة'), '${lm(l['campaign'])['name']}'),
         kv(tr('النوع'), l['kind'] == 'cold' ? tr('مكالمات باردة') : tr('جديد')),
         if (extra.isNotEmpty) kv(tr('أرقام تانية'), extra),
@@ -881,7 +815,8 @@ Future<bool> editLead(BuildContext context, bool isDark, Map<String, dynamic> me
       phone2 = TextEditingController(text: ((lead?['extraPhones'] as List?) ?? const []).join(tr('، '))),
       email = TextEditingController(text: '${lead?['email'] ?? ''}'),
       budget = TextEditingController(text: lead?['budget'] == null ? '' : '${lead!['budget']}'),
-      notes = TextEditingController(text: '${lead?['notes'] ?? ''}');
+      notes = TextEditingController(text: '${lead?['notes'] ?? ''}'),
+      referredBy = TextEditingController(text: '${lead?['referredBy'] ?? ''}');
   String kind = '${lead?['kind'] ?? 'fresh'}';
   String? project = lm(lead?['project'])['id']?.toString(), channel = lm(lead?['channel'])['id']?.toString(),
       campaign = lm(lead?['campaign'])['id']?.toString();
@@ -907,6 +842,8 @@ Future<bool> editLead(BuildContext context, bool isDark, Map<String, dynamic> me
   final people = ll(meta['assignees']);
   final source = isNew || can?['editSource'] == true;
   final phoneOk = isNew || can?['editPhone'] == true;
+  // «ترشيح من عميل»: who recommended him («بواسطة») is asked for. The channels are the company's own list, so it is known by its word
+  bool byReferral() => '${ll(meta['channels']).where((x) => '${x['id']}' == channel).firstOrNull?['name'] ?? ''}'.contains('ترشيح');
   return leadForm(context, isDark, isNew ? tr('إنشاء عميل محتمل') : 'تعديل ${lead['fullName']}', (set) {
     // الحملة: every campaign (with its marketing company); picking one fills its channel (and its project when none is chosen)
     final camps = [
@@ -951,6 +888,8 @@ Future<bool> editLead(BuildContext context, bool isDark, Map<String, dynamic> me
               final chs = [for (final x in (c?['channelIds'] as List? ?? [if (c?['channelId'] != null) c!['channelId']])) '$x'];
               if (c != null && chs.isNotEmpty && !chs.contains(v)) campaign = null;
             })),
+        if (byReferral())
+          JphUi.input(isDark: isDark, label: tr('بواسطة (اسم العميل المرشّح)'), controller: referredBy, icon: Icons.record_voice_over_rounded, big: false),
       ],
       SegmentedButton<String>(
         segments: [ButtonSegment(value: 'fresh', label: Text(tr('جديد'))), ButtonSegment(value: 'cold', label: Text(tr('مكالمات باردة')))],
@@ -987,7 +926,7 @@ Future<bool> editLead(BuildContext context, bool isDark, Map<String, dynamic> me
       if (listing == null && project != null) 'projectId': project == later ? null : project,
       if (listing == null && project == later) 'projectLater': true,
       if (phoneOk) 'phone': phone.text.trim(),
-      if (source) ...{'channelId': channel, 'campaignId': campaign},
+      if (source) ...{'channelId': channel, 'campaignId': campaign, 'referredBy': byReferral() ? referredBy.text.trim() : ''},
       if (isNew) 'assignees': assignees,
     };
     var r = isNew ? await lpost('/leads', b, ok: tr('اتضاف الليد ✅')) : await lpost('/leads/${lead['id']}', b, ok: tr('اتحفظ ✅'), method: 'patch');

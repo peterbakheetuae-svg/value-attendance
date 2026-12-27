@@ -89,3 +89,25 @@ test('يختفي من عند القديم ويفضل مع الجديد: the repe
   assert.equal(kept.before.actions[0].comment, 'كلمته أول مرة');
   assert.equal((await h.call(c.t.owner, 'GET', '/leads?tab=duplicated')).body.leads.some((x: any) => x.id === r), false, 'no longer in «مكرر»');
 });
+
+test('مراجعة المكرر: both leads side by side — who, when, what each did — for the management only, and nothing is written', async () => {
+  const { o, r } = await pair();
+  await h.db.query(`INSERT INTO lead_actions (lead_id, stage, by_id, comment, created_at) VALUES ($1, 'following', $2, 'No Answer', '2026-11-13T08:00:00Z')`, [o, c.ids.acc]);
+  const views = async () => (await h.db.query(`SELECT count(*)::int n FROM lead_logs WHERE lead_id = ANY($1::uuid[])`, [[o, r]])).rows[0].n;
+  const before = await views();
+  const res = await h.call(c.t.owner, 'GET', `/leads/${r}/duplicate-review`);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.old.lead.id, o);
+  assert.equal(res.body.old.lead.assignedTo.id, c.ids.e3);
+  assert.equal(res.body.new.lead.id, r);
+  assert.equal(res.body.new.lead.assignedTo.id, c.ids.e1);
+  assert.deepEqual(res.body.old.actions.map((x: any) => x.comment), ['كلمته أول مرة', 'No Answer'], 'the newest first');
+  assert.deepEqual(res.body.new.actions.map((x: any) => x.comment), ['كلمته تاني']);
+  assert.equal(res.body.old.missed, 1, 'the imported «No Answer» counts');
+  assert.equal(res.body.new.missed, 0);
+  assert.equal(res.body.old.others.length, 1, 'someone else worked on it too, the owner of it is not «someone else»');
+  assert.deepEqual(res.body.new.others, []);
+  assert.equal(await views(), before, 'reading it leaves no «فتح صفحة العميل»');
+  assert.equal((await h.call(c.t.e1, 'GET', `/leads/${r}/duplicate-review`)).status, 403);
+  assert.equal((await h.call(c.t.owner, 'GET', `/leads/${o}/duplicate-review`)).body.error.details.reason, 'not_duplicate');
+});

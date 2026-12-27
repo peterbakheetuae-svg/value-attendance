@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:jph_real_estate_hr/jph/widgets/pdf_font.dart';
 import 'package:flutter/widgets.dart' show BuildContext;
 import 'app_pdf_preview.dart';
 import 'doc_logos.dart';
@@ -34,8 +35,8 @@ Future<void> printPayslip(BuildContext context, {
   required String monthLabel,
   String companyName = 'Value',
 }) async {
-  final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo-Regular.ttf'));
-  final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
+  final regular = ArabicPdfFont(await rootBundle.load('assets/fonts/Cairo-Regular.ttf'));
+  final bold = ArabicPdfFont(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
   // the company's logo (company settings) beside its name
   final logoBytes = await DocLogos.company();
   final logo = logoBytes == null ? null : pw.MemoryImage(logoBytes);

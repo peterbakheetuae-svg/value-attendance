@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:jph_real_estate_hr/jph/widgets/pdf_font.dart';
 import 'package:printing/printing.dart';
 import 'package:jph_real_estate_hr/jph/widgets/app_pdf_preview.dart';
 import 'package:provider/provider.dart';
@@ -139,13 +140,10 @@ String _monthsAr(num m) => m == 1 ? 'شهر' : m == 2 ? 'شهرين' : m <= 10 ?
 String _yearsAr(num y) => y == 1 ? 'سنة' : y == 2 ? 'سنتين' : y <= 10 ? '${_num(y)} سنوات' : '${_num(y)} سنة';
 
 class UnitQuotePdf {
-  // NOTE (PDF only): the `pdf` package's Arabic shaper matches its «الله» ligature greedily, so any word starting with
-  // «ال» + an alef (الإ / الأ / الآ / الا) loses its lam-alef ligature and the letters print on top of each other.
-  // Labels printed here avoid that spelling (إيجار شهري, شروط التأجير, خطة التقسيط, عدد الدفعات); the screens are unaffected.
   /// [loadLogos] false: no network (tests) — the header falls back to the company's name
   static Future<Uint8List> build(UnitQuote q, {bool loadLogos = true}) async {
-    final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
-    final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo-Regular.ttf'));
+    final bold = ArabicPdfFont(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
+    final regular = ArabicPdfFont(await rootBundle.load('assets/fonts/Cairo-Regular.ttf'));
     // top right: the company's logo (the owner's choice); a document without one shows the developer's, else the name
     Uint8List? logoBytes;
     String company = 'VALUNIVO';

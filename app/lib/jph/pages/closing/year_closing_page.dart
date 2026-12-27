@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:jph_real_estate_hr/jph/widgets/pdf_font.dart';
 import 'package:provider/provider.dart';
 
 import '../../widgets/app_pdf_preview.dart';
@@ -1689,8 +1690,8 @@ class _ReportExport {
             title: 'التقرير السنوي ${d['year']}', values: {'year': '${d['year']}', 'status': st0, 'rows': rows(d)})) return;
       } catch (_) {}
     }
-    final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo-Regular.ttf'));
-    final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
+    final regular = ArabicPdfFont(await rootBundle.load('assets/fonts/Cairo-Regular.ttf'));
+    final bold = ArabicPdfFont(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     final rs = rows(d);
     final st = (_yearStatus['${d['status']}'] ?? ('${d['status']}', Ar.grey)).$1;
     final doc = pw.Document();
