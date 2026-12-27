@@ -41,7 +41,7 @@ class _ProjectsListState extends State<ProjectsList> {
   bool _loading = true, _manage = false;
   List<Map<String, dynamic>> _items = [];
   String _kind = ''; // '' = المشاريع (الكل)
-  /// المشاريع / إعادة بيع / إيجار — the GM / admin officer get it under «تسويق», the sales people always
+  /// المشاريع / إعادة بيع / إيجار / مطلوب — the GM / admin officer get it under «تسويق», the sales people always
   int _section = 0;
   /// «إضافة عقار» in the header (GM / administrative officer): bumps this, the embedded BrokeragePage opens its form
   final ValueNotifier<int> _addListing = ValueNotifier(0);
@@ -293,7 +293,7 @@ class _ProjectsListState extends State<ProjectsList> {
           ? GlassSegments(
               isDark: isDark,
               expand: !wide,
-              items: const [('المشاريع', null), ('إعادة بيع', null), ('إيجار', null)],
+              items: const [('المشاريع', null), ('إعادة بيع', null), ('إيجار', null), ('مطلوب', null)],
               selected: _section,
               onTap: (i) => setState(() => _section = i),
             )
@@ -303,7 +303,7 @@ class _ProjectsListState extends State<ProjectsList> {
         isDark: isDark,
         controller: _q,
         onChanged: (_) => setState(() {}),
-        hint: _brokerage && _section != 0 ? 'دوّر على عقار أو عنوان' : 'دوّر على مشروع أو مطور',
+        hint: _brokerage && _section == 3 ? 'دوّر في المطلوب' : _brokerage && _section != 0 ? 'دوّر على عقار أو عنوان' : 'دوّر على مشروع أو مطور',
       );
       final sortBar = GlassSegments(
         isDark: isDark,
@@ -325,8 +325,8 @@ class _ProjectsListState extends State<ProjectsList> {
         final dealSort = GlassSegments(
           isDark: isDark,
           big: false,
-          items: const [('الأحدث', null), ('السعر', null), ('الاسم', null)],
-          selected: _sort,
+          items: _section == 3 ? const [('الأحدث', null), ('الميزانية', null)] : const [('الأحدث', null), ('السعر', null), ('الاسم', null)],
+          selected: _section == 3 && _sort > 1 ? 0 : _sort,
           onTap: (i) => setState(() => _sort = i),
         );
         // the GM / the administrative officer: «إضافة عقار» where «إضافة مشروع» is; the sales people get the floating button
@@ -337,8 +337,8 @@ class _ProjectsListState extends State<ProjectsList> {
                 width: wide ? 190 : double.infinity,
                 child: ElevatedButton.icon(
                   onPressed: () => _addListing.value++,
-                  icon: const Icon(Icons.add_home_work_rounded, size: 20),
-                  label: const Text('إضافة عقار', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  icon: Icon(_section == 3 ? Icons.add_rounded : Icons.add_home_work_rounded, size: 20),
+                  label: Text(_section == 3 ? 'إضافة طلب' : 'إضافة عقار', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Glass.blue,
                     foregroundColor: Colors.white,
@@ -380,7 +380,9 @@ class _ProjectsListState extends State<ProjectsList> {
             ]),
           ),
           Expanded(
-            child: BrokeragePage(key: ValueKey('brokerage$_section'), kind: _section == 1 ? 'resale' : 'rental', embedded: true,
+            child: _section == 3
+                ? WantedSection(query: _q.text, sort: _sort, grid: _grid, addSignal: _addListing, headerAdd: headerAdd)
+                : BrokeragePage(key: ValueKey('brokerage$_section'), kind: _section == 1 ? 'resale' : 'rental', embedded: true,
                 query: _q.text, sort: _sort, grid: _grid, addSignal: _addListing, headerAdd: headerAdd),
           ),
         ]);

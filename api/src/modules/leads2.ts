@@ -208,7 +208,8 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
   };
 
   async function matches(q: Q, req: any, limit = 30) {
-    if (!req) return [];
+    // the projects' units are for sale: a client who wants to rent has none here
+    if (!req || (req.purpose ?? 'buy') !== 'buy') return [];
     const rows = await q.query(`
       SELECT i.id, i.unit_no, i.unit_type, i.floor, i.area_m2, i.net_area_m2, i.meter_price,
              COALESCE(i.unit_price, i.area_m2 * i.meter_price) AS price, p.id AS project_id, p.name AS project_name
@@ -242,7 +243,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
       attachments: files.rows.map((f) => ({ id: f.id, fileName: f.file_name, mime: f.mime, size: f.size_bytes, at: iso(f.created_at), byName: f.by_name })),
       request: rq ? { projectId: rq.project_id, projectName: rq.project_name, unitType: rq.unit_type, floor: rq.floor,
         minArea: rq.min_area == null ? null : n(rq.min_area), maxArea: rq.max_area == null ? null : n(rq.max_area),
-        maxPrice: rq.max_price == null ? null : n(rq.max_price), payment: rq.payment, notes: rq.notes } : null,
+        maxPrice: rq.max_price == null ? null : n(rq.max_price), payment: rq.payment, notes: rq.notes, purpose: rq.purpose, place: rq.place, closed: !!rq.closed_at } : null,
       matches: await matches(db, rq),
       checkins: checkins.rows.map((c) => ({ id: c.id, name: c.full_name, lat: c.lat, lng: c.lng, accuracy: c.accuracy_m, note: c.note, at: iso(c.created_at) })),
     });
@@ -416,20 +417,72 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
       maxPrice: num(b, 'maxPrice', { optional: true, min: 1, max: 100_000_000_000 }) ?? null,
       payment: oneOf(b, 'payment', ['any', 'cash', 'installments'] as const, true) ?? 'any',
       notes: (str(b, 'notes', { optional: true, max: 1000 }) ?? '').trim(),
+      purpose: oneOf(b, 'purpose', ['buy', 'rent', 'summer'] as const, true) ?? 'buy',
+      place: (str(b, 'place', { optional: true, max: 120 }) ?? '').trim(),
+      source: b.fromTab === true ? 'tab' : 'lead',   // kept from the first time it was written
     };
     if (x.minArea && x.maxArea && x.maxArea < x.minArea) throw invalid('أقصى مساحة أقل من أقل مساحة', { field: 'maxArea' });
     await db.tx(async (q) => {
-      await q.query(`INSERT INTO lead_requests (lead_id, project_id, unit_type, floor, min_area, max_area, max_price, payment, notes, updated_by, updated_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+      await q.query(`INSERT INTO lead_requests (lead_id, project_id, unit_type, floor, min_area, max_area, max_price, payment, notes, updated_by, updated_at, purpose, place, source, created_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$11)
           ON CONFLICT (lead_id) DO UPDATE SET project_id = EXCLUDED.project_id, unit_type = EXCLUDED.unit_type, floor = EXCLUDED.floor, min_area = EXCLUDED.min_area,
             max_area = EXCLUDED.max_area, max_price = EXCLUDED.max_price, payment = EXCLUDED.payment, notes = EXCLUDED.notes,
-            updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
-        [l.id, x.projectId, x.unitType, x.floor, x.minArea, x.maxArea, x.maxPrice, x.payment, x.notes, a.id, now]);
-      if (x.maxPrice) await q.query(`UPDATE leads SET budget = COALESCE(budget, $2) WHERE id = $1`, [l.id, x.maxPrice]);
+            purpose = EXCLUDED.purpose, place = EXCLUDED.place, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+        [l.id, x.projectId, x.unitType, x.floor, x.minArea, x.maxArea, x.maxPrice, x.payment, x.notes, a.id, now, x.purpose, x.place, x.source]);
+      // a monthly rent is not his budget
+      if (x.maxPrice && x.purpose === 'buy') await q.query(`UPDATE leads SET budget = COALESCE(budget, $2) WHERE id = $1`, [l.id, x.maxPrice]);
       await log(q, l.id, 'request', a.id, {});
     });
     const rq = await one(db, `SELECT * FROM lead_requests WHERE lead_id = $1`, [l.id]);
     return ok({ matches: await matches(db, rq) });
+  });
+
+  /** «لسه مطلوب» / «اتقفل» */
+  r.post('/leads/:id/request/status', async (req) => {
+    const a = await auth(req);
+    const open = bool(obj(req.body), 'open');
+    if (open === undefined) throw invalid('اختار الحالة', { field: 'open' });
+    const l = await workLead(db, a, req.params.id, 'work');
+    await db.tx(async (q) => {
+      const u = await q.query(`UPDATE lead_requests SET closed_at = CASE WHEN $2 THEN NULL ELSE COALESCE(closed_at, $3::timestamptz) END, updated_by = $4, updated_at = $3 WHERE lead_id = $1`,
+        [l.id, open, clock(), a.id]);
+      if (!u.rowCount) throw notFound();
+      await log(q, l.id, 'request', a.id, { open });
+    });
+    return ok({ ok: true });
+  });
+
+  /**
+   * «مطلوب» of the projects page: every client's request, wherever it was written. Whoever sells sees what is wanted and
+   * with whom it is; the client himself (name, phone, the notes about him) only for who may open his lead.
+   * One whose lead ended (cancelled, reserved, sold) is closed by itself.
+   */
+  r.get('/leads/requests', async (req) => {
+    const a = await authenticate(db, req);
+    if (a.partner || !(anyLeads(a) || ['cash.office', 'exclusive.reserve', 'cash.hr_operate', 'commission.approve'].some((p) => has(a, p)))) throw forbidden();
+    const params: unknown[] = [a.id];
+    const scope = anyLeads(a) ? await scopeSql(db, a, params) : 'FALSE';
+    const team = new Set(canTeam(a) ? await teamMemberIds(db, a.id) : []);
+    const rows = await db.query(`
+      SELECT r.*, l.ref_no, l.full_name, l.phone, l.assigned_to, s.full_name AS sales_name, p.name AS project_name, st.kind AS stage_kind, ${scope} AS sees,
+             EXISTS (SELECT 1 FROM lead_referrals rf WHERE rf.lead_id = l.id AND rf.employee_id = $1) AS shared
+        FROM lead_requests r JOIN leads l ON l.id = r.lead_id
+        LEFT JOIN lead_stages st ON st.key = l.stage
+        LEFT JOIN employees s ON s.id = l.assigned_to
+        LEFT JOIN commission_projects p ON p.id = r.project_id
+       ORDER BY r.created_at DESC LIMIT 1000`, params);
+    const v = (x: unknown) => (x == null ? null : n(x));
+    return ok({
+      canAdd: has(a, 'leads.create') || anyLeads(a), canCreateLead: has(a, 'leads.create'),
+      requests: rows.rows.map((x) => ({
+        leadId: x.lead_id, purpose: x.purpose, unitType: x.unit_type, place: x.place, floor: x.floor, projectId: x.project_id, projectName: x.project_name,
+        minArea: v(x.min_area), maxArea: v(x.max_area), maxPrice: v(x.max_price), payment: x.payment, source: x.source,
+        closed: !!x.closed_at || ['lost', 'won', 'reserve'].includes(x.stage_kind), closedByStage: ['lost', 'won', 'reserve'].includes(x.stage_kind),
+        salesName: x.sales_name ?? null, createdAt: iso(x.created_at), sees: x.sees === true,
+        canWork: x.sees === true && (x.assigned_to === a.id || canDistribute(a) || x.shared || team.has(x.assigned_to)),
+        ...(x.sees === true ? { refNo: Number(x.ref_no), clientName: x.full_name, phone: x.phone, notes: x.notes } : {}),
+      })),
+    });
   });
 
   /** the available units of a project (to pick one for a price offer) */

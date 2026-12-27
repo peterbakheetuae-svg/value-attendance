@@ -196,6 +196,8 @@ class GlassSegments extends StatelessWidget {
   final bool expand;
   const GlassSegments({super.key, required this.isDark, required this.items, required this.selected, required this.onTap, this.big = true, this.expand = false});
 
+  Widget _fit(Widget w) => expand ? FittedBox(fit: BoxFit.scaleDown, child: w) : w;
+
   @override
   Widget build(BuildContext context) {
     Widget seg(int i) {
@@ -214,7 +216,8 @@ class GlassSegments extends StatelessWidget {
               borderRadius: BorderRadius.circular(99),
               boxShadow: on && big ? [BoxShadow(color: Glass.blue.withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5)), ...?Glass.glow()] : null,
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+            // four names on a narrow phone: each a little smaller, never cut
+            child: _fit(Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               Text(label,
                   style: TextStyle(
                       fontSize: big ? 13.5 : 12.5,
@@ -228,7 +231,7 @@ class GlassSegments extends StatelessWidget {
                   child: Text('$count', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: on ? Colors.white : Glass.ink(isDark))),
                 ),
               ],
-            ]),
+            ])),
           ),
         ),
       );
