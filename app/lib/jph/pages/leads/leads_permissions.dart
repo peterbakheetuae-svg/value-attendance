@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart' hide Text;
 
+import '../../widgets/filter_tab.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/pick_squares.dart';
+import 'connection_path.dart' show pathText, pathSub;
 import 'leads_api.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
 /// الإعدادات / التحكم في الوصول / صلاحيات الأدوار (like Elite): what every role may do on the sales board, then
 /// exceptions for one employee (allowed / denied on top of his role). The owner only; the owner role always has all.
+/// 2026-12-27 (owner): one role — or one employee — at a time, its permissions in their groups; no table to drag sideways.
 class LeadsPermissionsView extends StatefulWidget {
   final bool isDark;
   const LeadsPermissionsView({super.key, required this.isDark});
@@ -18,7 +22,8 @@ class LeadsPermissionsView extends StatefulWidget {
 class _LeadsPermissionsViewState extends State<LeadsPermissionsView> {
   Map<String, dynamic> _d = {};
   bool _loading = true;
-  String? _emp;
+  String? _role, _emp;
+  bool _people = false;
   final Set<String> _busy = {};
 
   @override
@@ -74,101 +79,113 @@ class _LeadsPermissionsViewState extends State<LeadsPermissionsView> {
     final perms = ll(_d['perms']);
     final roles = ll(_d['roles']);
     final emps = ll(_d['employees']);
+    final role = roles.where((r) => r['key'] == _role).firstOrNull ?? roles.firstOrNull;
     final emp = emps.where((e) => e['id'] == _emp).firstOrNull;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(tr('الإعدادات / التحكم في الوصول'), style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
-      Text(tr('صلاحيات الأدوار'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-      const SizedBox(height: 4),
-      Text(tr('حدد صلاحيات كل دور في لوحة السيلز، وبعدها تقدر تعمل استثناء لموظف بعينه تحت. المالك عنده كل الصلاحيات دايمًا.'),
-          style: TextStyle(color: JphUi.sub(isDark))),
-      const SizedBox(height: 12),
-      // ---------------------------------------------------------------- the roles matrix
-      Container(
-        decoration: JphUi.box(isDark),
-        clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            headingRowHeight: 52,
-            dataRowMinHeight: 44,
-            dataRowMaxHeight: 52,
-            columnSpacing: 18,
-            columns: [
-              DataColumn(label: Text(tr('الصلاحية'), style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark)))),
-              DataColumn(label: Text(tr('المالك'), style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.sub(isDark)))),
-              for (final r in roles)
-                DataColumn(label: Text('${r['name']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark)))),
-            ],
-            rows: [
-              for (final p in perms)
-                DataRow(cells: [
-                  DataCell(Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(tr('${p['ar']}'), style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark))),
-                    Text(tr('${p['group']}'), style: TextStyle(fontSize: 11, color: JphUi.sub(isDark))),
-                  ])),
-                  const DataCell(Icon(Icons.check_rounded, color: Ar.green)),
-                  for (final r in roles)
-                    DataCell(Checkbox(
-                      value: ((r['perms'] as List?) ?? const []).contains(p['key']),
-                      onChanged: (v) => _setRole('${r['key']}', '${p['key']}', v == true),
-                    )),
-                ]),
-            ],
-          ),
-        ),
-      ),
-      const SizedBox(height: 22),
-      // ---------------------------------------------------------------- one employee's exceptions
-      Text(tr('صلاحيات المستخدم'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-      Text(tr('الموظف بيورث صلاحيات دوره، إلا لو سمحت له أو منعته من صلاحية بعينها.'), style: TextStyle(color: JphUi.sub(isDark))),
-      const SizedBox(height: 10),
-      DropdownButtonFormField<String>(
-        value: _emp,
-        isExpanded: true,
-        decoration: InputDecoration(labelText: tr('اختر المستخدم'), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
-        items: [
-          for (final e in emps)
-            DropdownMenuItem(value: '${e['id']}', child: Text('${e['name']} — ${e['role'] ?? ''}${lm(e['overrides']).isNotEmpty ? '  •' : ''}', overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: (v) => setState(() => _emp = v),
-      ),
-      if (emp != null) ...[
-        const SizedBox(height: 10),
-        for (final p in perms) _empRow(emp, p, roles),
-      ],
-    ]);
-  }
-
-  Widget _empRow(Map<String, dynamic> e, Map<String, dynamic> p, List<Map<String, dynamic>> roles) {
-    final role = roles.where((r) => r['key'] == e['roleKey']).firstOrNull;
-    final inherited = ((role?['perms'] as List?) ?? const []).contains(p['key']);
-    final ov = lm(e['overrides'])[p['key']];
-    final value = ov == null ? 'inherit' : (ov == true ? 'allow' : 'deny');
-    final effective = ov == null ? inherited : ov == true;
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final p in perms) {
+      (groups['${p['group']}'] ??= []).add(p);
+    }
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.all(14),
       decoration: JphUi.box(isDark),
-      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 8, children: [
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(effective ? Icons.check_circle_rounded : Icons.block_rounded, size: 18, color: effective ? Ar.green : Ar.red),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          FilterTab(isDark: isDark, expand: true, selected: !_people, icon: Icons.admin_panel_settings_rounded, label: tr('الأدوار'), onTap: () => setState(() => _people = false)),
           const SizedBox(width: 8),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tr('${p['ar']}'), style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark))),
-            Text('${tr('من دوره')}: ${inherited ? tr('مسموح') : tr('ممنوع')}', style: TextStyle(fontSize: 11.5, color: JphUi.sub(isDark))),
-          ]),
+          FilterTab(isDark: isDark, expand: true, selected: _people, icon: Icons.person_rounded, label: tr('موظف بعينه'), onTap: () => setState(() => _people = true)),
         ]),
-        SegmentedButton<String>(
-          showSelectedIcon: false,
-          segments: [
-            ButtonSegment(value: 'inherit', label: Text(tr('يرث'))),
-            ButtonSegment(value: 'allow', label: Text(tr('سماح'))),
-            ButtonSegment(value: 'deny', label: Text(tr('منع'))),
-          ],
-          selected: {value},
-          onSelectionChanged: (s) => _setEmp('${e['id']}', '${p['key']}', s.first),
-        ),
+        const SizedBox(height: 10),
+        pathSub(isDark, _people ? tr('الموظف بياخد صلاحيات دوره، إلا لو سمحت له أو منعته من صلاحية بعينها.') : tr('المالك عنده كل الصلاحيات دايمًا.')),
+        const SizedBox(height: 10),
+        if (!_people) ...[
+          PickSquares(isDark: isDark, items: [
+            for (final r in roles)
+              PickSquare('${r['name']}', _of(_granted(r, perms), perms.length), PickSquares.roleIcon(r['key'], r['base']),
+                  selected: r == role, onTap: () => setState(() => _role = '${r['key']}')),
+          ]),
+          if (role != null)
+            for (final g in groups.entries)
+              ..._group(g.key, _of(_granted(role, g.value), g.value.length), [for (final p in g.value) _roleRow(role, p)]),
+        ] else ...[
+          PickSquares(isDark: isDark, items: [
+            for (final e in emps)
+              PickSquare('${e['name']}', lm(e['overrides']).isEmpty ? '${e['role'] ?? ''}' : '${tr('استثناءات')}: ${lm(e['overrides']).length}', Icons.person_rounded,
+                  selected: e == emp, onTap: () => setState(() => _emp = '${e['id']}')),
+          ]),
+          if (emp == null)
+            Padding(padding: const EdgeInsets.only(top: 14), child: pathSub(isDark, tr('اختار موظف علشان تشوف صلاحياته.')))
+          else
+            for (final g in groups.entries) ..._group(g.key, '', [for (final p in g.value) _empRow(emp, p, roles)]),
+        ],
       ]),
     );
+  }
+
+  IconData _groupIcon(String g) => switch (g) {
+        'العملاء' => Icons.groups_rounded,
+        'البيانات' => Icons.table_chart_rounded,
+        'المهام' => Icons.task_alt_rounded,
+        'الإعدادات' => Icons.settings_rounded,
+        'الصفقات' => Icons.handshake_rounded,
+        _ => Icons.key_rounded,
+      };
+
+  bool _has(Map<String, dynamic>? role, Map<String, dynamic> p) => ((role?['perms'] as List?) ?? const []).contains(p['key']);
+  int _granted(Map<String, dynamic> role, List<Map<String, dynamic>> perms) => perms.where((p) => _has(role, p)).length;
+  String _of(int n, int all) => LeadsTr.lang == 'ar' ? '$n من $all' : '$n / $all';
+
+  List<Widget> _group(String name, String count, List<Widget> rows) => [
+        Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 6),
+          child: Row(children: [
+            Icon(_groupIcon(name), size: 18, color: JphUi.ink(isDark, Ar.accent)),
+            const SizedBox(width: 6),
+            Expanded(child: pathText(isDark, tr(name), w: FontWeight.w900)),
+            pathSub(isDark, count),
+          ]),
+        ),
+        Container(decoration: Glass.tile(isDark, r: 14), padding: const EdgeInsets.symmetric(vertical: 2), child: Column(children: rows)),
+      ];
+
+  Widget _row(String name, bool on, Widget trailing) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+          child: Row(children: [
+            Expanded(child: pathText(isDark, tr(name), size: 13.5, w: FontWeight.w700, color: on ? null : JphUi.sub(isDark))),
+            const SizedBox(width: 8),
+            trailing,
+          ]),
+        ),
+      );
+
+  Widget _roleRow(Map<String, dynamic> role, Map<String, dynamic> p) {
+    final on = _has(role, p);
+    return MergeSemantics(child: _row('${p['ar']}', on, Switch(value: on, activeColor: JphUi.primary(isDark), onChanged: (v) => _setRole('${role['key']}', '${p['key']}', v))));
+  }
+
+  /// what he may do, and from where: his role, or an exception of his own; a tap changes it
+  Widget _empRow(Map<String, dynamic> e, Map<String, dynamic> p, List<Map<String, dynamic>> roles) {
+    final inherited = _has(roles.where((r) => r['key'] == e['roleKey']).firstOrNull, p);
+    final ov = lm(e['overrides'])[p['key']];
+    final on = ov == null ? inherited : ov == true;
+    final role = '${tr('زي دوره')} (${inherited ? tr('مسموح') : tr('ممنوع')})';
+    return _row('${p['ar']}', on, PopupMenuButton<String>(
+      tooltip: tr('تعديل'),
+      initialValue: ov == null ? 'inherit' : (on ? 'allow' : 'deny'),
+      onSelected: (v) => _setEmp('${e['id']}', '${p['key']}', v),
+      itemBuilder: (_) => [
+        PopupMenuItem(value: 'inherit', child: Text(role)),
+        PopupMenuItem(value: 'allow', child: Text(tr('اسمح له'))),
+        PopupMenuItem(value: 'deny', child: Text(tr('امنعه'))),
+      ],
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          pill(ov == null ? (on ? tr('مسموح') : tr('ممنوع')) : (on ? tr('استثناء: مسموح') : tr('استثناء: ممنوع')), ov == null ? (on ? Ar.green : Ar.grey) : (on ? Ar.amber : Ar.red)),
+          Icon(Icons.expand_more_rounded, size: 20, color: JphUi.sub(isDark)),
+        ]),
+      ),
+    ));
   }
 }

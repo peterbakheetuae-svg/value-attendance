@@ -401,7 +401,8 @@ export const orgModule: Module = (r, { db }) => {
              (SELECT count(*)::int FROM employees e WHERE e.status = 'active' AND ${notSettled('e')}
                 AND COALESCE(e.position_key, e.role_key) = r.key) AS employee_count
         FROM roles r LEFT JOIN roles b ON b.key = r.base_key
-       ORDER BY r.active DESC, COALESCE(b.rank, r.rank) DESC, r.builtin DESC, r.name_ar`);
+       WHERE r.active -- a stopped position is gone from the app (owner, 2026-12-27); its row stays for the old records (roles_guard)
+       ORDER BY COALESCE(b.rank, r.rank) DESC, r.builtin DESC, r.name_ar`);
     const perms = await db.query(`SELECT * FROM permissions ORDER BY key`);
     return ok({ roles: roles.rows, permissions: perms.rows, canEditPermissions: has(a, 'roles.manage'),
       canManagePositions: has(a, 'positions.manage') || has(a, 'roles.manage') });
@@ -424,7 +425,7 @@ export const orgModule: Module = (r, { db }) => {
     if (['hr_manager', 'accountant'].includes(baseKey) && !has(a, 'roles.manage')) throw forbidden('Only the owner can create admin positions');
     const nameAr = reqStr(b, 'nameAr', { min: 2, max: 80 });
     const role = await db.tx(async (q) => {
-      if (await one(q, `SELECT 1 FROM roles WHERE lower(name_ar) = lower($1)`, [nameAr])) throw invalid('A position with this name already exists', { field: 'nameAr' });
+      if (await one(q, `SELECT 1 FROM roles WHERE active AND lower(name_ar) = lower($1)`, [nameAr])) throw invalid('A position with this name already exists', { field: 'nameAr' });
       const base = await one(q, `SELECT * FROM roles WHERE key = $1`, [baseKey]);
       const key = 'pos_' + randomBytes(5).toString('hex');
       const r2 = await one(q, `INSERT INTO roles (key, name_ar, name_en, rank, description, base_key, created_by)

@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart' hide Text;
 
+import '../../widgets/filter_tab.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
+import 'connection_path.dart';
 import 'leads_api.dart';
 import 'package:jph_real_estate_hr/jph/l10n/tx_text.dart';
 
 /// الإعدادات / المراحل (like Elite): every stage with its type, «وقت التنبيه» (the salesman is reminded this long
 /// before the follow-up time) and «مدة التأخير» (the lead counts as late only this long after it). New stages can be
 /// added; the system's own stages can be renamed and tuned but never removed.
+/// Drawn as the path a lead walks (owner, 2026-12-27): the working stages in their order, then the three ways it ends.
 class LeadsStagesView extends StatefulWidget {
   final bool isDark;
   const LeadsStagesView({super.key, required this.isDark});
@@ -15,14 +18,6 @@ class LeadsStagesView extends StatefulWidget {
   @override
   State<LeadsStagesView> createState() => _LeadsStagesViewState();
 }
-
-String _kindAr(Object? k) => switch ('$k') {
-      'new' => tr('بداية'),
-      'lost' => tr('إلغاء'),
-      'reserve' => tr('حجز'),
-      'won' => tr('صفقة'),
-      _ => tr('متابعة'),
-    };
 
 String _mins(Object? v) {
   final m = (v as num?)?.toInt() ?? 0;
@@ -124,51 +119,100 @@ class _LeadsStagesViewState extends State<LeadsStagesView> {
   Widget build(BuildContext context) {
     if (_loading) return const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator()));
     if (_err != null) return Text(_err!, style: TextStyle(color: JphUi.sub(isDark)));
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tr('المراحل'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
-            Text(tr('إدارة مراحل العملاء ومواعيد المتابعة.'), style: TextStyle(color: JphUi.sub(isDark))),
-          ]),
-        ),
-        dirBtn(isDark, tr('مرحلة جديدة'), Icons.add_rounded, () => _edit(), primary: true),
-      ]),
-      const SizedBox(height: 10),
-      Container(
-        decoration: JphUi.box(isDark),
-        clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            columnSpacing: 22,
-            columns: [
-              DataColumn(label: Text(tr('المرحلة'), style: const TextStyle(fontWeight: FontWeight.w900))),
-              DataColumn(label: Text(tr('النوع'), style: const TextStyle(fontWeight: FontWeight.w900))),
-              DataColumn(label: Text(tr('وقت التنبيه'), style: const TextStyle(fontWeight: FontWeight.w900))),
-              DataColumn(label: Text(tr('مدة التأخير'), style: const TextStyle(fontWeight: FontWeight.w900))),
-              DataColumn(label: Text(tr('الحالة'), style: const TextStyle(fontWeight: FontWeight.w900))),
-              const DataColumn(label: SizedBox()),
-            ],
-            rows: [
-              for (final s in _s)
-                DataRow(cells: [
-                  DataCell(Row(mainAxisSize: MainAxisSize.min, children: [
-                    Container(width: 10, height: 10, decoration: BoxDecoration(color: stageColor('${s['key']}'), shape: BoxShape.circle)),
-                    const SizedBox(width: 8),
-                    Text('${s['name']}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
-                    if (s['builtin'] == true) ...[const SizedBox(width: 6), Icon(Icons.lock_outline_rounded, size: 14, color: JphUi.sub(isDark))],
-                  ])),
-                  DataCell(Text(_kindAr(s['kind']))),
-                  DataCell(Text(_mins(s['alertMinutes']))),
-                  DataCell(Text(_mins(s['delayMinutes']))),
-                  DataCell(pill(s['active'] == true ? tr('شغالة') : tr('موقوفة'), s['active'] == true ? Ar.green : Ar.grey)),
-                  DataCell(IconButton(tooltip: tr('تعديل'), icon: const Icon(Icons.edit_rounded, size: 18), onPressed: () => _edit(s))),
-                ]),
-            ],
+    final work = [for (final s in _s) if (!_ends(s)) s], end = [for (final s in _s) if (_ends(s)) s];
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: JphUi.box(isDark),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, s) in work.indexed) _step(s, i + 1 < work.length ? work[i + 1] : null),
+        if (end.isNotEmpty) ...[
+          pathText(isDark, tr('وبعدين الليد ينتهي بـ'), size: 15.5, w: FontWeight.w900),
+          const SizedBox(height: 8),
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, s) in end.indexed) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: _endSquare(s))],
+            ]),
           ),
+        ],
+        const SizedBox(height: 14),
+        Row(children: [FilterTab(isDark: isDark, expand: true, selected: true, icon: Icons.add_rounded, label: tr('مرحلة جديدة'), onTap: _edit)]),
+      ]),
+    );
+  }
+
+  /// cancelled / reserved / sold: the lead's path stops there
+  bool _ends(Map<String, dynamic> s) => const {'lost', 'reserve', 'won'}.contains(s['kind']);
+
+  /// «تنبيه قبلها … · متأخر بعد …», only what is set
+  String _times(Map<String, dynamic> s) => [
+        if (((s['alertMinutes'] as num?) ?? 0) > 0) '${tr('تنبيه قبلها')} ${_mins(s['alertMinutes'])}',
+        if (((s['delayMinutes'] as num?) ?? 0) > 0) '${tr('متأخر بعد')} ${_mins(s['delayMinutes'])}',
+      ].join(' · ');
+
+  /// one working stage: its circle, the line to the next one, its times; a tap opens its edit
+  Widget _step(Map<String, dynamic> s, Map<String, dynamic>? next) {
+    final c = stageColor('${s['key']}'), times = _times(s);
+    return Stack(children: [
+      if (next != null)
+        PositionedDirectional(start: 19, top: 48, bottom: 0, width: 2.5, child: ColoredBox(color: stageColor('${next['key']}'))),
+      InkWell(
+        onTap: () => _edit(s),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 12),
+          child: Row(children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: c.withValues(alpha: 0.16), border: Border.all(color: c, width: 1.6)),
+              child: Icon(_icon(s['key']), size: 20, color: JphUi.ink(isDark, c)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                pathText(isDark, '${s['name']}'),
+                pathSub(isDark, times.isEmpty ? tr('من غير تنبيه') : times, color: times.isEmpty ? null : JphUi.ink(isDark, Ar.amber)),
+              ]),
+            ),
+            if (s['active'] != true) pill(tr('موقوفة'), Ar.grey),
+            Icon(Icons.chevron_right_rounded, color: JphUi.sub(isDark)),
+          ]),
         ),
       ),
     ]);
   }
+
+  Widget _endSquare(Map<String, dynamic> s) {
+    final c = stageColor('${s['key']}'), times = _times(s);
+    return InkWell(
+      onTap: () => _edit(s),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 84),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+        decoration: BoxDecoration(color: c.withValues(alpha: isDark ? 0.16 : 0.10), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withValues(alpha: 0.55))),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(_icon(s['key']), size: 24, color: JphUi.ink(isDark, c)),
+          const SizedBox(height: 6),
+          Text('${s['name']}', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.35, fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
+          if (times.isNotEmpty) Text(times, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, height: 1.4, fontWeight: FontWeight.w700, color: JphUi.ink(isDark, c))),
+        ]),
+      ),
+    );
+  }
+
+  IconData _icon(Object? key) => switch ('$key') {
+        'new' => Icons.fiber_new_rounded,
+        'no_answer' => Icons.phone_missed_rounded,
+        'following' => Icons.phone_in_talk_rounded,
+        'interested' => Icons.star_rounded,
+        'meeting' => Icons.groups_rounded,
+        'met' => Icons.event_available_rounded,
+        'after_meeting' => Icons.forum_rounded,
+        'reschedule' => Icons.update_rounded,
+        'cancelled' => Icons.close_rounded,
+        'reservation' => Icons.bookmark_added_rounded,
+        'done_deal' => Icons.handshake_rounded,
+        _ => Icons.label_rounded,
+      };
 }
