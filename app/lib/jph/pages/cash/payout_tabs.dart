@@ -488,7 +488,7 @@ class _CommissionsPayTabState extends _MonthTabState<CommissionsPayTab> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${x['employeeName'] ?? ''}',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
-              Text('${x['projectName'] ?? ''} — وحدة ${x['unitNo'] ?? ''} (${x['role'] == 'manager' ? 'مدير المبيعات' : 'المبيعات'})',
+              Text('${x['projectName'] ?? ''} — وحدة ${x['unitNo'] ?? ''} (${x['role'] == 'manager' ? 'مدير المبيعات' : x['role'] == 'leader' ? 'التيم ليدر' : 'المبيعات'})',
                   style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
               const SizedBox(height: 2),
               Text(x['payment'] == 'unpaid' ? 'لم تُصرف' : pay.$1,

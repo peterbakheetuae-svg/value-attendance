@@ -12,7 +12,7 @@ import { deliverLead, onlineAmong } from './lead_routing.ts';
 import { announceWanted, ENDED_SQL, pushWanted } from './wanted.ts';
 import { isHeic, readFileBytes, signedFileLink, storeFile, unsupportedFile } from '../lib/files.ts';
 import {
-  anyLeads, assignable, canAll, canConfig, canDistribute, canSee, canTeam, canWork, insertLead, log, OPEN_SQL, phoneNorm, readLead, ref,
+  anyLeads, assignable, canAll, canConfig, canDistribute, canSee, canTeam, canWork, seesTeam, teamIds, insertLead, log, OPEN_SQL, phoneNorm, readLead, ref,
   rotation, scopeSql, STAGE_AR, stagesOf, stageShape, LATE, type Stage,
 } from './leads.ts';
 
@@ -60,7 +60,7 @@ const T = (i: number) => `(($${i}::date + 1)::timestamp AT TIME ZONE 'Africa/Cai
 /** the people whose work the actor follows (calendar / targets / reports): everyone (null) or a list */
 async function people(q: Q, a: Actor): Promise<string[] | null> {
   if (canAll(a)) return null;
-  return [a.id, ...(canTeam(a) ? await teamMemberIds(q, a.id) : [])];
+  return [a.id, ...await teamIds(q, a)];
 }
 
 /** this month's numbers of a salesman (and the targets set for him) */
@@ -317,7 +317,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     const a = await auth(req);
     if (!isUuid(req.params.aid)) throw notFound();
     const f = await one(db, `SELECT id, lead_id, by_id, file_name FROM lead_attachments WHERE id = $1`, [req.params.aid]);
-    if (!f || !await canSee(db, a, f.lead_id)) throw notFound();
+    if (!f || !await canSee(db, a, f.lead_id, true)) throw notFound();
     if (f.by_id !== a.id && !canDistribute(a)) throw forbidden('بيمسحه اللي رفعه');
     await db.tx(async (q) => {
       await q.query(`DELETE FROM lead_attachments WHERE id = $1`, [f.id]);
@@ -330,7 +330,8 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
   // (like Elite) the owner gives each role the sales-board permissions, then exceptions per employee on top.
   const LEAD_PERMS: { key: string; ar: string; group: string }[] = [
     { key: 'leads.own', ar: 'يشتغل على ليدز (سيلز)', group: 'العملاء' },
-    { key: 'leads.team', ar: 'يشوف ليدز فريقه', group: 'العملاء' },
+    { key: 'leads.team', ar: 'يشوف ليدز فريقه وينقلها', group: 'العملاء' },
+    { key: 'leads.team_view', ar: 'يشوف ليدز فريقه بس (تيم ليدر)', group: 'العملاء' },
     { key: 'leads.read_all', ar: 'يشوف كل الليدز', group: 'العملاء' },
     { key: 'leads.create', ar: 'إضافة العملاء المحتملين', group: 'العملاء' },
     { key: 'leads.edit', ar: 'تعديل بيانات العميل', group: 'العملاء' },
@@ -414,7 +415,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     const a = await auth(req);
     if (!isUuid(req.params.id)) throw notFound();
     const via = oneOf(obj(req.body), 'via', ['call', 'whatsapp'] as const)!;
-    if (!await canSee(db, a, req.params.id)) throw notFound();
+    if (!await canSee(db, a, req.params.id, true)) throw notFound();
     await db.query(`INSERT INTO lead_logs (lead_id, kind, by_id, created_at) VALUES ($1,$2,$3,$4)`, [req.params.id, via, a.id, clock()]);
     return ok({ ok: true });
   });
@@ -485,7 +486,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     if (a.partner || !(anyLeads(a) || ['cash.office', 'exclusive.reserve', 'cash.hr_operate', 'commission.approve'].some((p) => has(a, p)))) throw forbidden();
     const params: unknown[] = [a.id];
     const scope = anyLeads(a) ? await scopeSql(db, a, params) : 'FALSE';
-    const team = new Set(canTeam(a) ? await teamMemberIds(db, a.id) : []);
+    const team = new Set(await teamIds(db, a));
     const rows = await db.query(`
       SELECT r.*, l.ref_no, l.full_name, l.phone, l.assigned_to, s.full_name AS sales_name, p.name AS project_name, ${ENDED_SQL} AS ended, ${scope} AS sees,
              EXISTS (SELECT 1 FROM lead_referrals rf WHERE rf.lead_id = l.id AND rf.employee_id = $1) AS shared
@@ -580,7 +581,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
   });
   r.get('/leads/targets', async (req) => {
     const a = await auth(req);
-    if (!canAll(a) && !canTeam(a)) throw forbidden();
+    if (!canAll(a) && !seesTeam(a)) throw forbidden();
     const month = monthOf(req.query.get('month'), clock());
     return ok({ month, people: await progress(db, await people(db, a), month), canEdit: canConfig(a) });
   });

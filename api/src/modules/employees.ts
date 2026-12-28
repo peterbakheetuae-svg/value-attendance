@@ -12,8 +12,8 @@ import { defineCommand } from '../split/commands.ts';
 
 const ROLES = ['owner', 'manager', 'hr_manager', 'accountant', 'sales_manager', 'sales_employee'] as const;
 const PRIVILEGED = new Set(['owner', 'manager', 'hr_manager', 'accountant']);
-/** Direct manager (يتبع لـ): a sales manager, the manager or the owner. General manager: the manager or the owner. */
-const DIRECT_MANAGER_ROLES = ['sales_manager', 'manager', 'owner'];
+/** Direct manager: a sales manager only (owner, 2026-12-28 — the owner / the manager are the «المدير العام» field, one or more). */
+const DIRECT_MANAGER_ROLES = ['sales_manager'];
 const GENERAL_MANAGER_ROLES = ['manager', 'owner'];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Salary-like values kept in the original JPH form fields: only salary readers get them. */
@@ -38,6 +38,9 @@ const PROFILE_COLS = `
   e.id, e.code, e.full_name, to_jsonb(e) ->> 'legal_name' AS legal_name, to_jsonb(e) ->> 'gender' AS gender, e.phone, e.email, e.address, e.job_title,
   e.department_id, d.name_ar AS department_name, e.team_id, t.name AS team_name,
   e.sales_manager_id, m.full_name AS sales_manager_name, e.general_manager_id, gm.full_name AS general_manager_name,
+  e.extra_general_managers, (SELECT json_agg(json_build_object('id', x.id, 'name', x.full_name) ORDER BY (x.id = e.general_manager_id) DESC NULLS LAST, x.full_name) FROM employees x
+     WHERE x.id = e.general_manager_id OR x.id = ANY(e.extra_general_managers)) AS general_managers,
+  e.team_leader_id, tl.full_name AS team_leader_name,
   e.attendance_exempt, to_char(e.work_start, 'HH24:MI') AS work_start, to_char(e.work_end, 'HH24:MI') AS work_end, e.role_key, r.name_ar AS role_name_ar, r.name_en AS role_name_en,
   COALESCE(e.position_key, e.role_key) AS position_key, pos.name_ar AS position_name_ar, pos.name_en AS position_name_en,
   e.joining_date, e.status, e.schedule_id, ws.name AS schedule_name,
@@ -57,6 +60,7 @@ const PROFILE_FROM = `
   LEFT JOIN teams t ON t.id = e.team_id
   LEFT JOIN employees m ON m.id = e.sales_manager_id
   LEFT JOIN employees gm ON gm.id = e.general_manager_id
+  LEFT JOIN employees tl ON tl.id = e.team_leader_id
   LEFT JOIN work_schedules ws ON ws.id = e.schedule_id`;
 
 /** «الاسم القانوني» and ذكر / أنثى (138), both optional: undefined = not sent, null = cleared */
@@ -93,14 +97,31 @@ async function assertOwnerRemains(q: Q, excludingId: string) {
   if (r.n < 1) throw unprocessable('The company must keep at least one active owner');
 }
 
-async function validateRefs(q: Q, f: { departmentId?: string | null; teamId?: string | null; salesManagerId?: string | null; generalManagerId?: string | null; scheduleId?: string | null }) {
+/** 149: «المدير العام» — one person or more. An older app sends one (generalManagerId): the others stay. */
+function generalManagers(b: Record<string, unknown>, old: { general_manager_id?: string | null; extra_general_managers?: string[] } = {}) {
+  if ('generalManagerIds' in b) {
+    const l = b.generalManagerIds ?? [];
+    if (!Array.isArray(l) || l.length > 20 || l.some((x) => !isUuid(x))) throw invalid('Choose the general managers', { field: 'generalManagerIds' });
+    const ids = [...new Set(l as string[])];
+    return { first: ids[0] ?? null, more: ids.slice(1), all: ids };
+  }
+  if (!('generalManagerId' in b)) return null;
+  const first = uuid(b, 'generalManagerId', true) ?? null;
+  return { first, more: (old.extra_general_managers ?? []).filter((x) => x !== first), all: first ? [first] : [] };
+}
+
+async function validateRefs(q: Q, f: { teamLeaderId?: string | null; generalManagerIds?: string[]; departmentId?: string | null; teamId?: string | null; salesManagerId?: string | null; scheduleId?: string | null }) {
   if (f.salesManagerId) {
     const m = await one(q, `SELECT role_key, status FROM employees WHERE id = $1`, [f.salesManagerId]);
     if (!m || m.status !== 'active') throw invalid('Direct manager not found', { field: 'salesManagerId' });
-    if (!DIRECT_MANAGER_ROLES.includes(m.role_key)) throw invalid('The direct manager must be a sales manager, the manager or the owner', { field: 'salesManagerId' });
+    if (!DIRECT_MANAGER_ROLES.includes(m.role_key)) throw invalid('المدير المباشر لازم يكون مدير مبيعات', { field: 'salesManagerId' });
   }
-  if (f.generalManagerId) {
-    const m = await one(q, `SELECT role_key, status FROM employees WHERE id = $1`, [f.generalManagerId]);
+  if (f.teamLeaderId) {
+    const m = await one(q, `SELECT position_key, status FROM employees WHERE id = $1`, [f.teamLeaderId]);
+    if (!m || m.status !== 'active' || m.position_key !== 'team_leader') throw invalid('اختار تيم ليدر', { field: 'teamLeaderId' });
+  }
+  for (const id of f.generalManagerIds ?? []) {
+    const m = await one(q, `SELECT role_key, status FROM employees WHERE id = $1`, [id]);
     if (!m || m.status !== 'active') throw invalid('General manager not found', { field: 'generalManagerId' });
     if (!GENERAL_MANAGER_ROLES.includes(m.role_key)) throw invalid('The general manager must be the manager or the owner', { field: 'generalManagerId' });
   }
@@ -260,13 +281,14 @@ export const employeesModule: Module = (r, { db, clock }) => {
       departmentId: uuid(b, 'departmentId', true) ?? null,
       teamId: uuid(b, 'teamId', true) ?? null,
       salesManagerId: uuid(b, 'salesManagerId', true) ?? null,
-      generalManagerId: uuid(b, 'generalManagerId', true) ?? null,
+      teamLeaderId: pos.positionKey === 'team_leader' ? null : uuid(b, 'teamLeaderId', true) ?? null,
       scheduleId: uuid(b, 'scheduleId', true) ?? null,
       joiningDate: date(b, 'joiningDate', true) ?? null,
       ecName: str(b, 'emergencyContactName', { optional: true, max: 120 }) ?? null,
       ecPhone: str(b, 'emergencyContactPhone', { optional: true, pattern: PHONE }) ?? null,
       notes: str(b, 'notes', { optional: true, max: 2000 }) ?? null,
     };
+    const gms = generalManagers(b);
     const { legalName = null, gender = null } = legalFields(b);
     if ((legalName || gender) && !(await hasColumn(db, 'employees', 'legal_name'))) throw legalNotInstalled();
     const salary = num(b, 'baseSalary', { optional: true, min: 0, max: 10_000_000 });
@@ -279,7 +301,7 @@ export const employeesModule: Module = (r, { db, clock }) => {
     const deviceLock = role === 'owner' ? false
       : (bool(b, 'deviceLock') ?? (await one(db, `SELECT device_binding FROM company_settings`)).device_binding === true);
     const selfieReq = bool(b, 'selfieRequired') ?? (await one(db, `SELECT selfie_required FROM company_settings`)).selfie_required === true;
-    await validateRefs(db, f);
+    await validateRefs(db, { ...f, generalManagerIds: gms?.all });
     // required documents (uploaded first via POST /documents/staged) — checked before anything is created
     const docIn = b.documents === undefined || b.documents === null ? {} : obj(b.documents);
     const docIds: Record<string, string> = {};
@@ -307,13 +329,14 @@ export const employeesModule: Module = (r, { db, clock }) => {
         INSERT INTO employees (code, full_name, phone, email, address, job_title, department_id, team_id,
           sales_manager_id, role_key, joining_date, schedule_id, emergency_contact_name, emergency_contact_phone,
           notes, password_hash, must_change_password, legacy_fields, position_key,
-          general_manager_id, attendance_exempt, work_start, work_end, device_lock, selfie_required)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11::date, (now() AT TIME ZONE 'Africa/Cairo')::date),$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+          general_manager_id, attendance_exempt, work_start, work_end, device_lock, selfie_required,
+          extra_general_managers, team_leader_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11::date, (now() AT TIME ZONE 'Africa/Cairo')::date),$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
         RETURNING id, code`,
         [f.code, f.fullName, f.phone, f.email, f.address, f.jobTitle, f.departmentId, f.teamId, f.salesManagerId,
          role, f.joiningDate, f.scheduleId, f.ecName, f.ecPhone, f.notes, hash, !usePin,
          JSON.stringify(b.legacyFields === undefined ? {} : legacyFields(b.legacyFields)), pos.positionKey,
-         f.generalManagerId, exempt, hours.start, hours.end, deviceLock, selfieReq]);
+         gms?.first ?? null, exempt, hours.start, hours.end, deviceLock, selfieReq, gms?.more ?? [], f.teamLeaderId]);
       if (legalName || gender) await q.query(`UPDATE employees SET legal_name = $2, gender = $3 WHERE id = $1`, [e.id, legalName, gender]);
       if (salary !== undefined) await initialSalary(q, { employeeId: e.id, salary, by: a.id });   // finance (a command)
       for (const [k, docId] of Object.entries(docIds)) {
@@ -323,7 +346,7 @@ export const employeesModule: Module = (r, { db, clock }) => {
       }
       const year = Number((clock().toISOString()).slice(0, 4));
       await q.query(`INSERT INTO leave_balances (employee_id, year, updated_by) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [e.id, year, a.id]);
-      await audit(q, a.id, 'employee.create', 'employee', e.id, undefined, { ...f, legalName, gender, role, position: pos.positionKey, salarySet: salary !== undefined, documents: docIds });
+      await audit(q, a.id, 'employee.create', 'employee', e.id, undefined, { ...f, generalManagerIds: gms?.all ?? [], legalName, gender, role, position: pos.positionKey, salarySet: salary !== undefined, documents: docIds });
       return e;
     });
     // the temporary password is shown exactly once; the employee must change it at first sign-in
@@ -397,12 +420,17 @@ export const employeesModule: Module = (r, { db, clock }) => {
       refs.salesManagerId = uuid(b, 'salesManagerId', true) ?? null;
       if (refs.salesManagerId === req.params.id) throw invalid('An employee cannot be their own sales manager', { field: 'salesManagerId' });
       put('sales_manager_id', refs.salesManagerId);
+      // someone who had the owner / the manager here keeps him until another is chosen (149)
+      if (refs.salesManagerId === before.sales_manager_id) delete refs.salesManagerId;
     }
-    if (opt('generalManagerId')) {
-      refs.generalManagerId = uuid(b, 'generalManagerId', true) ?? null;
-      if (refs.generalManagerId === req.params.id) throw invalid('An employee cannot be their own general manager', { field: 'generalManagerId' });
-      put('general_manager_id', refs.generalManagerId);
+    const gms = generalManagers(b, before);
+    if (gms) {
+      if (gms.all.includes(req.params.id)) throw invalid('An employee cannot be their own general manager', { field: 'generalManagerId' });
+      const had = [before.general_manager_id, ...before.extra_general_managers];
+      refs.generalManagerIds = gms.all.filter((x) => !had.includes(x));
+      put('general_manager_id', gms.first); put('extra_general_managers', gms.more);
     }
+    let leader = opt('teamLeaderId') ? uuid(b, 'teamLeaderId', true) ?? null : undefined;
     if (opt('attendanceExempt')) {
       if (!has(a, 'employee.attendance_exempt')) throw forbidden('Only the owner can change "no attendance"');
       put('attendance_exempt', bool(b, 'attendanceExempt', false));
@@ -430,13 +458,23 @@ export const employeesModule: Module = (r, { db, clock }) => {
       put('role_key', pos.role);
       if (pos.role === 'owner' && !opt('deviceLock')) put('device_lock', false);
       put('position_key', pos.positionKey);
+      if (pos.positionKey === 'team_leader') leader = null;   // a team leader is not in another's team
       if (pos.nameAr && !opt('jobTitle')) put('job_title', pos.nameAr);
+    }
+    if (leader !== undefined) {
+      if (leader && leader === req.params.id) throw invalid('الموظف مينفعش يكون التيم ليدر بتاع نفسه', { field: 'teamLeaderId' });
+      if (leader !== before.team_leader_id) refs.teamLeaderId = leader;
+      put('team_leader_id', leader);
     }
     await validateRefs(db, refs);
     if (!sets.length) throw invalid('Nothing to update');
     const after = await db.tx(async (q) => {
       if ((opt('role') || opt('position')) && before.role_key === 'owner') await assertOwnerRemains(q, before.id);
       const r2 = await one(q, `UPDATE employees SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 RETURNING *`, vals);
+      // no longer a team leader: his people wait for another one
+      if (before.position_key === 'team_leader' && r2.position_key !== 'team_leader') {
+        await q.query(`UPDATE employees SET team_leader_id = NULL, updated_at = now() WHERE team_leader_id = $1`, [before.id]);
+      }
       // lock switched on: every open session ends; the next sign-in binds the phone it comes from
       if (lockTurnedOn) await q.query(`UPDATE sessions SET revoked_at = now() WHERE employee_id = $1 AND revoked_at IS NULL`, [before.id]);
       await audit(q, a.id, 'employee.update', 'employee', before.id, diff(before, r2), undefined);
@@ -543,6 +581,29 @@ export const employeesModule: Module = (r, { db, clock }) => {
     // never leak salary values through history to readers without salary rights
     const canSalary = has(a, 'employee.salary_read');
     return ok({ history: rows.rows.map((h) => h.action === 'employee.salary_set' && !canSalary ? { ...h, before: null, after: null } : h) });
+  });
+
+  /** 149: «المسار الوظيفي» — every position he held, the newest first (from the audit log, so the old changes too). */
+  r.get('/employees/:id/positions', async (req) => {
+    const a = await authenticate(db, req);
+    if (!isUuid(req.params.id)) throw notFound();
+    await assertCanRead(db, a, req.params.id, 'employee');
+    const e = await one(db, `SELECT role_key, position_key, joining_date FROM employees WHERE id = $1`, [req.params.id]);
+    if (!e) throw notFound();
+    const names = new Map((await db.query(`SELECT key, name_ar FROM roles`)).rows.map((x) => [x.key, x.name_ar]));
+    const rows = await db.query(`SELECT l.before, l.at, x.full_name AS by_name FROM audit_log l LEFT JOIN employees x ON x.id = l.actor_id
+      WHERE l.entity = 'employee' AND l.entity_id = $1 AND l.action = 'employee.update' AND (l.before ? 'position_key' OR l.before ? 'role_key')
+      ORDER BY l.at DESC, l.id DESC`, [req.params.id]);
+    let role = e.role_key as string, pos = e.position_key as string | null;
+    const nameOf = () => names.get(pos ?? role) ?? pos ?? role;
+    const items: Record<string, unknown>[] = [];
+    for (const x of rows.rows) {
+      const to = nameOf();
+      if (x.before.role_key) role = x.before.role_key.from;
+      if (x.before.position_key) pos = x.before.position_key.from ?? null;
+      if (nameOf() !== to) items.push({ from: nameOf(), to, at: x.at, byName: x.by_name ?? null });
+    }
+    return ok({ items: [...items, { from: null, to: nameOf(), at: e.joining_date, byName: null }] });
   });
 
   // ---------------------------------------------------------------- photo

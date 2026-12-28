@@ -297,6 +297,11 @@ export async function teamMemberIds(q: Q, managerId: string): Promise<string[]> 
   return r.rows.map((x) => x.id);
 }
 
+/** 149: the salespeople who name this employee as their «تيم ليدر» (he sees their leads, nothing more) */
+export async function ledIds(q: Q, leaderId: string): Promise<string[]> {
+  return (await q.query<{ id: string }>(`SELECT id FROM employees WHERE team_leader_id = $1 AND id <> $1`, [leaderId])).rows.map((x) => x.id);
+}
+
 export async function isInTeam(q: Q, managerId: string, employeeId: string): Promise<boolean> {
   if (managerId === employeeId) return false;
   const r = await one(q, `

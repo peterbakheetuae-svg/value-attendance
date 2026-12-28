@@ -276,7 +276,8 @@ class _LeadPageState extends State<LeadPage> {
       if (can['assign'] == true)
         (tr('تعيين'), Icons.switch_account_rounded, () async => _after(await assignLeads(context, isDark, _meta, [l['id']])), null),
       if (can['refer'] == true) (tr('تعيين الإحالة'), Icons.group_add_rounded, () async => _after(await _refer(isDark, l)), null),
-      (tr('مهمة'), Icons.task_alt_rounded, () async => _after(await editTask(context, isDark, lead: l)), null),
+      if (can['act'] == true || can['assign'] == true || lm(_meta['can'])['team'] != true)
+        (tr('مهمة'), Icons.task_alt_rounded, () async => _after(await editTask(context, isDark, lead: l)), null),
       if (lm(_meta['can'])['dealCreate'] == true && can['act'] == true)
         (tr('تحويل العميل'), Icons.handshake_rounded, () async => _after(await editDeal(context, isDark, _meta, lead: l)), null),
     ];

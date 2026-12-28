@@ -1,4 +1,4 @@
-import { applyProjectShares, legacyShares, readPartner, readShares, sharesOf } from '../lib/commission-shares.ts';
+import { applyProjectShares, legacyShares, readPartner, readShares, saveLeaderShare, sharesOf, teamLeaderOf } from '../lib/commission-shares.ts';
 import { ok, type Module } from '../ctx.ts';
 import { one, type Q } from '../db.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../http/errors.ts';
@@ -52,6 +52,7 @@ function shapeProject(p: any, a: Actor, stats?: any) {
     out.totalPct = Number(p.total_pct);
     out.managerPct = Number(p.manager_pct);
     out.managerShare = sh.manager;
+    out.leaderOfSales = Number(p.leader_of_sales ?? 0);
     out.updatedAt = p.updated_at;
   }
   if (canCompany(a)) {
@@ -63,10 +64,11 @@ function shapeProject(p: any, a: Actor, stats?: any) {
     out.salesValue = Number(stats.sales_value ?? 0);
     out.salesCommission = Number(stats.sales_amount ?? 0);
     out.managerCommission = Number(stats.manager_amount ?? 0);
+    out.leaderCommission = Number(stats.leader_amount ?? 0);
     // the total includes the company share — so only those who may see the company figures get it
     if (canCompany(a)) {
       out.companyCommission = Number(stats.company_amount ?? 0);
-      out.totalCommission = Number(stats.sales_amount ?? 0) + Number(stats.manager_amount ?? 0) + Number(stats.company_amount ?? 0);
+      out.totalCommission = Number(stats.sales_amount ?? 0) + Number(stats.manager_amount ?? 0) + Number(stats.leader_amount ?? 0) + Number(stats.company_amount ?? 0);
     }
   }
   return out;
@@ -89,22 +91,29 @@ function shapeRequest(r: any, a: Actor) {
     out.managerPct = Number(r.manager_pct);
     out.managerAmount = Number(r.manager_amount);
   }
+  // 149: the team leader's, like the manager's — and to him
+  if (r.team_leader_id && (canAll(a) || canTeam(a) || r.team_leader_id === a.id)) {
+    out.teamLeaderName = r.team_leader_name ?? null;
+    out.leaderPct = Number(r.leader_pct);
+    out.leaderAmount = Number(r.leader_amount);
+  }
   if (canCompany(a)) {
     out.totalPct = Number(r.total_pct);
     out.companyPct = Number(r.company_pct);
     out.companyAmount = Number(r.company_amount);
-    out.totalAmount = Number(r.sales_amount) + Number(r.manager_amount) + Number(r.company_amount);
+    out.totalAmount = Number(r.sales_amount) + Number(r.manager_amount) + Number(r.leader_amount) + Number(r.company_amount);
   }
   if (r.payroll) out.payroll = r.payroll;
   return out;
 }
 
-const REQ_COLS = `cr.*, p.name AS project_name, e.full_name AS employee_name, sm.full_name AS sales_manager_name,
+const REQ_COLS = `cr.*, p.name AS project_name, e.full_name AS employee_name, sm.full_name AS sales_manager_name, tl.full_name AS team_leader_name,
                   d.full_name AS decided_by_name`;
 const REQ_FROM = `FROM commission_requests cr
   JOIN commission_projects p ON p.id = cr.project_id
   JOIN employees e ON e.id = cr.employee_id
   LEFT JOIN employees sm ON sm.id = cr.sales_manager_id
+  LEFT JOIN employees tl ON tl.id = cr.team_leader_id
   LEFT JOIN employees d ON d.id = cr.decided_by`;
 
 /**
@@ -211,15 +220,19 @@ export async function createCommissionRequest(q: Q, a: Actor, x0: CommissionRequ
   }
   const me = await one(q, `SELECT e.full_name, e.status, ${SM_OF} AS sales_manager_id FROM employees e LEFT JOIN teams t ON t.id = e.team_id WHERE e.id = $1`, [employeeId]);
   if (!me || me.status !== 'active') throw invalid('Choose an active salesperson', { field: 'employeeId' });
+  const tlId = await teamLeaderOf(q, employeeId);
   const x = await one(q, `
     INSERT INTO commission_requests (project_id, employee_id, sales_manager_id, unit_no, price_per_m2, area_m2, unit_value,
-           total_pct, sales_pct, manager_pct, company_pct, sales_amount, manager_amount, company_amount, note)
-    SELECT $1, $2, $3, $4, v.price, v.area, v.val, p.total_pct, p.sales_pct, p.manager_pct, p.company_pct,
-           round(v.val * p.sales_pct / 100, 2), round(v.val * p.manager_pct / 100, 2), round(v.val * p.company_pct / 100, 2), $7
+           total_pct, sales_pct, manager_pct, company_pct, sales_amount, manager_amount, company_amount, note, team_leader_id, leader_pct, leader_amount)
+    SELECT $1, $2, $3, $4, v.price, v.area, v.val, p.total_pct, p.sales_pct, p.manager_pct, p.company_pct - v.lead,
+           round(v.val * p.sales_pct / 100, 2), round(v.val * p.manager_pct / 100, 2), round(v.val * (p.company_pct - v.lead) / 100, 2), $7,
+           $8::uuid, v.lead, round(v.val * v.lead / 100, 2)
       FROM commission_projects p,
-           LATERAL (SELECT $5::numeric AS price, $6::numeric AS area, round($5::numeric * $6::numeric, 2) AS val) v
+           LATERAL (SELECT $5::numeric AS price, $6::numeric AS area, round($5::numeric * $6::numeric, 2) AS val,
+             -- 149: the team leader's part of the salesperson's, off the company's
+             CASE WHEN $8::uuid IS NULL THEN 0 ELSE LEAST(round(p.sales_pct * p.leader_of_sales / 100, 4), p.company_pct) END AS lead) v
      WHERE p.id = $1
-    RETURNING id`, [projectId, employeeId, me.sales_manager_id ?? null, unitNo, String(price), String(area), note]);
+    RETURNING id`, [projectId, employeeId, me.sales_manager_id ?? null, unitNo, String(price), String(area), note, tlId]);
   await audit(q, a.id, 'commission.request.create', 'commission_request', x.id, undefined,
     { projectId, unitNo, pricePerM2: price, areaM2: area, ...(employeeId !== a.id ? { employeeId, filedBy: a.id } : {}) });
   // ring the approvers (المدير / owner) — the same permission resolution as everywhere (individual exceptions count)
@@ -248,11 +261,11 @@ export const commissionsModule: Module = (r, { db, clock }) => {
     if (canAll(a) || manage) unitFilter = 'true';
     else if (canTeam(a)) { vals.push(a.id); unitFilter = `cr.sales_manager_id = $${vals.length}`; }
     const rows = await db.query(`
-      SELECT p.*, s.units, s.sales_value, s.sales_amount, s.manager_amount, s.company_amount
+      SELECT p.*, s.units, s.sales_value, s.sales_amount, s.manager_amount, s.leader_amount, s.company_amount
         FROM commission_projects p
         LEFT JOIN LATERAL (
           SELECT count(*) AS units, sum(cr.unit_value) AS sales_value, sum(cr.sales_amount) AS sales_amount,
-                 sum(cr.manager_amount) AS manager_amount, sum(cr.company_amount) AS company_amount
+                 sum(cr.manager_amount) AS manager_amount, sum(cr.leader_amount) AS leader_amount, sum(cr.company_amount) AS company_amount
             FROM commission_requests cr WHERE cr.project_id = p.id AND cr.status = 'approved' AND (${unitFilter})) s ON true
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
        ORDER BY (p.status = 'active') DESC, p.name`, vals);
@@ -304,7 +317,7 @@ export const commissionsModule: Module = (r, { db, clock }) => {
       // the developer (المطور) the project belongs to
       const dev = await resolveDeveloper(q, a, body);
       if (dev) await q.query(`UPDATE commission_projects SET developer_id = $2 WHERE id = $1`, [p0.id, dev.id]);
-      const p = await applyProjectShares(q, p0.id, shares, await readPartner(q, body, null));
+      const p1 = await applyProjectShares(q, p0.id, shares, await readPartner(q, body, null)), p = (await saveLeaderShare(q, body, p0.id)) ?? p1;
       await audit(q, a.id, 'commission.project.create', 'commission_project', p.id, undefined,
         { name: p.name, totalPct: b.total, salesPct: Number(p.sales_pct), managerPct: Number(p.manager_pct), companyPct: Number(p.company_pct),
           shares, partnerCompanyId: p.partner_company_id ?? null });
@@ -338,7 +351,8 @@ export const commissionsModule: Module = (r, { db, clock }) => {
       }
       await q.query(`UPDATE commission_projects SET name = trim($2), status = $3, updated_at = now() WHERE id = $1`,
         [old.id, name, b.status ?? old.status]);
-      const p = await applyProjectShares(q, old.id, shares, await readPartner(q, body, old.partner_company_id ?? null), { total: t });
+      const p1 = await applyProjectShares(q, old.id, shares, await readPartner(q, body, old.partner_company_id ?? null), { total: t });
+      const p = (await saveLeaderShare(q, body, old.id)) ?? p1;
       await audit(q, a.id, 'commission.project.update', 'commission_project', old.id,
         { name: old.name, totalPct: Number(old.total_pct), salesPct: Number(old.sales_pct), managerPct: Number(old.manager_pct),
           companyPct: Number(old.company_pct), shares: sharesOf(old), status: old.status },
@@ -370,6 +384,7 @@ export const commissionsModule: Module = (r, { db, clock }) => {
       sales_value: units.rows.reduce((s, x) => s + Number(x.unit_value), 0),
       sales_amount: units.rows.reduce((s, x) => s + Number(x.sales_amount), 0),
       manager_amount: units.rows.reduce((s, x) => s + Number(x.manager_amount), 0),
+      leader_amount: units.rows.reduce((s, x) => s + Number(x.leader_amount), 0),
       company_amount: units.rows.reduce((s, x) => s + Number(x.company_amount), 0),
     };
     const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -455,7 +470,8 @@ export const commissionsModule: Module = (r, { db, clock }) => {
                                   LEFT JOIN teams t ON t.id = e.team_id
                                   LEFT JOIN employees m ON m.id = ${SM_OF} WHERE e.id = $1`, [x.employee_id]);
       const smId = emp?.sales_manager_id && emp.m_status === 'active' ? emp.sales_manager_id : null;
-      for (const who of [x.employee_id, smId].filter(Boolean) as string[]) {
+      const tlId = await teamLeaderOf(q, x.employee_id), lead = tlId ? Number(x.leader_pct) : 0;
+      for (const who of [x.employee_id, smId, lead > 0 ? tlId : null].filter(Boolean) as string[]) {
         if (await monthClosed(q, who, period)) {
           throw new AppError('unprocessable', 'This payroll month was already paid out — pick a later month',
             { reason: 'month_closed', field: 'month' });
@@ -467,9 +483,11 @@ export const commissionsModule: Module = (r, { db, clock }) => {
                unit_value = round(price_per_m2 * area_m2, 2),
                sales_amount = round(round(price_per_m2 * area_m2, 2) * sales_pct / 100, 2),
                manager_amount = round(round(price_per_m2 * area_m2, 2) * manager_pct / 100, 2),
-               company_amount = round(round(price_per_m2 * area_m2, 2) * company_pct / 100, 2),
+               company_amount = round(round(price_per_m2 * area_m2, 2) * (company_pct + leader_pct - $6::numeric) / 100, 2),
+               company_pct = company_pct + leader_pct - $6::numeric, leader_pct = $6::numeric, team_leader_id = $7::uuid,
+               leader_amount = round(round(price_per_m2 * area_m2, 2) * $6::numeric / 100, 2),
                sales_manager_id = $2, status = 'approved', period = $3, decided_by = $4, decided_at = $5
-         WHERE id = $1 RETURNING *`, [x.id, smId, period, a.id, now]);
+         WHERE id = $1 RETURNING *`, [x.id, smId, period, a.id, now, lead, tlId]);
       const ents: any[] = [];
       if (Number(y.sales_amount) > 0) {
         ents.push(await one(q, `INSERT INTO commission_entitlements (request_id, employee_id, role, amount_egp, period, included_at)
@@ -481,10 +499,17 @@ export const commissionsModule: Module = (r, { db, clock }) => {
                                 VALUES ($1,$2,'manager',$3,$4,$5) ON CONFLICT (request_id, role) DO NOTHING RETURNING *`,
           [y.id, smId, y.manager_amount, period, now]));
       }
+      if (tlId && Number(y.leader_amount) > 0) {
+        ents.push(await one(q, `INSERT INTO commission_entitlements (request_id, employee_id, role, amount_egp, period, included_at)
+                                VALUES ($1,$2,'leader',$3,$4,$5) ON CONFLICT (request_id, role) DO NOTHING RETURNING *`,
+          [y.id, tlId, y.leader_amount, period, now]));
+        await notify(q, { to: tlId, type: 'commission_approved', title: `عمولة تيم ليدر: ${Number(y.leader_amount)} جنيه`,
+          body: `${p.name} — وحدة ${y.unit_no} — مرتب ${period.slice(0, 7)}`, entity: 'commission_request', entityId: y.id, dedupeKey: `commission:${y.id}:leader` });
+      }
       await audit(q, a.id, 'commission.request.approve', 'commission_request', y.id, undefined, {
         period, unitValue: Number(y.unit_value), salesPct: Number(y.sales_pct), managerPct: Number(y.manager_pct),
         companyPct: Number(y.company_pct), salesAmount: Number(y.sales_amount), managerAmount: Number(y.manager_amount),
-        companyAmount: Number(y.company_amount), salesManagerId: smId,
+        companyAmount: Number(y.company_amount), salesManagerId: smId, leaderPct: Number(y.leader_pct), leaderAmount: Number(y.leader_amount), teamLeaderId: tlId,
       });
       const monthAr = period.slice(0, 7);
       await notify(q, { to: y.employee_id, type: 'commission_approved', title: `اتوافق على عمولة وحدة ${y.unit_no}: ${Number(y.sales_amount)} جنيه`,
@@ -513,7 +538,7 @@ export const commissionsModule: Module = (r, { db, clock }) => {
       const x = await one(q, `SELECT * FROM commission_requests WHERE id = $1 FOR UPDATE`, [req.params.id]);
       if (!x) throw notFound();
       if (x.status !== 'approved') throw conflict('Only an approved commission can be cancelled');
-      if (x.employee_id === a.id || x.sales_manager_id === a.id) throw forbidden('You cannot cancel a commission you earn from');
+      if (x.employee_id === a.id || x.sales_manager_id === a.id || x.team_leader_id === a.id) throw forbidden('You cannot cancel a commission you earn from');
       const paid = await one(q, `SELECT 1 FROM commission_entitlements ce JOIN payouts po ON po.commission_entitlement_id = ce.id
                                   WHERE ce.request_id = $1 AND po.status <> 'cancelled'`, [x.id]);
       if (paid) throw new AppError('conflict', 'This commission was already paid out — cancel the payout first', { reason: 'already_paid' });
@@ -548,7 +573,10 @@ export const commissionsModule: Module = (r, { db, clock }) => {
         FROM ex_units u JOIN commission_projects p ON p.id = u.project_id
         JOIN employees e ON e.id = u.sales_id LEFT JOIN teams t ON t.id = e.team_id
         LEFT JOIN employees m ON m.id = ${SM_OF} AND m.status = 'active' -- as at the contract
-        CROSS JOIN LATERAL (VALUES ('sales', e.id, e.full_name, u.sales_pct), ('manager', m.id, m.full_name, u.manager_pct)) s(role, person, name, pct)
+        LEFT JOIN employees l ON l.id = e.team_leader_id AND l.id <> e.id AND l.status = 'active' AND l.position_key = 'team_leader'
+          AND e.position_key IS DISTINCT FROM 'team_leader'
+        CROSS JOIN LATERAL (VALUES ('sales', e.id, e.full_name, u.sales_pct), ('manager', m.id, m.full_name, u.manager_pct),
+          ('leader', l.id, l.full_name, u.leader_pct)) s(role, person, name, pct)
        WHERE u.status IN ('reserving', 'reserved', 'contract_pending') AND s.person IS NOT NULL AND u.unit_price * s.pct > 0
          AND ${scope === 'all' ? 'true' : 's.person = $1'}
          -- a deal commission already approved for this unit is due, not potential: never counted twice

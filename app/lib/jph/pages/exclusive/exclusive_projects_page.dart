@@ -1397,7 +1397,7 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
     final total = TextEditingController(text: pv(p['totalPct'])), contractP = TextEditingController(text: pv(p['contractPct'])),
         instP = TextEditingController(text: pv(p['installmentPct'])), salesP = TextEditingController(text: sv(p['salesShare'], 20)),
         managerP = TextEditingController(text: sv(p['managerShare'], 5)), mkP = TextEditingController(text: sv(p['mkCampaignShare'], 5)),
-        partnerP = TextEditingController(text: sv(p['mkPartnerShare'], 1));
+        partnerP = TextEditingController(text: sv(p['mkPartnerShare'], 1)), leaderP = TextEditingController(text: sv(p['leaderOfSales'], 0));
     String? partnerId = p['partnerCompanyId'] as String?;
     // the marketing companies working by commission (a salaried one has no commission)
     final mks = p['totalPct'] == null ? <Map<String, dynamic>>[]
@@ -1474,6 +1474,7 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
                 style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
             pctIn('السيلز', salesP, Icons.person_rounded),
             pctIn('مدير المبيعات', managerP, Icons.supervisor_account_rounded),
+            pctIn('التيم ليدر (٪ من عمولة السيلز)', leaderP, Icons.groups_rounded),
             pctIn('شركة التسويق (لو الليد جاي من الكامبين بتاعها)', mkP, Icons.campaign_rounded),
             pctIn('شركة التسويق الشريكة (على كل مبيعات المشروع)', partnerP, Icons.handshake_outlined),
             JphUi.dropdown<String?>(
@@ -1490,23 +1491,24 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
             Text('شركات التسويق اللي شغالة بالعمولة بس — اللي بمرتب ملهاش عمولة. والقنوات بتزود أو بتقلل نسبة السيلز والمدير من إعدادات الليدز ← القنوات.',
                 style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
             AnimatedBuilder(
-              animation: Listenable.merge([total, salesP, managerP, mkP, partnerP, contractP]),
+              animation: Listenable.merge([total, salesP, managerP, leaderP, mkP, partnerP, contractP]),
               builder: (_, __) {
                 final t = pn(total) ?? 0, ct = pn(contractP) ?? 0;
                 final base = exclusive ? ct : t;
-                final ss = pn(salesP) ?? 0, ms = pn(managerP) ?? 0, ks = pn(mkP) ?? 0, ps = partnerId == null ? 0 : (pn(partnerP) ?? 0);
+                final ss = pn(salesP) ?? 0, ms = pn(managerP) ?? 0, ks = pn(mkP) ?? 0, ps = partnerId == null ? 0 : (pn(partnerP) ?? 0),
+                    ls = ss * (pn(leaderP) ?? 0) / 100;
                 String? err;
                 if (t <= 0) {
                   err = 'إجمالي العمولة لازم يكون أكبر من صفر';
                 } else if (exclusive && ct > t) {
                   err = 'نسبة التعاقد أكبر من إجمالي العمولة';
-                } else if (ss + ms + (pn(mkP) ?? 0) + (pn(partnerP) ?? 0) > 100) {
+                } else if (ss + ms + ls + (pn(mkP) ?? 0) + (pn(partnerP) ?? 0) > 100) {
                   err = 'مجموع النسب أكبر من 100٪ من العمولة';
                 }
                 // of every 1,000,000 sold (a lead of the marketing company's campaign — the most that goes out)
                 String m(num share) => _money(1000000 * base * share / 10000);
-                final office = 1000000 * t / 100 - 1000000 * base * (ss + ms + ks + ps) / 10000;
-                return Text(err ?? 'من كل مليون مبيعات: السيلز ${m(ss)} · المدير ${m(ms)} · التسويق ${m(ks + ps)} · المكتب ${_money(office)}',
+                final office = 1000000 * t / 100 - 1000000 * base * (ss + ms + ls + ks + ps) / 10000;
+                return Text(err ?? 'من كل مليون مبيعات: السيلز ${m(ss)} · المدير ${m(ms)}${ls > 0 ? ' · التيم ليدر ${m(ls)}' : ''} · التسويق ${m(ks + ps)} · المكتب ${_money(office)}',
                     style: TextStyle(fontWeight: FontWeight.w800, color: err == null ? Ar.green.shade600 : Ar.red, fontSize: 12.5));
               },
             ),
@@ -1515,16 +1517,16 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
       var done = true;
       // the commissions first (while the project is still of its kind)
       if (canPct && kind == (exclusive ? 'exclusive' : 'marketing')) {
-        final t = pn(total), sp = pn(salesP), mp = pn(managerP), mk = pn(mkP), pp = pn(partnerP);
-        final changed = t != _n(p['totalPct']) || sp != _n(p['salesShare'] ?? 20) || mp != _n(p['managerShare'] ?? 5) ||
+        final t = pn(total), sp = pn(salesP), mp = pn(managerP), mk = pn(mkP), pp = pn(partnerP), lp = pn(leaderP);
+        final changed = t != _n(p['totalPct']) || sp != _n(p['salesShare'] ?? 20) || mp != _n(p['managerShare'] ?? 5) || lp != _n(p['leaderOfSales'] ?? 0) ||
             mk != _n(p['mkCampaignShare'] ?? 5) || pp != _n(p['mkPartnerShare'] ?? 1) || partnerId != p['partnerCompanyId'] ||
             (exclusive && (pn(contractP) != _n(p['contractPct']) || pn(instP) != _n(p['installmentPct'])));
         if (changed) {
-          if (t == null || sp == null || mp == null || mk == null || pp == null || (exclusive && (pn(contractP) == null || pn(instP) == null))) {
+          if (t == null || sp == null || mp == null || lp == null || mk == null || pp == null || (exclusive && (pn(contractP) == null || pn(instP) == null))) {
             JphUi.toast(context, {'success': false, 'message': 'كمّل نسب العمولة'});
             return false;
           }
-          final shares = {'salesShare': sp, 'managerShare': mp, 'mkCampaignShare': mk, 'mkPartnerShare': pp, 'partnerCompanyId': partnerId};
+          final shares = {'salesShare': sp, 'managerShare': mp, 'leaderOfSales': lp, 'mkCampaignShare': mk, 'mkPartnerShare': pp, 'partnerCompanyId': partnerId};
           final r = exclusive
               ? await _post('/exclusive/projects/${p['id']}', {
                   'totalPct': t, 'contractPct': pn(contractP), 'installmentPct': pn(instP), ...shares,

@@ -64,9 +64,12 @@ void main() {
     await settle();
     expect(sent, isEmpty, reason: 'a number it cannot read is not saved as empty');
     await tester.enterText(box('السيلز: أول ديل في الشهر'), '20');
+    await tester.enterText(box('التيم ليدر: من عمولة السيلز'), '10');
+    await settle();
+    expect(find.textContaining('التيم ليدر 280'), findsOneWidget);
     await tester.tap(find.text('حفظ').last);
     await settle();
-    expect(sent['/leads/channels/campaign/commission'], {'salesAdj': 0, 'managerAdj': 0, 'salesFirst': 20, 'salesNext': 28, 'managerOfSales': 40});
+    expect(sent['/leads/channels/campaign/commission'], {'salesAdj': 0, 'managerAdj': 0, 'salesFirst': 20, 'salesNext': 28, 'managerOfSales': 40, 'leaderOfSales': 10});
 
     // a channel: its boxes and the companies' points; emptied → the project's shares again
     await tester.tap(find.text('معارف الشركة'));
@@ -76,7 +79,7 @@ void main() {
     await tester.tap(find.text('حفظ').last);
     await settle();
     expect(sent['/leads/channels/c1/commission'],
-        {'salesAdj': 0, 'managerAdj': 0, 'salesFirst': null, 'salesNext': null, 'managerOfSales': null, 'campaignAdj': 2, 'partnerAdj': 0});
+        {'salesAdj': 0, 'managerAdj': 0, 'salesFirst': null, 'salesNext': null, 'managerOfSales': null, 'leaderOfSales': null, 'campaignAdj': 2, 'partnerAdj': 0});
     await tester.pump(const Duration(seconds: 5));
   });
 }
