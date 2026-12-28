@@ -344,6 +344,10 @@ const leadFromDealCmd = defineCommand<{ leadId: string; kind: string; price: num
     [lead.id, stage, now, next, byId, text]);
 });
 
+/** «تعديل» of a listing's sale / rental (owner 2026-12-28): the seller until the recipient's code is entered — from then on
+ *  the management only (and the commission, already in a cashbox, stays as it is); nobody once the split closed it */
+const canEditDeal = (a: Actor, d: any) => d.status === 'proposed' && !!d.listing_id && (canApprove(a) || (d.proposed_by === a.id && !d.handover_at));
+
 const mine = (a: Actor, d: any) => [d.proposed_by, d.contributor_id, d.closer_id, d.sales_manager_id].includes(a.id);
 
 async function load(q: Q, ids: string[], a: Actor) {
@@ -396,6 +400,7 @@ async function load(q: Q, ids: string[], a: Actor) {
         canSettle: !s.employee_id && !s.settlement_id && d.status === 'collected' && canOffice(a) })),
       canApprove: d.status === 'proposed' && canApprove(a) && !mine(a, d),
       canCollect: d.status === 'approved' && canCollect(a),
+      canEdit: canEditDeal(a, d),
       listingId: d.listing_id ?? null, leadId: d.lead_id ?? null,
       canReceive: d.status === 'proposed' && !!d.listing_id && receiver && !mine(a, d) && !(d.handover_to && !d.handover_at),
       // 090: the commission stated as a % or an amount, handed to one person against the code his app shows
@@ -431,7 +436,10 @@ export const brokerageModule: Module = (r, { db, clock }) => {
     const a = await authenticate(db, req);
     if (!canPropose(a)) throw forbidden();
     if (!(await handoverInstalled(db))) return ok({ installed: false, recipients: [] });
-    return ok({ installed: true, recipients: await handoverRecipients(db, a.id) });
+    // editing a deal: whoever may receive it is anyone but its seller (the editor himself included)
+    const dealId = req.query.get('dealId');
+    const deal = dealId && isUuid(dealId) ? await one(db, `SELECT * FROM brokerage_deals WHERE id = $1`, [dealId]) : null;
+    return ok({ installed: true, recipients: await handoverRecipients(db, deal && canEditDeal(a, deal) ? deal.proposed_by : a.id) });
   });
 
   r.get('/brokerage/deals', async (req) => {
@@ -506,6 +514,7 @@ export const brokerageModule: Module = (r, { db, clock }) => {
       const d = await one(q, `SELECT * FROM brokerage_deals WHERE id = $1 FOR UPDATE`, [req.params.id]);
       if (!d || !(d.proposed_by === a.id || canApprove(a))) throw notFound();
       if (d.status !== 'proposed') throw conflict('الصفقة اتعتمدت أو اتقفلت — مفيش تعديل');
+      if (d.listing_id) throw conflict('الصفقة دي بتتعدل من «تعديل» البيع');   // its own rules (the code): …/sale
       const t = commissionTerms(d.kind, { price: d.price_egp, ...b });
       await q.query(`UPDATE brokerage_deals SET price_egp = $2, rate_pct = $3, arrangement = $4, owner_commission_egp = $5, client_commission_egp = $6,
                        notes = COALESCE($7, notes), updated_at = $8 WHERE id = $1`,
@@ -939,6 +948,57 @@ export const brokerageModule: Module = (r, { db, clock }) => {
       return { id: d.id, duplicate: false };
     });
     return ok({ deal: (await load(db, [out.id], a))[0], duplicate: out.duplicate }, out.duplicate ? 200 : 201);
+  });
+
+  // «تعديل» the sale: the final price, the commission, who receives it, the notes. A changed commission or recipient ends the
+  // code already shown (it was told for another amount / to another person) and the recipient is told again
+  r.patch('/brokerage/deals/:id/sale', async (req) => {
+    const a = await authenticate(db, req);
+    if (!isUuid(req.params.id)) throw notFound();
+    const b = obj(req.body);
+    await db.tx(async (q) => {
+      await pinTo(q, 'finance');
+      await needHandover(q);
+      const d = await one(q, `SELECT * FROM brokerage_deals WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!d || !(d.proposed_by === a.id || canApprove(a))) throw notFound();
+      if (!canEditDeal(a, d)) {
+        throw new AppError('conflict', d.status === 'proposed' && d.handover_at ? 'العمولة اتسلمت بالكود — التعديل بقى للإدارة بس' : 'الصفقة دي مينفعش تتعدل',
+          { reason: d.handover_at ? 'commission_received' : 'not_open' });
+      }
+      const now = clock();
+      const price = num(b, 'finalPrice', { min: 1, max: 10_000_000_000 })!;
+      const notes = b.notes === undefined ? d.notes : (str(b, 'notes', { optional: true, max: 1000 }) ?? '').trim();
+      let basis = d.commission_basis, pct = d.commission_pct == null ? null : N(d.commission_pct), commission = N(d.client_commission_egp), to = d.handover_to as string | null;
+      if (d.handover_at) {
+        if (['commissionBasis', 'commissionPct', 'commission', 'recipientId'].some((k) => b[k] !== undefined)) {
+          throw new AppError('conflict', `العمولة اتسلمت بـ ${commission} — مينفعش تتغير`, { reason: 'handover_amount_fixed', amount: commission });
+        }
+      } else {
+        basis = oneOf(b, 'commissionBasis', ['amount', 'percent'] as const)!;
+        pct = basis === 'percent' ? num(b, 'commissionPct', { min: 0.01, max: 100 })! : null;
+        commission = pct != null ? r2(price * pct / 100) : r2(num(b, 'commission', { min: 1, max: 10_000_000_000 })!);
+        if (commission < 1) throw invalid('العمولة طلعت أقل من جنيه', { field: 'commissionPct' });
+        if (b.recipientId !== undefined && b.recipientId !== to) {
+          const x = (await handoverRecipients(q, d.proposed_by)).find((y) => y.id === b.recipientId);
+          if (!x) throw invalid('المستلم لازم يكون المدير العام أو المحاسب أو مسؤول إداري ماسك خزنة المكتب', { field: 'recipientId' });
+          to = x.id;
+        }
+      }
+      await q.query(`UPDATE brokerage_deals SET price_egp = $2, commission_basis = $3, commission_pct = $4, client_commission_egp = $5, handover_to = $6,
+          notes = $7, updated_at = $8 WHERE id = $1`, [d.id, price, basis, pct, commission, to, notes, now]);
+      await audit(q, a.id, 'brokerage.edit', 'brokerage_deal', d.id,
+        { price: N(d.price_egp), commission: N(d.client_commission_egp), basis: d.commission_basis, pct: d.commission_pct == null ? null : N(d.commission_pct), recipient: d.handover_to, notes: d.notes },
+        { price, commission, basis, pct, recipient: to, notes });
+      if (to && (to !== d.handover_to || cents(commission) !== cents(N(d.client_commission_egp)))) {
+        await q.query(`UPDATE action_otps SET expires_at = now() WHERE action = $1 AND used_at IS NULL AND expires_at > now()`, [handoverAction(d.id)]);
+        if (to !== a.id) {
+          await notify(q, { to, type: 'brokerage_handover', title: `${d.kind === 'resale' ? 'بيع' : 'إيجار'} عقار — عمولة ${commission.toLocaleString('en-US')} ج مستنية تأكيدك`,
+            body: `${d.property} — ${d.client_name}. الصفقة اتعدلت: افتح التطبيق واعرض الكود من جديد`,
+            entity: 'brokerage_deal', entityId: d.id, dedupeKey: `brokerage_handover:${d.id}:${now.getTime()}` });
+        }
+      }
+    });
+    return ok({ deal: (await load(db, [req.params.id], a))[0] });
   });
 
   // 090 — the recipient's code for a commission handed to him (a new one each time; the previous one ends)

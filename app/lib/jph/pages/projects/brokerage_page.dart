@@ -13,6 +13,7 @@ import '../../services/api_service.dart';
 import '../../services/app_controller.dart';
 import '../../services/uuid_v4.dart';
 import '../../widgets/app_background.dart';
+import '../login/otp_page.dart';
 import '../../widgets/glass_ui.dart';
 import '../../widgets/jph_form_ui.dart';
 import '../../widgets/side_sheet.dart';
@@ -324,30 +325,25 @@ Future<bool> sellListingForm(BuildContext context, bool isDark, Map<String, dyna
   }, saveLabel: resale ? 'تسجيل البيع' : 'تسجيل الإيجار', saveIcon: Icons.handshake_rounded);
   // the code the recipient's app shows → the commission is handed over (it can also be entered later from the deal)
   if (saved && deal != null && _map(deal!['handover'])['canEnterCode'] == true && context.mounted) {
-    await enterHandoverCode(context, isDark, deal!);
+    await enterHandoverCode(context, deal!);
   }
   return saved;
 }
 
-/// the seller enters the 4-digit code the recipient's app shows → the commission is in the recipient's cashbox
-Future<bool> enterHandoverCode(BuildContext context, bool isDark, Map<String, dynamic> d) async {
-  final code = TextEditingController();
-  final h = _map(d['handover']);
-  return _form(context, isDark, 'تسليم العمولة — ${_map(h['to'])['name'] ?? ''}', (set) => [
-        Text('اطلب من ${_map(h['to'])['name'] ?? 'المستلم'} يفتح التطبيق: هيظهرله كود من 4 أرقام. اكتبه هنا.',
-            style: TextStyle(fontSize: 13, color: JphUi.text(isDark))),
-        Text('العمولة: ${_egp(_map(d['commission'])['total'])}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
-        JphUi.input(isDark: isDark, label: 'كود المستلم *', controller: code, number: true, icon: Icons.pin_rounded),
-      ], () async {
-    final c = code.text.trim();
-    if (!RegExp(r'^\d{4}$').hasMatch(c)) {
-      JphUi.toast(context, {'success': false, 'message': 'الكود 4 أرقام'});
-      return false;
-    }
-    final r = await _send('/brokerage/deals/${d['id']}/handover/verify', {'code': c}, ok: 'اتسلمت العمولة ✅');
-    if (context.mounted) JphUi.toast(context, r);
-    return r['success'] == true;
-  }, saveLabel: 'تأكيد التسليم', saveIcon: Icons.verified_rounded);
+/// the seller enters the 4-digit code the recipient's app shows → the commission is in the recipient's cashbox.
+/// 2026-12-28 (owner): on the OTP page (the same motion as «نسيت كلمة المرور»)
+Future<bool> enterHandoverCode(BuildContext context, Map<String, dynamic> d) async {
+  final who = _map(_map(d['handover'])['to'])['name'] ?? 'المستلم';
+  final done = await Navigator.of(context).push<bool>(MaterialPageRoute(
+    builder: (_) => OtpPage(
+      identifier: '',
+      hint: 'اطلب من $who يفتح التطبيق: هيظهرله كود من 4 أرقام. اكتبه هنا علشان عمولة ${_egp(_map(d['commission'])['total'])} تتسلم.',
+      successHint: 'اتسلمت العمولة ✅',
+      showResend: false,
+      verify: (code) => _send('/brokerage/deals/${d['id']}/handover/verify', {'code': code}, ok: 'اتسلمت العمولة ✅'),
+    ),
+  ));
+  return done == true;
 }
 
 /// the recipient: shows the code to tell the seller (a new one each time; it ends after a few minutes)
@@ -494,8 +490,10 @@ class BrokeragePage extends StatefulWidget {
   /// the GM / the administrative officer: «إضافة عقار» is the header button (it bumps this); no floating button
   final ValueListenable<int>? addSignal;
   final bool headerAdd;
+  /// the page of the listings taken off («اتشال من العرض»), opened from the top of «إعادة بيع» / «إيجار»
+  final bool withdrawn;
   const BrokeragePage({super.key, required this.kind, this.embedded = false, this.query = '', this.sort = 0, this.grid = false,
-      this.addSignal, this.headerAdd = false});
+      this.addSignal, this.headerAdd = false, this.withdrawn = false});
   @override
   State<BrokeragePage> createState() => _BrokeragePageState();
 }
@@ -506,9 +504,10 @@ class _BrokeragePageState extends State<BrokeragePage> {
   List<Map<String, dynamic>> _deals = [];
   List<Map<String, dynamic>> _listings = [];
   List<Map<String, dynamic>> _people = [];
-  int _tab = 0; // المعروض · اتباع / اتأجر · الصفقات · اتشال من العرض (3 — when there is one, 2026-12-11)
+  late int _tab = widget.withdrawn ? 3 : 0; // المعروض · اتباع / اتأجر · الصفقات (3 = اتشال من العرض: its own page, 2026-12-28)
   bool get _resale => widget.kind == 'resale';
   String get _title => _resale ? 'إعادة بيع' : 'إيجار';
+  String get _header => widget.withdrawn ? 'اتشال من العرض' : _title;
   bool get _isDark => context.read<AppController>().isDark;
 
   @override
@@ -559,7 +558,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
   @override
   Widget build(BuildContext context) {
     final isDark = context.watch<AppController>().isDark;
-    final fab = _installed && _can['propose'] == true && !widget.headerAdd
+    final fab = _installed && _can['propose'] == true && !widget.headerAdd && !widget.withdrawn
         ? FloatingActionButton.extended(
             backgroundColor: Glass.blue,
             foregroundColor: Colors.white,
@@ -574,24 +573,21 @@ class _BrokeragePageState extends State<BrokeragePage> {
             : !_listingsOn
                 ? _dealsView(isDark)
                 : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Padding(
+                    if (!widget.withdrawn) Padding(
                       padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
                       child: Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: GlassSegments(
+                        child: FittedBox(fit: BoxFit.scaleDown, child: GlassSegments(
                           isDark: isDark,
                           big: false,
                           items: [
                             ('المعروض', _listings.where((l) => l['status'] == 'available' || l['status'] == 'pending').length),
                             (_resale ? 'اتباع' : 'اتأجر', _listings.where((l) => l['status'] == 'sold').length),
                             ('الصفقات', _deals.length),
-                            // 2026-12-11 (owner): the withdrawn ones are reached (and brought back) from here
-                            if (_listings.any((l) => l['status'] == 'withdrawn') || _tab == 3)
-                              ('اتشال من العرض', _listings.where((l) => l['status'] == 'withdrawn').length),
                           ],
                           selected: _tab,
                           onTap: (i) => setState(() => _tab = i),
-                        ),
+                        )),
                       ),
                     ),
                     Expanded(child: _tab == 2 ? _dealsView(isDark) : _listingsView(isDark)),
@@ -605,7 +601,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
           floatingActionButton: fab,
           body: SafeArea(
             child: Column(children: [
-              JphUi.header(context, isDark: isDark, isRTL: true, title: _title),
+              JphUi.header(context, isDark: isDark, isRTL: true, title: _header),
               Expanded(child: content),
             ]),
           ),
@@ -733,8 +729,11 @@ class _BrokeragePageState extends State<BrokeragePage> {
               ]),
             ]),
           ),
-          const SizedBox(width: 6),
-          _pill(label, color),
+          // a long state wraps instead of pushing the row out on a narrow phone; on «اتشال من العرض» every one is off: not said
+          if (!widget.withdrawn) ...[
+            const SizedBox(width: 6),
+            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 96), child: _pill(label, color)),
+          ],
         ]),
       ),
     );
@@ -1247,6 +1246,14 @@ class _BrokeragePageState extends State<BrokeragePage> {
   Widget _card(bool isDark, Map<String, dynamic> d) {
     final cm = _map(d['commission']);
     final (label, color) = _status(d['status'] as String?);
+    final h = _map(d['handover']);
+    final Widget? code = h['canShowCode'] == true
+        ? _codeBtn('اعرض الكود', Icons.pin_rounded, () => showHandoverCode(context, isDark, d))
+        : h['canEnterCode'] == true
+            ? _codeBtn('اكتب كود المستلم', Icons.verified_rounded, () async {
+                if (await enterHandoverCode(context, d)) _load();
+              })
+            : null;
     return InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: () => _open(isDark, d),
@@ -1266,25 +1273,120 @@ class _BrokeragePageState extends State<BrokeragePage> {
               style: TextStyle(fontSize: 13, color: Glass.ink(isDark))),
           if (_map(d['handover'])['waiting'] == true) ...[
             const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              _pill('مستنية كود ${_map(_map(d['handover'])['to'])['name'] ?? 'المستلم'}', Colors.orange.shade700),
-              if (_map(d['handover'])['canShowCode'] == true)
-                TextButton.icon(onPressed: () => showHandoverCode(context, isDark, d), icon: const Icon(Icons.pin_rounded, size: 18),
-                    label: const Text('اعرض الكود')),
-              if (_map(d['handover'])['canEnterCode'] == true)
-                TextButton.icon(
-                    onPressed: () async {
-                      if (await enterHandoverCode(context, isDark, d)) _load();
-                    },
-                    icon: const Icon(Icons.verified_rounded, size: 18), label: const Text('اكتب كود المستلم')),
-            ]),
+            _pill('مستنية كود ${_map(_map(d['handover'])['to'])['name'] ?? 'المستلم'}', Colors.orange.shade700),
           ] else if (d['canReceive'] == true) ...[
             const SizedBox(height: 8),
             _pill(_map(d['handover'])['at'] != null ? 'العمولة اتسلمت — حدد التقسيمة' : 'مستنية استلام العمولة منك', Colors.green.shade700),
           ],
+          // the code's button at the start, «تعديل» at the end (left) facing it (owner 2026-12-28) — gone for the seller once
+          // he entered the code
+          if (code != null || d['canEdit'] == true) ...[
+            const SizedBox(height: 10),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Flexible(child: code == null ? const SizedBox.shrink() : FittedBox(fit: BoxFit.scaleDown, child: code)),
+              const SizedBox(width: 8),
+              if (d['canEdit'] == true)
+                OutlinedButton.icon(
+                  onPressed: () => _editDeal(isDark, d),
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  label: const Text('تعديل', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Glass.ink(isDark), side: BorderSide(color: Glass.rim(isDark)), shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
+                ),
+            ]),
+          ],
         ]),
       ),
     );
+  }
+
+  Widget _codeBtn(String label, IconData icon, VoidCallback onTap) => FilledButton.icon(
+        onPressed: onTap,
+        icon: Icon(icon, size: 18),
+        label: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        style: FilledButton.styleFrom(
+          backgroundColor: Glass.blue, foregroundColor: Colors.white, shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        ),
+      );
+
+  /// «تعديل» the sale / rental: price, commission, who receives it, notes. Once the code was entered (the management only)
+  /// the commission is in a cashbox: shown, not changed
+  Future<void> _editDeal(bool isDark, Map<String, dynamic> d) async {
+    final h = _map(d['handover']);
+    final handed = h['at'] != null;
+    final recipients = handed ? const <Map<String, dynamic>>[] : _rows((await _get('/brokerage/recipients', {'dealId': '${d['id']}'}))['recipients']);
+    if (!mounted) return;
+    String plain(dynamic v) => _fmt(_n(v)).replaceAll(',', '');
+    final total = _map(d['commission'])['total'];
+    var basis = d['commissionBasis'] == 'percent' ? 'percent' : 'amount';
+    final price = TextEditingController(text: plain(d['price'])), notes = TextEditingController(text: '${d['notes'] ?? ''}');
+    final value = TextEditingController(text: basis == 'percent' ? '${d['commissionPct']}' : plain(total));
+    var to = _map(h['to']);
+    num? amount() {
+      final v = _num(value), p = _num(price);
+      if (v == null || v <= 0) return null;
+      if (basis == 'amount') return v;
+      return p == null || p <= 0 || v > 100 ? null : (p * v).roundToDouble() / 100;
+    }
+
+    final ok = await _form(context, isDark, 'تعديل الصفقة', (set) => [
+          JphUi.readOnly(isDark: isDark, label: _resale ? 'المشتري' : 'المستأجر', value: '${_map(d['client'])['name']}', icon: Icons.person_rounded),
+          JphUi.input(isDark: isDark, label: _resale ? 'سعر البيع النهائي *' : 'الإيجار الشهري النهائي *', controller: price, number: true, suffix: 'ج',
+              icon: Icons.payments_rounded, big: false, onChanged: (_) => set(() {})),
+          if (handed)
+            JphUi.readOnly(isDark: isDark, label: 'العمولة اتسلمت بالكود لـ ${to['name'] ?? ''}', value: _egp(total), icon: Icons.verified_rounded)
+          else ...[
+            Row(children: [
+              Expanded(child: Text('العمولة اللي اتاخدت *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: JphUi.text(isDark)))),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [ButtonSegment(value: 'percent', label: Text('نسبة ٪')), ButtonSegment(value: 'amount', label: Text('مبلغ ج'))],
+                selected: {basis},
+                onSelectionChanged: (v) => set(() {
+                  basis = v.first;
+                  value.clear();
+                }),
+              ),
+            ]),
+            JphUi.input(isDark: isDark, label: basis == 'percent' ? (_resale ? 'النسبة من سعر البيع *' : 'النسبة من الإيجار الشهري *') : 'مبلغ العمولة *',
+                controller: value, number: true, suffix: basis == 'percent' ? '٪' : 'ج', icon: Icons.savings_rounded, big: false, onChanged: (_) => set(() {})),
+            if (basis == 'percent' && amount() != null)
+              Text('العمولة = ${_egp(amount())}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: JphUi.text(isDark))),
+            if (recipients.isNotEmpty)
+              JphUi.picker(
+                isDark: isDark,
+                icon: Icons.account_balance_wallet_rounded,
+                iconColor: Ar.green,
+                label: 'مين هيستلم العمولة *',
+                value: '${to['name'] ?? 'اختار المستلم'}',
+                onTap: () async {
+                  final v = await JphUi.sheet<String>(context, isDark, 'مين هيستلم العمولة',
+                      [for (final x in recipients) ('${x['id']}', '${x['name']}', Icons.person_rounded)], selected: '${to['id']}', people: true);
+                  if (v != null) set(() => to = recipients.firstWhere((x) => '${x['id']}' == v));
+                },
+              ),
+          ],
+          _area(isDark, 'ملاحظات', notes),
+        ], () async {
+      if ((_num(price) ?? 0) <= 0 || (!handed && (amount() ?? 0) < 1)) {
+        JphUi.toast(context, {'success': false, 'message': 'كمّل البيانات المطلوبة (*)'});
+        return false;
+      }
+      final r = await _send('/brokerage/deals/${d['id']}/sale', {
+        'finalPrice': _num(price), 'notes': notes.text.trim(),
+        if (!handed) ...{
+          'commissionBasis': basis,
+          if (basis == 'percent') 'commissionPct': _num(value) else 'commission': _num(value),
+          if (to['id'] != null) 'recipientId': to['id'],
+        },
+      }, ok: 'اتحفظ ✅', patch: true);
+      if (mounted) JphUi.toast(context, r);
+      return r['success'] == true;
+    });
+    if (ok) _load();
   }
 
   // ----------------------------------------------------------------- a new deal (the sales employee's proposal)

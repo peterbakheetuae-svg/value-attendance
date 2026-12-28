@@ -21,11 +21,11 @@ const PURPOSE_AR: Record<string, string> = { buy: 'شراء', rent: 'إيجار'
 /** «مطلوب جديد»: every salesman is told what is wanted and with whom it is — never the client */
 export async function announceWanted(q: Q, publicId: string, by: string | null) {
   const r = await one(q, `SELECT r.*, s.full_name AS sales_name, p.name AS project_name FROM lead_requests r JOIN leads l ON l.id = r.lead_id
-      LEFT JOIN employees s ON s.id = l.assigned_to LEFT JOIN commission_projects p ON p.id = r.project_id WHERE r.public_id = $1`, [publicId]);
+      LEFT JOIN employees s ON s.id = COALESCE(r.posted_by, l.assigned_to) LEFT JOIN commission_projects p ON p.id = r.project_id WHERE r.public_id = $1`, [publicId]);
   if (!r) return;
   const title = `مطلوب جديد: ${[r.unit_type || 'عقار', r.place || r.project_name].filter(Boolean).join(' — ')}`;
   const body = [PURPOSE_AR[r.purpose], r.max_price == null ? null : `لحد ${Number(r.max_price).toLocaleString('en-US')} جنيه`, r.sales_name ? `مع ${r.sales_name}` : null].filter(Boolean).join(' · ');
-  for (const to of await holdersOf(q, 'leads.own', by ? [by] : [])) {
+  for (const to of await holdersOf(q, 'leads.own', [by, r.posted_by].filter(Boolean))) {
     await notify(q, { to, type: 'wanted_new', title, body, entity: 'wanted', entityId: publicId, dedupeKey: `wanted:${publicId}` });
   }
 }

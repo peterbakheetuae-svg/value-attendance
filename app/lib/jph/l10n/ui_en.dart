@@ -3194,6 +3194,8 @@ const Map<String, String> uiEn = {
   'قفل طلب العميل': 'Closed the client\'s request',
   'فتح طلب العميل تاني': 'Reopened the client\'s request',
   'سجّل طلب العميل': 'Record the client\'s request',
+  'اطلب من {0} يفتح التطبيق: هيظهرله كود من 4 أرقام. اكتبه هنا علشان عمولة {1} تتسلم.': 'Ask {0} to open the app: a 4-digit code will appear. Enter it here to hand over the commission of {1}.',
+  'تعديل الصفقة': 'Edit the deal',
   'مدة التأخير': 'Delay time',
   'مدة التأخير — يبقى متأخر بعد المعاد بكام دقيقة': 'Delay time — becomes late how many minutes after the appointment',
   'مدفوع': 'Paid',

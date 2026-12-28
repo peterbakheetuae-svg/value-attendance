@@ -12,12 +12,14 @@ import 'app_search_field.dart';
 /// the client's name and phone are never typed by hand (the server refuses a deal without a lead, whoever makes it).
 /// The sheet searches the leads the user can see, by name or mobile number, and returns the chosen lead
 /// ({id, fullName, phone, …}) or null.
-Future<Map<String, dynamic>?> pickLeadClient(BuildContext context, bool isDark, {String title = 'اختيار عميل'}) =>
+/// [query]: only these leads (e.g. one salesman's) — they show before anything is typed; [exclude]: never this one.
+Future<Map<String, dynamic>?> pickLeadClient(BuildContext context, bool isDark,
+        {String title = 'اختيار عميل', String? note, Map<String, String> query = const {}, String? exclude}) =>
     showAppSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => _LeadClientSheet(isDark: isDark, title: title),
+      builder: (ctx) => _LeadClientSheet(isDark: isDark, title: title, note: note, query: query, exclude: exclude),
     );
 
 /// The field shown in a form instead of «اسم العميل» / «تليفون العميل»: the chosen client, or «اختار عميل».
@@ -38,7 +40,9 @@ Widget leadClientField(BuildContext context, bool isDark, Map<String, dynamic>? 
 class _LeadClientSheet extends StatefulWidget {
   final bool isDark;
   final String title;
-  const _LeadClientSheet({required this.isDark, required this.title});
+  final String? note, exclude;
+  final Map<String, String> query;
+  const _LeadClientSheet({required this.isDark, required this.title, this.note, this.query = const {}, this.exclude});
 
   @override
   State<_LeadClientSheet> createState() => _LeadClientSheetState();
@@ -53,6 +57,12 @@ class _LeadClientSheetState extends State<_LeadClientSheet> {
   int _seq = 0;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.query.isNotEmpty) _search('');
+  }
+
+  @override
   void dispose() {
     _debounce?.cancel();
     _q.dispose();
@@ -65,7 +75,7 @@ class _LeadClientSheetState extends State<_LeadClientSheet> {
   }
 
   Future<void> _search(String q) async {
-    if (q.length < 2) {
+    if (q.length < 2 && widget.query.isEmpty) {
       setState(() { _rows = const []; _error = null; _loading = false; });
       return;
     }
@@ -73,7 +83,7 @@ class _LeadClientSheetState extends State<_LeadClientSheet> {
     setState(() { _loading = true; _error = null; });
     Map<String, dynamic> r;
     try {
-      r = await lget('/leads', {'q': q, 'tab': 'all', 'sort': 'name', 'size': '25'});
+      r = await lget('/leads', {if (q.isNotEmpty) 'q': q, 'tab': 'all', 'sort': 'name', 'size': '25', ...widget.query});
     } catch (_) {
       r = {'success': false};
     }
@@ -84,7 +94,7 @@ class _LeadClientSheetState extends State<_LeadClientSheet> {
         _rows = const [];
         _error = 'تعذر البحث — جرّب تاني';
       } else {
-        _rows = ll(r['leads']);
+        _rows = ll(r['leads']).where((l) => '${l['id']}' != widget.exclude).toList();
       }
     });
   }
@@ -109,7 +119,7 @@ class _LeadClientSheetState extends State<_LeadClientSheet> {
           const SizedBox(height: 8),
           AppSearchField(isDark: isDark, hint: 'بحث بالاسم أو رقم الموبايل', controller: _q, onChanged: _changed, onSubmitted: (v) => _search(v.trim())),
           const SizedBox(height: 8),
-          Text('العميل لازم يكون موجود في الليدز — مينفعش تكتب بيانات عميل جديد هنا',
+          Text(widget.note ?? 'العميل لازم يكون موجود في الليدز — مينفعش تكتب بيانات عميل جديد هنا',
               style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
           const SizedBox(height: 8),
           if (_loading) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
@@ -123,12 +133,12 @@ class _LeadClientSheetState extends State<_LeadClientSheet> {
               itemCount: _rows.length,
               itemBuilder: (_, i) {
                 final l = _rows[i];
-                return ListTile(
+                return Material(type: MaterialType.transparency, child: ListTile(
                   leading: const Icon(Icons.person_rounded),
                   title: Text('${l['fullName'] ?? ''}', style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark))),
                   subtitle: Text('${l['phone'] ?? ''}', textDirection: TextDirection.ltr, style: TextStyle(color: JphUi.sub(isDark))),
                   onTap: () => Navigator.pop(context, l),
-                );
+                ));
               },
             ),
           ),

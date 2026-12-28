@@ -53,7 +53,7 @@ void main() {
     await open(t);
     expect(find.text('شقة'), findsOneWidget);
     expect(find.textContaining('محمد البيه'), findsOneWidget);
-    expect(find.text('مع چود هشام'), findsOneWidget, reason: 'somebody else\'s client: his salesman only');
+    expect(find.text('السيلز: چود هشام'), findsOneWidget, reason: 'somebody else\'s client: his salesman only');
     expect(find.text('أرض'), findsNothing, reason: 'a closed one is under «اتقفل»');
     await t.ensureVisible(find.text('اتقفل'));
     await t.tap(find.text('اتقفل'));

@@ -10,6 +10,7 @@ import '../../widgets/side_sheet.dart';
 import '../../widgets/app_search_field.dart';
 import '../exclusive/exclusive_projects_page.dart' show newUnit;
 import 'duplicate_review_page.dart';
+import 'merge_leads.dart';
 import 'leads_api.dart';
 import 'leads_extra.dart';
 import 'leads_whatsapp.dart';
@@ -363,7 +364,7 @@ class _LeadPageState extends State<LeadPage> {
           // «تم الاجتماع» (owner 2026-12-25): its form is the next step — saving it moves the client to «متابعة بعد الاجتماع».
           // On the other stages its button is under the other actions (owner 2026-12-26: always there)
           if (!AppNav.partner && l['stage'] == 'met')
-            _wideBtn(isDark, tr('استمارة تعارف'), Icons.person_search_rounded, () => _intro(l, phone), color: Ar.green),
+            _introRow(isDark, l, can, phone, color: Ar.green),
         ]),
         // ------------------------------------------------ D. the temperature, the full width
         if (can['act'] == true || can['edit'] == true) ...[
@@ -445,7 +446,7 @@ class _LeadPageState extends State<LeadPage> {
             ),
           // a marketing company reads the lead only; the form is every employee's (as in «استمارات»)
           if (!AppNav.partner && l['stage'] != 'met')
-            _wideBtn(isDark, tr('استمارة تعارف'), Icons.person_search_rounded, () => _intro(l, phone)),
+            _introRow(isDark, l, can, phone),
         ]),
         // ------------------------------------------------ G. the next follow-up
         if (l['pending'] == true || l['overdue'] == true) ...[
@@ -660,6 +661,15 @@ class _LeadPageState extends State<LeadPage> {
     ];
   }
 
+  /// «استمارة تعارف» and, for the management, «دمج» beside it (owner 2026-12-28)
+  Widget _introRow(bool isDark, Map<String, dynamic> l, Map<String, dynamic> can, String phone, {Color? color}) => Row(children: [
+        Expanded(flex: 3, child: _wideBtn(isDark, tr('استمارة تعارف'), Icons.person_search_rounded, () => _intro(l, phone), color: color)),
+        if (can['merge'] == true) ...[
+          const SizedBox(width: 8),
+          Expanded(flex: 2, child: _wideBtn(isDark, tr('دمج'), Icons.merge_rounded, () async => _after(await mergeLeads(context, isDark, l)))),
+        ],
+      ]);
+
   /// «استمارة تعارف» of this client; back from it the lead is read again (it may have moved to «متابعة بعد الاجتماع»)
   Future<void> _intro(Map<String, dynamic> l, String phone) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClientIntroPage(clientName: '${l['fullName'] ?? ''}', phone: phone, leadId: '${l['id']}')));
@@ -681,6 +691,7 @@ class _LeadPageState extends State<LeadPage> {
         'duplicate' => switch (x['resolved']) {
             'keep_old' => 'اتنجز المكرر: فضل عند ${x['toName'] ?? 'القديم'} (اتضم له ليد #${x['repeatRef'] ?? ''})',
             'move_with_history' => 'اتنجز المكرر: اترحل لـ ${x['toName'] ?? 'الجديد'} بالسجل بتاعه',
+            'merged' => 'اندمج معاه ليد #${x['repeatRef'] ?? ''} (${x['name'] ?? ''})',
             'move_fresh' => 'اتنجز المكرر: فضل مع ${x['toName'] ?? 'الجديد'} واتشال الأصلي (ليد #${x['originalRef'] ?? ''})',
             _ => 'الرقم ده موجود قبل كده (ليد #${x['ofRef'] ?? ''})',
           },
