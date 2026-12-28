@@ -58,7 +58,10 @@ export const empHas = (e: string, perm: string) => `((EXISTS (SELECT 1 FROM role
 
 /** a channel's points on the shares of the commission (115, 141) */
 const chanAdj = (c: any) => ({ salesAdj: Number(c.sales_adj ?? 0), managerAdj: Number(c.manager_adj ?? 0),
-  campaignAdj: Number(c.campaign_adj ?? 0), partnerAdj: Number(c.partner_adj ?? 0) });
+  campaignAdj: Number(c.campaign_adj ?? 0), partnerAdj: Number(c.partner_adj ?? 0), ...chanRule(c) });
+/** 148: the split a channel writes — of the commission for the salesperson, of the salesperson's for the manager; null = not set */
+const chanRule = (c: any) => { const v = (x: unknown) => (x == null ? null : Number(x));
+  return { salesFirst: v(c?.sales_first), salesNext: v(c?.sales_next), managerOfSales: v(c?.manager_of_sales) }; };
 export const canAll = (a: Actor) => has(a, 'leads.read_all') || has(a, 'leads.distribute');
 export const canDistribute = (a: Actor) => has(a, 'leads.distribute');
 export const canTeam = (a: Actor) => has(a, 'leads.team');
@@ -1196,10 +1199,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     if (!canConfig(a) && !a.partner) throw forbidden();
     const pc = a.partner ?? null;   // a marketing company looks (read-only) at its own campaigns only
     const [channels, campaigns, reasons, templates, st] = await Promise.all([
-      db.query(`SELECT id, name, sort, active, COALESCE((to_jsonb(c) ->> 'sales_adj')::numeric, 0) AS sales_adj,
-                       COALESCE((to_jsonb(c) ->> 'manager_adj')::numeric, 0) AS manager_adj,
-                       COALESCE((to_jsonb(c) ->> 'campaign_adj')::numeric, 0) AS campaign_adj,
-                       COALESCE((to_jsonb(c) ->> 'partner_adj')::numeric, 0) AS partner_adj FROM lead_channels c ORDER BY sort, name`),
+      db.query(`SELECT * FROM lead_channels ORDER BY sort, name`),
       db.query(`SELECT c.*, COALESCE((SELECT string_agg(x.name, '، ' ORDER BY j.n) FROM jsonb_array_elements_text(COALESCE(to_jsonb(c) -> 'channel_ids', '[]'))
                         WITH ORDINALITY j(id, n) JOIN lead_channels x ON x.id::text = j.id), ch.name) AS channel_name, p.name AS project_name, mk.name AS company_name,
                        (SELECT count(*) FROM leads l WHERE l.campaign_id = c.id)::int AS leads
@@ -1213,9 +1213,11 @@ export const leadsModule: Module = (r, { db, clock }) => {
     ]);
     return ok({
       // 115 / 141: each channel's points on every share of the commission (who manages commissions)
-      channels: channels.rows.map((c) => ({ id: c.id, name: c.name, sort: c.sort, active: c.active,
+      channels: channels.rows.filter((c) => !c.is_campaign).map((c) => ({ id: c.id, name: c.name, sort: c.sort, active: c.active,
         ...(has(a, 'commission.project_manage') ? chanAdj(c) : {}) })),
       canChannelCommission: has(a, 'commission.project_manage'),
+      // 148: the leads of a campaign, whatever their channel
+      ...(has(a, 'commission.project_manage') ? { campaignCommission: chanRule(channels.rows.find((c) => c.is_campaign)) } : {}),
       cancelReasons: reasons.rows, pendingMinutes: await pendingMinutes(db), templates: templates.rows,
       autoReassignMinutes: st?.lead_auto_reassign_minutes ?? null,
       campaigns: campaigns.rows.map((c) => ({ id: c.id, name: c.name, channelId: c.channel_id, channelIds: channelsOf(c), channelName: c.channel_name, projectId: c.project_id,
@@ -1247,7 +1249,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       if (!isUuid(req.params.id)) throw notFound();
       const b = obj(req.body);
       const old = await one(db, `SELECT * FROM ${table} WHERE id = $1`, [req.params.id]);
-      if (!old) throw notFound();
+      if (!old || old.is_campaign) throw notFound();
       const name = b.name !== undefined ? str(b, 'name', { min: 2, max: 80 })! : old.name;
       if (name.toLowerCase() !== String(old.name).toLowerCase() && await one(db, `SELECT 1 FROM ${table} WHERE lower(trim(name)) = lower(trim($1)) AND id <> $2`, [name, old.id])) {
         throw conflict(`${label} ده موجود قبل كده`);
@@ -1269,13 +1271,25 @@ export const leadsModule: Module = (r, { db, clock }) => {
   r.put('/leads/channels/:id/commission', async (req) => {
     const a = await auth(req);
     if (!has(a, 'commission.project_manage')) throw forbidden('تعديل عمولة القناة لمدير العمولات بس');
-    if (!isUuid(req.params.id)) throw notFound();
+    // 148: 'campaign' — the rule of the campaigns' leads (kept on a row of its own, made the first time it is set)
+    const campaign = req.params.id === 'campaign';
+    if (!campaign && !isUuid(req.params.id)) throw notFound();
     const b = obj(req.body);
-    const salesAdj = num(b, 'salesAdj', { min: -100, max: 100 })!, managerAdj = num(b, 'managerAdj', { min: -100, max: 100 })!;
+    const salesAdj = num(b, 'salesAdj', { min: -100, max: 100, optional: campaign }) ?? 0;
+    const managerAdj = num(b, 'managerAdj', { min: -100, max: 100, optional: campaign }) ?? 0;
+    // the split the channel writes: not sent (an older app) → as it is; null → the project's shares again
+    const share = (k: string) => (b[k] === null || b[k] === '' ? null : num(b, k, { min: 0, max: 100, optional: true }));
+    const rule = b.salesFirst === undefined ? null : { first: share('salesFirst') ?? null, next: share('salesNext') ?? null, manager: share('managerOfSales') ?? null };
+    if (rule && rule.first == null && (rule.next != null || rule.manager != null)) throw invalid('اكتب نسبة السيلز في أول ديل', { field: 'salesFirst' });
+    if (rule && Math.max(rule.first ?? 0, rule.next ?? 0) * (1 + (rule.manager ?? 0) / 100) > 100 + 1e-9) {
+      throw invalid('نصيب السيلز والمدير مع بعض أكبر من العمولة', { field: 'salesFirst' });
+    }
     const campaignAdj = num(b, 'campaignAdj', { min: -100, max: 100, optional: true }), partnerAdj = num(b, 'partnerAdj', { min: -100, max: 100, optional: true });
     const x = await db.tx(async (q) => {
-      const old = await one(q, `SELECT * FROM lead_channels WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (campaign) await q.query(`INSERT INTO lead_channels (name, sort, active, is_campaign) VALUES ('عمولة ليدز الكامبين', 0, false, true) ON CONFLICT DO NOTHING`);
+      const old = await one(q, `SELECT * FROM lead_channels WHERE ${campaign ? 'is_campaign' : 'id = $1 AND NOT is_campaign'} FOR UPDATE`, campaign ? [] : [req.params.id]);
       if (!old) throw notFound();
+      if (rule) await q.query(`UPDATE lead_channels SET sales_first = $2, sales_next = $3, manager_of_sales = $4 WHERE id = $1`, [old.id, rule.first, rule.next, rule.manager]);
       const row = await one(q, `UPDATE lead_channels SET sales_adj = $2, manager_adj = $3, campaign_adj = COALESCE($4, campaign_adj),
           partner_adj = COALESCE($5, partner_adj) WHERE id = $1 RETURNING *`, [old.id, salesAdj, managerAdj, campaignAdj ?? null, partnerAdj ?? null]);
       await audit(q, a.id, 'lead.channel.commission', 'lead_channels', old.id,

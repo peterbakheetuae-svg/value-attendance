@@ -158,7 +158,11 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
         if (_loading) const Center(child: CircularProgressIndicator()),
         if (!_loading && _d['success'] == false) Text('${_d['message']}', style: TextStyle(color: JphUi.sub(isDark))),
         if (!_loading && _d['success'] != false) ...(switch (tab) {
-          0 => [for (final c in ll(_d['channels'])) _row(isDark, c, 'channels', Icons.campaign_rounded)],
+          0 => [
+              // 148: the campaigns' leads have a split of their own, whatever their channel
+              if (_d['canChannelCommission'] == true && _d['campaignCommission'] is Map)
+                _row(isDark, {...(_d['campaignCommission'] as Map).cast<String, dynamic>(), 'id': 'campaign', 'name': tr('ليدز الكامبين'), 'rule': true}, 'channels', Icons.ads_click_rounded),
+              for (final c in ll(_d['channels'])) _row(isDark, c, 'channels', Icons.campaign_rounded)],
           1 => [for (final c in ll(_d['campaigns'])) _campaignRow(isDark, c)],
           2 => [for (final c in ll(_d['cancelReasons'])) _row(isDark, c, 'cancel-reasons', Icons.cancel_rounded)],
           3 => [
@@ -185,7 +189,7 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
             subtitle: c['active'] == false
                 ? Text(tr('موقوفة'))
                 : (_adjText(c) == null ? null : Text(_adjText(c)!, style: TextStyle(color: Ar.accent, fontSize: 12, fontWeight: FontWeight.w700))),
-            trailing: _ro ? null : Switch(
+            trailing: _ro || c['rule'] == true ? null : Switch(
               value: c['active'] != false,
               onChanged: (v) async {
                 final r = await lpost('/leads/$kind/${c['id']}', {'active': v}, method: 'patch');
@@ -198,54 +202,104 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
         ),
       );
 
-  /// 115 / 141 (owner 2026-12-25): a channel's points on the share of everyone the sale pays —
+  /// 148 (owner 2026-12-28): the split a channel writes — (the field, the label of its box, its icon)
+  static const _rule = [
+    ('salesFirst', 'السيلز: أول ديل في الشهر', Icons.person_rounded),
+    ('salesNext', 'السيلز: تاني ديل وما بعده', Icons.group_add_rounded),
+    ('managerOfSales', 'مدير المبيعات: من عمولة السيلز', Icons.supervisor_account_rounded),
+  ];
+
+  /// 141 (owner 2026-12-25): a channel's points on the shares of the sale's marketing companies —
   /// (the field, its short name, the label of its box, its icon)
   static const _adjs = [
-    ('salesAdj', 'السيلز', 'السيلز (مثلاً -5 = 15٪ بدل 20٪)', Icons.person_rounded),
-    ('managerAdj', 'المدير', 'مدير المبيعات (مثلاً 2 أو -2)', Icons.supervisor_account_rounded),
     ('campaignAdj', 'شركة الحملة', 'شركة التسويق صاحبة الحملة (مثلاً 2 أو -2)', Icons.campaign_rounded),
     ('partnerAdj', 'الشركة الشريكة', 'شركة التسويق الشريكة في المشروع (مثلاً 1 أو -1)', Icons.handshake_rounded),
   ];
   static num _adj(Map<String, dynamic>? c, String key) => num.tryParse('${c?[key] ?? 0}') ?? 0;
+  static String _trf(String ar, Map<String, String> v) => v.entries.fold(tr(ar), (t, e) => t.replaceAll('{${e.key}}', e.value));
+  static String _num(num v) => '${v % 1 == 0 ? v.toInt() : v}';
 
   String? _adjText(Map<String, dynamic> c) {
+    final first = c['salesFirst'] as num?, next = c['salesNext'] as num?, mgr = c['managerOfSales'] as num?;
     final set = _adjs.where((x) => _adj(c, x.$1) != 0);
-    if (set.isEmpty) return null;
-    String f(num v) => '${v > 0 ? '+' : ''}${v % 1 == 0 ? v.toInt() : v}';
-    return 'العمولة: ${[for (final x in set) '${x.$2} ${f(_adj(c, x.$1))}'].join(' · ')} من العمولة (الفرق للمكتب)';
+    final parts = [
+      if (first != null) next == null || next == first ? _trf('السيلز {a}٪', {'a': _num(first)}) : _trf('السيلز {a}٪ ومن تاني ديل {b}٪', {'a': _num(first), 'b': _num(next)}),
+      if (first != null && mgr != null) _trf('المدير {a}٪ من السيلز', {'a': _num(mgr)}),
+      for (final x in set) '${tr(x.$2)} ${_adj(c, x.$1) > 0 ? '+' : ''}${_num(_adj(c, x.$1))}',
+    ];
+    if (parts.isNotEmpty) return parts.join(' · ');
+    return c['rule'] == true ? tr('نسبة المشروع') : null;
   }
 
   Future<void> _simple(bool isDark, String kind, [Map<String, dynamic>? c]) async {
     final name = TextEditingController(text: '${c?['name'] ?? ''}'), sort = TextEditingController(text: '${c?['sort'] ?? 100}');
     final commission = kind == 'channels' && c != null && _d['canChannelCommission'] == true;
-    String nv(num x) => '${x % 1 == 0 ? x.toInt() : x}';
-    final adj = {for (final x in _adjs) x.$1: TextEditingController(text: nv(_adj(c, x.$1)))};
-    final ok = await leadForm(context, isDark, c == null ? (kind == 'channels' ? tr('قناة جديدة') : tr('سبب إلغاء جديد')) : tr('تعديل'), (set) => [
-          JphUi.input(isDark: isDark, label: tr('الاسم'), controller: name, icon: Icons.label_rounded),
-          JphUi.input(isDark: isDark, label: tr('الترتيب (الأصغر الأول)'), controller: sort, number: true, icon: Icons.sort_rounded, big: false),
+    final campaign = c?['rule'] == true;
+    final adjs = campaign ? const <(String, String, String, IconData)>[] : _adjs;
+    final rule = {for (final x in _rule) x.$1: TextEditingController(text: c?[x.$1] is num ? _num(c![x.$1] as num) : '')};
+    final adj = {for (final x in adjs) x.$1: TextEditingController(text: _num(_adj(c, x.$1)))};
+    num? rv(String k) => num.tryParse(rule[k]!.text.trim());
+    final ok = await leadForm(context, isDark, c == null ? (kind == 'channels' ? tr('قناة جديدة') : tr('سبب إلغاء جديد')) : (campaign ? tr('ليدز الكامبين') : tr('تعديل')), (set) => [
+          if (campaign)
+            Text(tr('بتتطبق على أي ليد مربوط بكامبين، مهما كانت قناته.'), style: TextStyle(color: JphUi.sub(isDark), fontSize: 13))
+          else ...[
+            JphUi.input(isDark: isDark, label: tr('الاسم'), controller: name, icon: Icons.label_rounded),
+            JphUi.input(isDark: isDark, label: tr('الترتيب (الأصغر الأول)'), controller: sort, number: true, icon: Icons.sort_rounded, big: false),
+          ],
           if (commission) ...[
             const SizedBox(height: 6),
-            Text('عمولة الليد اللي جاي من القناة دي (نقط من العمولة، بالسالب للخصم)',
-                style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
-            for (final x in _adjs) JphUi.input(isDark: isDark, label: x.$3, controller: adj[x.$1]!, icon: x.$4, big: false),
-            Text('الفرق بيروح للمكتب، وبيتطبق على الحجوزات الجديدة. نقط شركات التسويق بتتحسب بس لو ليها عمولة في البيعة.', style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
+            Text(tr('تقسيم العمولة (٪ من عمولة المكتب)'), style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
+            for (final x in _rule)
+              JphUi.input(isDark: isDark, label: tr(x.$2), controller: rule[x.$1]!, icon: x.$3, number: true, suffix: '٪', big: false, onChanged: (_) => set(() {})),
+            // what the numbers come to on a commission of 10,000
+            if (rv('salesFirst') != null) _example(isDark, rv('salesFirst')!, rv('salesNext'), rv('managerOfSales')),
+            Text(tr('سيبها فاضية لو القناة ماشية بنسبة المشروع. لو مفيش فرق في تاني ديل سيب خانته فاضية. بتتطبق على الحجوزات الجديدة.'),
+                style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
+            if (adjs.isNotEmpty) Text(tr('شركات التسويق (نقط زيادة أو خصم من العمولة)'), style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
+            for (final x in adjs) JphUi.input(isDark: isDark, label: tr(x.$3), controller: adj[x.$1]!, icon: x.$4, big: false),
           ],
         ], () async {
       final b = {'name': name.text.trim(), 'sort': int.tryParse(sort.text.trim()) ?? 100};
-      final r = c == null ? await lpost('/leads/$kind', b, ok: tr('اتضاف ✅')) : await lpost('/leads/$kind/${c['id']}', b, method: 'patch', ok: tr('اتحفظ ✅'));
+      Map<String, dynamic> r = {'success': true};
+      if (!campaign) {
+        r = c == null ? await lpost('/leads/$kind', b, ok: tr('اتضاف ✅')) : await lpost('/leads/$kind/${c['id']}', b, method: 'patch', ok: tr('اتحفظ ✅'));
+      }
       if (r['success'] == true && commission) {
+        // a number that can't be read is never saved as «empty»
+        if (rule.values.any((t) => t.text.trim().isNotEmpty && num.tryParse(t.text.trim()) == null)) {
+          if (mounted) JphUi.toast(context, {'success': false, 'message': tr('اكتب النسبة رقم')});
+          return false;
+        }
         num pv(TextEditingController t) => num.tryParse(t.text.trim().replaceAll('−', '-')) ?? 0;
-        if (_adjs.any((x) => pv(adj[x.$1]!) != _adj(c, x.$1))) {
-          final x = await lpost('/leads/channels/${c['id']}/commission', {for (final x in _adjs) x.$1: pv(adj[x.$1]!)},
-              method: 'put', ok: tr('اتحفظت عمولة القناة ✅'));
+        if (_rule.any((x) => rv(x.$1) != c[x.$1]) || adjs.any((x) => pv(adj[x.$1]!) != _adj(c, x.$1))) {
+          final x = await lpost('/leads/channels/${c['id']}/commission', {
+            // the old points of the salesperson / the manager: the split took their place
+            'salesAdj': 0, 'managerAdj': 0,
+            for (final x in _rule) x.$1: rv(x.$1),
+            for (final x in adjs) x.$1: pv(adj[x.$1]!),
+          }, method: 'put', ok: tr('اتحفظت عمولة القناة ✅'));
           if (mounted) JphUi.toast(context, x);
           return x['success'] == true;
         }
       }
-      if (mounted) JphUi.toast(context, r);
+      if (mounted && !campaign) JphUi.toast(context, r);
       return r['success'] == true;
     });
     if (ok) _load();
+  }
+
+  Widget _example(bool isDark, num first, num? next, num? mgr) {
+    String line(num s) => _trf('السيلز {a}', {'a': JphUi.money(s * 100)}) + (mgr == null ? '' : ' · ${_trf('المدير {a}', {'a': JphUi.money(s * mgr)})}');
+    return Container(
+      key: const ValueKey('split-example'),
+      padding: const EdgeInsets.all(12),
+      decoration: JphUi.box(isDark),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(tr('مثال: عمولة المكتب 10,000'), style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
+        Text('${next == null || next == first ? tr('كل ديل') : tr('أول ديل')}: ${line(first)}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
+        if (next != null && next != first) Text('${tr('من تاني ديل')}: ${line(next)}', style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
+      ]),
+    );
   }
 
   List<Map<String, dynamic>> _exports = [];
