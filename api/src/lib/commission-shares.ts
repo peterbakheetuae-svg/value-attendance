@@ -101,6 +101,39 @@ export async function channelPoints(q: Q, channelId: string | null | undefined):
   return { sales: n(ch?.sales_adj), manager: n(ch?.manager_adj), mkCampaign: n(ch?.campaign_adj), mkPartner: n(ch?.partner_adj) };
 }
 
+/** 148: the split a lead's channel writes (its campaign's rule first); null → the project's shares and the channel's points */
+export interface ChannelRule { key: string; first: number; next: number; managerOfSales: number | null }
+export async function channelRule(q: Q, lead: { channel_id?: string | null; campaign_id?: string | null } | null): Promise<ChannelRule | null> {
+  if (!lead) return null;
+  const rows = (await sideRead(q, `SELECT * FROM lead_channels WHERE sales_first IS NOT NULL AND ((is_campaign AND $2) OR (NOT is_campaign AND id = $1))
+                                    ORDER BY is_campaign DESC LIMIT 1`, [lead.channel_id ?? null, !!lead.campaign_id])).rows;
+  const c = rows[0];
+  if (!c) return null;
+  return { key: c.is_campaign ? 'campaign' : String(c.id), first: n(c.sales_first), next: n(c.sales_next ?? c.sales_first),
+    managerOfSales: c.manager_of_sales == null ? null : n(c.manager_of_sales) };
+}
+
+/**
+ * 148: the place of every deal of a salesperson in its month (by reservation, over all projects, the cancelled ones out):
+ * the first takes its first percentage, the others their next. After every reservation and every cancelled one. A
+ * contracted unit keeps its place in the count but never changes: its commission was already made out.
+ */
+export async function placeDeals(q: Q, unit: { id: string; sales_id: string; split_key?: string | null }) {
+  if (!unit.split_key) return;
+  await q.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`deal-place:${unit.sales_id}`]);
+  await q.query(`
+    WITH m AS (SELECT date_trunc('month', created_at AT TIME ZONE 'Africa/Cairo') AS month FROM ex_units WHERE id = $1),
+    r AS (SELECT u.id, row_number() OVER (ORDER BY u.created_at, u.ref_no) AS place FROM ex_units u, m
+           WHERE u.sales_id = $2 AND u.split_key = $3 AND u.status <> 'cancelled'
+             AND date_trunc('month', u.created_at AT TIME ZONE 'Africa/Cairo') = m.month)
+    UPDATE ex_units u SET sales_pct = CASE WHEN r.place = 1 THEN u.sales_pct_first ELSE u.sales_pct_next END,
+                          manager_pct = CASE WHEN r.place = 1 THEN u.manager_pct_first ELSE u.manager_pct_next END
+      FROM r WHERE u.id = r.id AND u.status <> 'contracted'
+       AND (u.sales_pct, u.manager_pct) IS DISTINCT FROM (CASE WHEN r.place = 1 THEN u.sales_pct_first ELSE u.sales_pct_next END,
+                                                          CASE WHEN r.place = 1 THEN u.manager_pct_first ELSE u.manager_pct_next END)`,
+  [unit.id, unit.sales_id, unit.split_key]);
+}
+
 const clamp = (v: number) => Math.min(Math.max(v, 0), 100);
 
 /** the campaign company's share with the channel's points; a project with no campaign share keeps the company's own % of the price (as before 115) */
@@ -113,14 +146,28 @@ function campaignShare(sh: Shares, adj: number, base: number, mk: { default_pct?
  * A unit's split when it is reserved (price-% of the unit): the project's shares, the lead channel's points on each of
  * them, the campaign's marketing company (by commission) and the project's partner.
  */
-export async function unitShares(q: Q, p: any, lead: { channel_id?: string | null } | null, mk: { id: string; kind?: string } | null) {
+export async function unitShares(q: Q, p: any, lead: { channel_id?: string | null; campaign_id?: string | null } | null, mk: { id: string; kind?: string } | null) {
   const base = projectBase(p), sh = sharesOf(p), adj = await channelPoints(q, lead?.channel_id);
   const mkRow = mk ? { ...(await one(q, `SELECT kind, default_pct FROM marketing_companies WHERE id = $1`, [mk.id])), ...mk } as any : null;
   const partner = p.partner_company_id
     ? await one(q, `SELECT id FROM marketing_companies WHERE id = $1 AND kind = 'commission' AND status = 'active'`, [p.partner_company_id]) : null;
   const camp = mkRow?.kind === 'commission' ? campaignShare(sh, adj.mkCampaign, base, mkRow) : { own: 0, share: 0 };
-  const s = { sales: clamp(sh.sales + adj.sales), manager: clamp(sh.manager + adj.manager), camp: camp.share,
-    partner: partner ? clamp(sh.mkPartner + adj.mkPartner) : 0 };
+  const comp = { camp: camp.share, partner: partner ? clamp(sh.mkPartner + adj.mkPartner) : 0 };
+  const rule = await channelRule(q, lead);
+  if (rule) {
+    // 148: the channel wrote the staff's shares; what they leave of the commission is the most the companies can take
+    const mgr = (sales: number) => Math.min(rule.managerOfSales == null ? sh.manager : sales * rule.managerOfSales / 100, 100 - sales);
+    const [m1, m2] = [mgr(rule.first), mgr(rule.next)];
+    const left = 100 - Math.max(rule.first + m1, rule.next + m2);
+    const partnerShare = Math.min(comp.partner, left), campShare = Math.min(comp.camp, left - partnerShare);
+    const pct = (v: number) => r4(base * v / 100);
+    return {
+      salesPct: pct(rule.first), managerPct: pct(m1), mkPct: pct(campShare), partnerCompanyId: partner?.id ?? null, partnerPct: pct(partnerShare),
+      shares: { sales: rule.first, manager: m1 },
+      place: { key: rule.key, salesFirst: pct(rule.first), salesNext: pct(rule.next), managerFirst: pct(m1), managerNext: pct(m2) },
+    };
+  }
+  const s = { sales: clamp(sh.sales + adj.sales), manager: clamp(sh.manager + adj.manager), ...comp };
   // F-06 (audit 2026-12-11): a channel's points never take the split past the commission — everyone together gets at
   // most 100% of it (the office never goes below zero). What is over comes off the channel's bonuses first (السيلز,
   // المدير, then the companies'), and only then off the salesperson and the manager (never below 0).
@@ -135,6 +182,6 @@ export async function unitShares(q: Q, p: any, lead: { channel_id?: string | nul
   return {
     salesPct: r4(base * s.sales / 100), managerPct: r4(base * s.manager / 100), mkPct: r4(base * s.camp / 100),
     partnerCompanyId: partner?.id ?? null, partnerPct: r4(base * s.partner / 100),
-    shares: { sales: s.sales, manager: s.manager },
+    shares: { sales: s.sales, manager: s.manager }, place: null,
   };
 }
