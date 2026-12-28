@@ -47,6 +47,7 @@ class _ProjectsListState extends State<ProjectsList> {
   late int _section = widget.wanted ? 3 : 0;
   /// «إضافة عقار» in the header (GM / administrative officer): bumps this, the embedded BrokeragePage opens its form
   final ValueNotifier<int> _addListing = ValueNotifier(0);
+  int _listingsRev = 0; // back from «اتشال من العرض»: the listings are read again (one may have come back)
   static bool get _brokerage => ApiService.can('cash.office') || ApiService.can('exclusive.reserve') ||
       ApiService.can('cash.hr_operate') || ApiService.can('commission.approve');
   int _sort = 0; // الأحدث / العمولة / المبيعات أو الاسم
@@ -333,6 +334,22 @@ class _ProjectsListState extends State<ProjectsList> {
         );
         // the GM / the administrative officer: «إضافة عقار» where «إضافة مشروع» is; the sales people get the floating button
         final headerAdd = _seesKind();
+        // 2026-12-28 (owner): the listings taken off have their own page, opened from the top end (left)
+        final offBtn = _section == 3
+            ? null
+            : OutlinedButton.icon(
+                onPressed: () async {
+                  await Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => BrokeragePage(kind: _section == 1 ? 'resale' : 'rental', withdrawn: true)));
+                  if (mounted) setState(() => _listingsRev++);
+                },
+                icon: const Icon(Icons.visibility_off_rounded, size: 18),
+                label: const Text('اتشال من العرض', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Glass.ink(isDark), side: BorderSide(color: Glass.rim(isDark)), shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+              );
         final listingBtn = headerAdd
             ? SizedBox(
                 height: 44,
@@ -355,9 +372,13 @@ class _ProjectsListState extends State<ProjectsList> {
             padding: EdgeInsets.fromLTRB(pad, 6, pad, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (wide)
-                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: title), if (listingBtn != null) listingBtn])
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Expanded(child: title),
+                  if (listingBtn != null) listingBtn,
+                  if (offBtn != null) ...[const SizedBox(width: 10), offBtn],
+                ])
               else ...[
-                title,
+                if (offBtn == null) title else Row(children: [Expanded(child: title), offBtn]),
                 if (listingBtn != null) ...[const SizedBox(height: 14), listingBtn],
               ],
               const SizedBox(height: 14),
@@ -384,7 +405,7 @@ class _ProjectsListState extends State<ProjectsList> {
           Expanded(
             child: _section == 3
                 ? WantedSection(query: _q.text, sort: _sort, grid: _grid, addSignal: _addListing, headerAdd: headerAdd)
-                : BrokeragePage(key: ValueKey('brokerage$_section'), kind: _section == 1 ? 'resale' : 'rental', embedded: true,
+                : BrokeragePage(key: ValueKey('brokerage$_section-$_listingsRev'), kind: _section == 1 ? 'resale' : 'rental', embedded: true,
                 query: _q.text, sort: _sort, grid: _grid, addSignal: _addListing, headerAdd: headerAdd),
           ),
         ]);

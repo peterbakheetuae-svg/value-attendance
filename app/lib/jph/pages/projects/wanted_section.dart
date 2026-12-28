@@ -172,11 +172,12 @@ class _WantedSectionState extends State<WantedSection> {
         const SizedBox(height: 10),
         if (widget.grid) const Spacer(),
         Row(children: [
-          Icon(sees ? Icons.person_rounded : Icons.support_agent_rounded, size: 17, color: JphUi.sub(isDark)),
+          Icon(sees && x['bySales'] != true ? Icons.person_rounded : Icons.support_agent_rounded, size: 17, color: JphUi.sub(isDark)),
           const SizedBox(width: 5),
           Expanded(
             child: Text(
-              [if (sees) '${x['clientName']}', '${tr('مع')} ${x['salesName'] ?? tr('مش متوزع')}'].join(' · '),
+              // one a salesman wrote on Value Aqar is his: his name alone (owner 2026-12-28)
+              [if (sees && x['bySales'] != true) '${tr('العميل')}: ${x['clientName']}', '${tr('السيلز')}: ${x['salesName'] ?? tr('مش متوزع')}'].join(' · '),
               maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: JphUi.text(isDark)),
             ),
           ),

@@ -8,7 +8,7 @@ import { actorById, audit, authenticate, has } from '../auth/context.ts';
 import type { Req } from '../http/router.ts';
 import { holdersOf, notify } from './notify.ts';
 import { assignable, duplicateWatchers, findDuplicate, phoneNorm, readLead, type NewLead } from './leads.ts';
-import { deliverLead, onlineAmong, ROUTE_MODES, valueAqarRoute, type RouteMode } from './lead_routing.ts';
+import { deliverLead, giveWaiting, liveSales, onlineAmong, ROUTE_MODES, valueAqarRoute, type RouteMode } from './lead_routing.ts';
 import { canSetup, projectInUse, resolveDeveloper } from './exclusive.ts';
 import { addListingPhoto, FIN_KEYS, listingFields, listingsInstalled, MAX_PHOTOS } from './brokerage.ts';
 import { announceWanted, pushWanted } from './wanted.ts';
@@ -1183,11 +1183,43 @@ export const integrationsModule: Module = (r, { db, clock }) => {
   }
 
   /**
+   * Owner 2026-12-28: what a salesman of ours posted on Value Aqar is his, and so is every lead that comes on it. Whose is
+   * this one: `ad` — the poster of the property asked about (its id, or its code in the WhatsApp text), or of the request it
+   * offers on; `own` — it IS a request a salesman wrote (his account there, else his phone). Null: nobody of ours.
+   * An account is known by partner_agent_links («الربط» → فاليو عقار).
+   */
+  async function vaOwner(rec: Record<string, any>): Promise<{ ad: string | null; own: string | null }> {
+    const none = { ad: null, own: null };
+    const text = pick(rec, MSG);
+    const live = async (id: unknown) => (id ? (await liveSales(db, [String(id)]))[0] ?? null : null);
+    const byAccount = async (account: string) => (account && await vaImportInstalled(db)
+      ? live((await one(db, `SELECT employee_id FROM partner_agent_links WHERE source = 'valueaqar' AND external_id = $1 AND employee_id IS NOT NULL`, [account]))?.employee_id) : null);
+    const wanted = pick(rec, ['wanted_request']).slice(0, 80), ours = /عرض على طلب VA-9(\d{5})(?!\d)/.exec(text)?.[1];
+    if (wanted) {
+      return { ...none, ad: await live((await one(db, `SELECT COALESCE(r.posted_by, l.assigned_to) AS id FROM lead_requests r JOIN leads l ON l.id = r.lead_id WHERE r.external_ref = $1`, [`valueaqar:${wanted}`]))?.id) };
+    }
+    if (ours) return { ...none, ad: await live((await one(db, `SELECT assigned_to AS id FROM leads WHERE ref_no = $1`, [Number(ours)]))?.id) };
+    const property = pick(rec, ['property_id', 'listing_id', 'ad_id']).slice(0, 80), code = /كود\s*:?\s*(VA-\d+)/i.exec(text)?.[1]?.toUpperCase() ?? '';
+    if (property || code) {
+      const u = await one(db, `SELECT data FROM partner_units WHERE source = 'valueaqar' AND (external_id = $1 OR ($1 = '' AND data->>'code' = $2)) ORDER BY deleted, updated_at DESC LIMIT 1`, [property, code]);
+      return { ...none, ad: u ? await byAccount(vaAgentOf(u.data ?? {}).id) : null };
+    }
+    if (pick(rec, ['kind']) !== 'request' || /رسالة واتساب/.test(text)) return none;
+    const own = await byAccount(pick(rec, ['broker_id']));
+    if (own) return { ...none, own };
+    const phone = phoneNorm(pick(rec, PHONE)).slice(-10);
+    if (phone.length < 10) return none;
+    const e = (await db.query(`SELECT id FROM employees WHERE status = 'active' AND right(regexp_replace(COALESCE(phone, ''), '\\D', '', 'g'), 10) = $1`, [phone])).rows;
+    const sales = e.length === 1 && (await holdersOf(db, 'leads.own')).includes(e[0].id) ? e[0].id : null;
+    return { ...none, own: await live(sales) };
+  }
+
+  /**
    * 144: «اطلب عقارك» there → the lead's request, so it shows in «مطلوب». (Its WhatsApp messages arrive as «request» too:
    * a message is not a request.) Each one is its own card, however many come from one number, and every salesman is told.
    * Its fields when Value Aqar sends them (purpose, property_type, area, budget, size_m2), else what its text always says.
    */
-  async function vaRequest(q: Q, leadId: string, rec: Record<string, any>, now: Date, quiet = false) {
+  async function vaRequest(q: Q, leadId: string, rec: Record<string, any>, now: Date, quiet = false, own: string | null = null) {
     const text = pick(rec, MSG);
     if (pick(rec, ['kind']) !== 'request' || /رسالة واتساب/.test(text)) return;
     const ext = pick(rec, ['id', 'uuid']).slice(0, 80);
@@ -1201,6 +1233,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
         VALUES ($1,$2,$3,$4,$5,$6,$7,'valueaqar',$8,$10,$9) ON CONFLICT (external_ref) WHERE external_ref IS NOT NULL DO NOTHING RETURNING public_id`,
       [leadId, pick(rec, ['property_type']).slice(0, 60), pick(rec, ['area']).slice(0, 120), price, size, text.slice(0, 1000), purpose, `valueaqar:${ext}`, now, Number.isNaN(at.getTime()) || at > now ? now : at]);
     if (!made) return;   // the same one sent again
+    if (own) await q.query(`UPDATE lead_requests SET posted_by = $2 WHERE public_id = $1`, [made.public_id, own]);
     await pushWanted(q, [leadId], true);
     if (!quiet) await announceWanted(q, made.public_id, null);
   }
@@ -1229,8 +1262,9 @@ export const integrationsModule: Module = (r, { db, clock }) => {
 
   /** «عندي العقار ده» there on a request made here (its number is ours + 900000): its salesman is told who has one */
   async function vaOffer(q: Q, offerLead: string, rec: Record<string, any>) {
-    const no = Number(/عرض على طلب VA-9(\d{5})(?!\d)/.exec(pick(rec, MSG))?.[1] ?? 0);
-    const l = no ? await one(q, `SELECT id, full_name, assigned_to FROM leads WHERE ref_no = $1`, [no]) : null;
+    const no = Number(/عرض على طلب VA-9(\d{5})(?!\d)/.exec(pick(rec, MSG))?.[1] ?? 0), wanted = pick(rec, ['wanted_request']).slice(0, 80);
+    const l = no ? await one(q, `SELECT id, full_name, assigned_to FROM leads WHERE ref_no = $1`, [no])
+      : wanted ? await one(q, `SELECT l.id, l.full_name, COALESCE(r.posted_by, l.assigned_to) AS assigned_to FROM lead_requests r JOIN leads l ON l.id = r.lead_id WHERE r.external_ref = $1`, [`valueaqar:${wanted}`]) : null;
     if (l?.assigned_to) {
       await notify(q, { to: l.assigned_to, type: 'lead_repeat', title: `حد عنده عقار لعميلك ${l.full_name}`,
         body: `${pick(rec, NAME)} — ${pick(rec, PHONE)}`, entity: 'lead', entityId: l.id, dedupeKey: `va:offer:${offerLead}:${l.id}` });
@@ -1289,6 +1323,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
         const ch = await one(db, `SELECT id FROM lead_channels WHERE name = 'فاليو عقار' AND active`);
         if (ch) x.channelId = ch.id;
         const rule = await valueAqarRoute(db, '', '');
+        const { ad } = direction === 'in' ? await vaOwner(rec) : { ad: null };
         result = await db.tx(async (q) => {
           await lockPhone(q, x.phone);
           if (msgId && await one(q, `SELECT 1 FROM lead_whatsapp WHERE external_id = $1`, [msgId])) return { duplicate: true };
@@ -1297,11 +1332,11 @@ export const integrationsModule: Module = (r, { db, clock }) => {
           if (!lead) {
             // our bot / team writing to someone who never wrote: not a lead
             if (direction === 'out') return { skipped: 'no lead' };
-            lead = await deliverLead(q, x, (rule?.mode ?? 'online') as RouteMode, rule?.assignees ?? [], now, 'واتساب فاليو عقار', rule?.label || '');
+            lead = await deliverLead(q, x, ad ? 'one' : (rule?.mode ?? 'online') as RouteMode, ad ? [ad] : rule?.assignees ?? [], now, 'واتساب فاليو عقار', ad ? 'سأل على إعلانك' : rule?.label || '');
             lead = await one(q, `SELECT * FROM leads WHERE id = $1`, [lead.id]);
             created = true;
             await tellManagers(q, lead, `ليد جديد من واتساب فاليو عقار: ${lead.full_name}`, now, `va:new:${lead.id}`);
-          }
+          } else if (ad) await giveWaiting(q, lead, ad, now);
           await q.query(`INSERT INTO lead_whatsapp (lead_id, direction, body, by_id, created_at, external_id, sender) VALUES ($1,$2,$3,NULL,$4,$5,$6)`,
             [lead.id, direction, body, now, msgId, sender]);
           if (direction === 'in' && !created && lead.assigned_to) {
@@ -1332,17 +1367,21 @@ export const integrationsModule: Module = (r, { db, clock }) => {
         if (ch && !x.channelId) x.channelId = ch.id;
         const rule = await valueAqarRoute(db, fromProperty, fromProject);
         if (!x.projectId && rule?.project_id && await one(db, `SELECT 1 FROM commission_projects WHERE id = $1`, [rule.project_id])) x.projectId = rule.project_id;
+        // a rule made for this very property comes first; else the salesman who posted it (or wrote the request)
+        const { ad, own } = await vaOwner(rec);
+        const to = rule?.target === 'property' ? null : ad ?? own;
         result = await db.tx(async (q) => {
           await lockPhone(q, x.phone);
           const dup = await findDuplicate(q, [x.phone]);
           if (dup) {
             const again = await repeatComment(q, dup, x, now);
-            await vaRequest(q, dup.id, rec, now);
+            if (to) await giveWaiting(q, dup, to, now);
+            await vaRequest(q, dup.id, rec, now, false, own);
             await vaOffer(q, dup.id, rec);
             return again;
           }
-          const lead = await deliverLead(q, x, (rule?.mode ?? 'online') as RouteMode, rule?.assignees ?? [], now, 'فاليو عقار', pname || rule?.label || '');
-          await vaRequest(q, lead.id, rec, now);
+          const lead = await deliverLead(q, x, to ? 'one' : (rule?.mode ?? 'online') as RouteMode, to ? [to] : rule?.assignees ?? [], now, 'فاليو عقار', ad && to ? 'سأل على إعلانك' : pname || rule?.label || '');
+          await vaRequest(q, lead.id, rec, now, false, own);
           await vaOffer(q, lead.id, rec);
           const l = await one(q, `SELECT l.*, e.full_name AS assigned_name FROM leads l LEFT JOIN employees e ON e.id = l.assigned_to WHERE l.id = $1`, [lead.id]);
           await tellManagers(q, l, `ليد جديد من فاليو عقار: ${l.full_name}`, now, `va:new:${l.id}`);

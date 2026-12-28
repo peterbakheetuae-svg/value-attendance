@@ -111,6 +111,16 @@ export async function assignWaiting(q: Q, now: Date): Promise<number> {
   return waiting;
 }
 
+/** a lead nobody has goes to this salesman */
+export async function giveWaiting(q: Q, l: { id: string; full_name: string; assigned_to: string | null }, to: string, now: Date) {
+  if (l.assigned_to) return;
+  await q.query(`UPDATE leads SET assigned_to = $2, assigned_at = $3, assign_pool = '{}', wait_pool = '{}', wait_since = NULL,
+                   pending_alerted_at = NULL, reminded_at = NULL, updated_at = $3 WHERE id = $1`, [l.id, to, now]);
+  await log(q, l.id, 'assign', null, { to, mode: 'one' });
+  await notify(q, { to, type: 'lead_assigned', title: `ليد جديد ليك: ${l.full_name}`, body: 'سأل على إعلانك على فاليو عقار', entity: 'lead',
+    entityId: l.id, dedupeKey: `lead:${l.id}:ad:${to}` });
+}
+
 /** a rule for a lead of Value Aqar: the property's, else its project's, else the default one */
 export async function valueAqarRoute(q: Q, propertyExt: string, projectExt: string) {
   if (propertyExt) {

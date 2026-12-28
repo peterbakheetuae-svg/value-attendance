@@ -208,6 +208,15 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     return l;
   };
 
+  /** the lead of a request to change / close: whoever works the lead — or the salesman whose own request it is (147) */
+  const requestLead = async (q: Q, a: Actor, leadId: string, requestId: unknown) => {
+    if (isUuid(leadId) && typeof requestId === 'string' && isUuid(requestId)) {
+      const own = await one(q, `SELECT l.* FROM lead_requests r JOIN leads l ON l.id = r.lead_id WHERE r.public_id = $1 AND l.id = $2 AND r.posted_by = $3`, [requestId, leadId, a.id]);
+      if (own) return own;
+    }
+    return workLead(q, a, leadId, 'work');
+  };
+
   async function matches(q: Q, req: any, limit = 30) {
     // the projects' units are for sale: a client who wants to rent has none here
     if (!req || (req.purpose ?? 'buy') !== 'buy') return [];
@@ -414,7 +423,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     const a = await auth(req);
     const b = obj(req.body);
     const now = clock();
-    const l = await workLead(db, a, req.params.id, 'work');
+    const l = await requestLead(db, a, req.params.id, b.fromTab === true ? null : b.id);
     const area = (k: string) => num(b, k, { optional: true, min: 1, max: 1_000_000 }) ?? null;
     const x = {
       projectId: await ref(db, 'commission_projects', b.projectId, 'projectId', 'اختار المشروع'),
@@ -454,7 +463,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
     const a = await auth(req);
     const open = bool(obj(req.body), 'open');
     if (open === undefined) throw invalid('اختار الحالة', { field: 'open' });
-    const l = await workLead(db, a, req.params.id, 'work');
+    const l = await requestLead(db, a, req.params.id, obj(req.body).id);
     await db.tx(async (q) => {
       const cur = await requestOf(q, l.id, obj(req.body).id);
       const u = await q.query(`UPDATE lead_requests SET closed_at = CASE WHEN $2 THEN NULL ELSE COALESCE(closed_at, $3::timestamptz) END, updated_by = $4, updated_at = $3 WHERE public_id = $1`,
@@ -482,7 +491,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
              EXISTS (SELECT 1 FROM lead_referrals rf WHERE rf.lead_id = l.id AND rf.employee_id = $1) AS shared
         FROM lead_requests r JOIN leads l ON l.id = r.lead_id
         LEFT JOIN lead_stages st ON st.key = l.stage
-        LEFT JOIN employees s ON s.id = l.assigned_to
+        LEFT JOIN employees s ON s.id = COALESCE(r.posted_by, l.assigned_to)
         LEFT JOIN commission_projects p ON p.id = r.project_id
        ORDER BY r.created_at DESC LIMIT 1000`, params);
     const v = (x: unknown) => (x == null ? null : n(x));
@@ -492,9 +501,10 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
         id: x.public_id, leadId: x.lead_id, purpose: x.purpose, unitType: x.unit_type, place: x.place, floor: x.floor, projectId: x.project_id, projectName: x.project_name,
         minArea: v(x.min_area), maxArea: v(x.max_area), maxPrice: v(x.max_price), payment: x.payment, source: x.source,
         closed: !!x.closed_at || x.ended, closedByStage: x.ended,
-        salesName: x.sales_name ?? null, createdAt: iso(x.created_at), sees: x.sees === true,
-        canWork: x.sees === true && (x.assigned_to === a.id || canDistribute(a) || x.shared || team.has(x.assigned_to)),
-        ...(x.sees === true ? { refNo: Number(x.ref_no), clientName: x.full_name, phone: x.phone, notes: x.notes } : {}),
+        // 147: written by a salesman on Value Aqar — his own, no client to name
+        salesName: x.sales_name ?? null, bySales: !!x.posted_by, createdAt: iso(x.created_at), sees: x.sees === true,
+        canWork: x.posted_by === a.id || x.sees === true && (x.assigned_to === a.id || canDistribute(a) || x.shared || team.has(x.assigned_to)),
+        ...(x.sees === true ? { refNo: Number(x.ref_no), clientName: x.full_name, phone: x.phone, notes: x.notes } : x.posted_by === a.id ? { notes: x.notes } : {}),
       })),
     });
   });
