@@ -395,15 +395,15 @@ export async function cashOverview(q: Q, a: Actor, from: string | null, to: stri
     // the commission's split, as earned in the period (approved deals)
     vals.length = 1;
     // deals of the period: the contracted units (من المبيعات) + the commission requests filed without a unit (عمولة صفقة)
-    const cm = await one(q, `SELECT COALESCE(sum(sales_amount), 0) AS s, COALESCE(sum(manager_amount), 0) AS m, COALESCE(sum(company_amount), 0) AS c,
+    const cm = await one(q, `SELECT COALESCE(sum(sales_amount), 0) AS s, COALESCE(sum(manager_amount), 0) AS m, COALESCE(sum(leader_amount), 0) AS l, COALESCE(sum(company_amount), 0) AS c,
         count(*)::int AS n FROM commission_requests WHERE status = 'approved' AND ex_unit_id IS NULL AND $1::text[] IS NOT NULL ${range('decided_at')}`, vals);
     vals.length = 1;
-    const ux = await one(q, `SELECT COALESCE(sum(unit_price * sales_pct / 100), 0) AS s, COALESCE(sum(unit_price * manager_pct / 100), 0) AS m,
+    const ux = await one(q, `SELECT COALESCE(sum(unit_price * sales_pct / 100), 0) AS s, COALESCE(sum(unit_price * manager_pct / 100), 0) AS m, COALESCE(sum(unit_price * leader_pct / 100), 0) AS l,
         COALESCE(sum(unit_price * (mk_pct + partner_pct) / 100), 0) AS k, COALESCE(sum(unit_price * total_pct / 100), 0) AS t, count(*)::int AS n
         FROM ex_units WHERE status = 'contracted' AND $1::text[] IS NOT NULL ${range('contracted_at')}`, vals);
-    const sales = r2(N(cm.s) + N(ux.s)), manager = r2(N(cm.m) + N(ux.m)), marketing = r2(N(ux.k));
-    const total = r2(N(cm.s) + N(cm.m) + N(cm.c) + N(ux.t));
-    out.commissionSplit = { total, sales, manager, marketing, office: r2(total - sales - manager - marketing), deals: cm.n + ux.n };
+    const sales = r2(N(cm.s) + N(ux.s)), manager = r2(N(cm.m) + N(ux.m)), marketing = r2(N(ux.k)), leader = r2(N(cm.l) + N(ux.l));
+    const total = r2(N(cm.s) + N(cm.m) + N(cm.l) + N(cm.c) + N(ux.t));
+    out.commissionSplit = { total, sales, manager, leader, marketing, office: r2(total - sales - manager - leader - marketing), deals: cm.n + ux.n };
     Object.assign(out, await salesMoneyOverview(q, from, to));
     // the office's result: the one definition (profitParts) — cash costs with advances as receivables (F5)
     const pr = (await profitParts(q, from, to)).total;

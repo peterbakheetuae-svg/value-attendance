@@ -209,6 +209,7 @@ class _CommissionProjectPageState extends State<CommissionProjectPage> {
   Widget _table(bool isDark, List<Map<String, dynamic>> units) {
     final company = units.any((u) => u['companyAmount'] != null);
     final manager = units.any((u) => u['managerAmount'] != null);
+    final leader = units.any((u) => u['leaderAmount'] != null);
     TextStyle h = TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark), fontSize: 13);
     return Container(
       decoration: JphUi.box(isDark),
@@ -226,6 +227,7 @@ class _CommissionProjectPageState extends State<CommissionProjectPage> {
             DataColumn(label: Text('قيمة الوحدة', style: h), numeric: true),
             DataColumn(label: Text('عمولة البائع', style: h), numeric: true),
             if (manager) DataColumn(label: Text('عمولة المدير', style: h), numeric: true),
+            if (leader) DataColumn(label: Text('عمولة التيم ليدر', style: h), numeric: true),
             if (company) DataColumn(label: Text('عمولة الشركة', style: h), numeric: true),
             DataColumn(label: Text('الاعتماد', style: h)),
             DataColumn(label: Text('شهر المرتب', style: h)),
@@ -243,6 +245,7 @@ class _CommissionProjectPageState extends State<CommissionProjectPage> {
                 DataCell(CountUpText(JphUi.money(u['unitValue']), style: const TextStyle(fontWeight: FontWeight.w800))),
                 DataCell(Text('${JphUi.money(u['salesAmount'])}\n${JphUi.pct(u['salesPct'])}')),
                 if (manager) DataCell(Text(u['managerAmount'] == null ? '—' : '${JphUi.money(u['managerAmount'])}\n${JphUi.pct(u['managerPct'])}')),
+                if (leader) DataCell(Text(u['leaderAmount'] == null ? '—' : '${u['teamLeaderName'] ?? ''}\n${JphUi.money(u['leaderAmount'])}')),
                 if (company) DataCell(Text(u['companyAmount'] == null ? '—' : '${JphUi.money(u['companyAmount'])}\n${JphUi.pct(u['companyPct'])}')),
                 DataCell(Text(JphUi.date(u['decidedAt']))),
                 DataCell(Text(JphUi.monthAr('${u['period']}'))),
@@ -286,6 +289,7 @@ class _CommissionProjectPageState extends State<CommissionProjectPage> {
           Text('${u['areaM2']} م² × ${JphUi.money(u['pricePerM2'])}', style: TextStyle(color: JphUi.sub(isDark))),
           Text('القيمة: ${JphUi.money(u['unitValue'])}', style: const TextStyle(fontWeight: FontWeight.w800)),
           Text('البائع: ${JphUi.money(u['salesAmount'])}', style: const TextStyle(fontWeight: FontWeight.w800, color: Ar.green)),
+          if (u['leaderAmount'] != null) Text('التيم ليدر: ${JphUi.money(u['leaderAmount'])}', style: TextStyle(fontWeight: FontWeight.w800, color: Ar.accent)),
           if (u['managerAmount'] != null) Text('المدير: ${JphUi.money(u['managerAmount'])}', style: TextStyle(fontWeight: FontWeight.w800, color: Ar.accent)),
           if (u['companyAmount'] != null) Text('الشركة: ${JphUi.money(u['companyAmount'])}', style: const TextStyle(fontWeight: FontWeight.w800, color: Ar.green)),
           Text('اعتماد ${JphUi.date(u['decidedAt'])} • مرتب ${JphUi.monthAr('${u['period']}')}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),

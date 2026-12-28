@@ -65,6 +65,24 @@ export function readShares(b: Record<string, unknown>, old: Shares = DEFAULT_SHA
   return s;
 }
 
+/** 149: the project's «تيم ليدر» — a % of the salesperson's commission; not sent (an older app) → as it was */
+export async function saveLeaderShare(q: Q, b: Record<string, unknown>, projectId: string) {
+  if (b.leaderOfSales === undefined) return null;
+  const v = b.leaderOfSales === null || b.leaderOfSales === '' ? 0 : Number(b.leaderOfSales);
+  if (!Number.isFinite(v) || v < 0 || v > 100) throw invalid('نسبة التيم ليدر لازم تكون من 0 لـ 100٪ من عمولة السيلز', { field: 'leaderOfSales' });
+  const p = await one(q, `SELECT * FROM commission_projects WHERE id = $1`, [projectId]), sh = sharesOf(p);
+  if (v !== n(p.leader_of_sales) && sh.sales * (1 + v / 100) + sh.manager + sh.mkCampaign + sh.mkPartner > 100 + 1e-9) {
+    throw invalid('نصيب التيم ليدر مع باقي النسب أكبر من العمولة', { field: 'leaderOfSales' });
+  }
+  return one(q, `UPDATE commission_projects SET leader_of_sales = $2 WHERE id = $1 RETURNING *`, [projectId, v]);
+}
+
+/** 149: the salesperson's active team leader, or null (a team leader selling himself has none) */
+export async function teamLeaderOf(q: Q, salesId: string): Promise<string | null> {
+  return (await one(q, `SELECT l.id FROM employees e JOIN employees l ON l.id = e.team_leader_id
+    WHERE e.id = $1 AND l.id <> e.id AND l.status = 'active' AND l.position_key = 'team_leader' AND e.position_key IS DISTINCT FROM 'team_leader'`, [salesId]))?.id ?? null;
+}
+
 /** the project's marketing partner: a marketing company working by commission (null clears it) */
 export async function readPartner(q: Q, b: Record<string, unknown>, old: string | null): Promise<string | null> {
   if (b.partnerCompanyId === undefined) return old;
@@ -102,7 +120,7 @@ export async function channelPoints(q: Q, channelId: string | null | undefined):
 }
 
 /** 148: the split a lead's channel writes (its campaign's rule first); null → the project's shares and the channel's points */
-export interface ChannelRule { key: string; first: number; next: number; managerOfSales: number | null }
+export interface ChannelRule { key: string; first: number; next: number; managerOfSales: number | null; leaderOfSales: number | null }
 export async function channelRule(q: Q, lead: { channel_id?: string | null; campaign_id?: string | null } | null): Promise<ChannelRule | null> {
   if (!lead) return null;
   const rows = (await sideRead(q, `SELECT * FROM lead_channels WHERE sales_first IS NOT NULL AND ((is_campaign AND $2) OR (NOT is_campaign AND id = $1))
@@ -110,7 +128,7 @@ export async function channelRule(q: Q, lead: { channel_id?: string | null; camp
   const c = rows[0];
   if (!c) return null;
   return { key: c.is_campaign ? 'campaign' : String(c.id), first: n(c.sales_first), next: n(c.sales_next ?? c.sales_first),
-    managerOfSales: c.manager_of_sales == null ? null : n(c.manager_of_sales) };
+    managerOfSales: c.manager_of_sales == null ? null : n(c.manager_of_sales), leaderOfSales: c.leader_of_sales == null ? null : n(c.leader_of_sales) };
 }
 
 /**
@@ -127,10 +145,12 @@ export async function placeDeals(q: Q, unit: { id: string; sales_id: string; spl
            WHERE u.sales_id = $2 AND u.split_key = $3 AND u.status <> 'cancelled'
              AND date_trunc('month', u.created_at AT TIME ZONE 'Africa/Cairo') = m.month)
     UPDATE ex_units u SET sales_pct = CASE WHEN r.place = 1 THEN u.sales_pct_first ELSE u.sales_pct_next END,
-                          manager_pct = CASE WHEN r.place = 1 THEN u.manager_pct_first ELSE u.manager_pct_next END
+                          manager_pct = CASE WHEN r.place = 1 THEN u.manager_pct_first ELSE u.manager_pct_next END,
+                          leader_pct = COALESCE(CASE WHEN r.place = 1 THEN u.leader_pct_first ELSE u.leader_pct_next END, 0)
       FROM r WHERE u.id = r.id AND u.status <> 'contracted'
-       AND (u.sales_pct, u.manager_pct) IS DISTINCT FROM (CASE WHEN r.place = 1 THEN u.sales_pct_first ELSE u.sales_pct_next END,
-                                                          CASE WHEN r.place = 1 THEN u.manager_pct_first ELSE u.manager_pct_next END)`,
+       AND (u.sales_pct, u.manager_pct, u.leader_pct) IS DISTINCT FROM (CASE WHEN r.place = 1 THEN u.sales_pct_first ELSE u.sales_pct_next END,
+                                                          CASE WHEN r.place = 1 THEN u.manager_pct_first ELSE u.manager_pct_next END,
+                                                          COALESCE(CASE WHEN r.place = 1 THEN u.leader_pct_first ELSE u.leader_pct_next END, 0))`,
   [unit.id, unit.sales_id, unit.split_key]);
 }
 
@@ -154,17 +174,21 @@ export async function unitShares(q: Q, p: any, lead: { channel_id?: string | nul
   const camp = mkRow?.kind === 'commission' ? campaignShare(sh, adj.mkCampaign, base, mkRow) : { own: 0, share: 0 };
   const comp = { camp: camp.share, partner: partner ? clamp(sh.mkPartner + adj.mkPartner) : 0 };
   const rule = await channelRule(q, lead);
+  // 149: the team leader's — of the salesperson's, off the office's share: the channel's number, else the project's
+  const leader = (sales: number, taken: number) => Math.min(sales * (rule?.leaderOfSales ?? n(p.leader_of_sales)) / 100, Math.max(100 - taken, 0));
   if (rule) {
     // 148: the channel wrote the staff's shares; what they leave of the commission is the most the companies can take
     const mgr = (sales: number) => Math.min(rule.managerOfSales == null ? sh.manager : sales * rule.managerOfSales / 100, 100 - sales);
     const [m1, m2] = [mgr(rule.first), mgr(rule.next)];
-    const left = 100 - Math.max(rule.first + m1, rule.next + m2);
+    const [l1, l2] = [leader(rule.first, rule.first + m1), leader(rule.next, rule.next + m2)];
+    const left = 100 - Math.max(rule.first + m1 + l1, rule.next + m2 + l2);
     const partnerShare = Math.min(comp.partner, left), campShare = Math.min(comp.camp, left - partnerShare);
     const pct = (v: number) => r4(base * v / 100);
     return {
-      salesPct: pct(rule.first), managerPct: pct(m1), mkPct: pct(campShare), partnerCompanyId: partner?.id ?? null, partnerPct: pct(partnerShare),
+      salesPct: pct(rule.first), managerPct: pct(m1), leaderPct: pct(l1), mkPct: pct(campShare), partnerCompanyId: partner?.id ?? null, partnerPct: pct(partnerShare),
       shares: { sales: rule.first, manager: m1 },
-      place: { key: rule.key, salesFirst: pct(rule.first), salesNext: pct(rule.next), managerFirst: pct(m1), managerNext: pct(m2) },
+      place: { key: rule.key, salesFirst: pct(rule.first), salesNext: pct(rule.next), managerFirst: pct(m1), managerNext: pct(m2),
+        leaderFirst: pct(l1), leaderNext: pct(l2) },
     };
   }
   const s = { sales: clamp(sh.sales + adj.sales), manager: clamp(sh.manager + adj.manager), ...comp };
@@ -180,7 +204,8 @@ export async function unitShares(q: Q, p: any, lead: { channel_id?: string | nul
   cut('sales', sh.sales); cut('manager', sh.manager); cut('camp', camp.own); cut('partner', sh.mkPartner);
   cut('sales', 0); cut('manager', 0);
   return {
-    salesPct: r4(base * s.sales / 100), managerPct: r4(base * s.manager / 100), mkPct: r4(base * s.camp / 100),
+    salesPct: r4(base * s.sales / 100), managerPct: r4(base * s.manager / 100),
+    leaderPct: r4(base * leader(s.sales, s.sales + s.manager + s.camp + s.partner) / 100), mkPct: r4(base * s.camp / 100),
     partnerCompanyId: partner?.id ?? null, partnerPct: r4(base * s.partner / 100),
     shares: { sales: s.sales, manager: s.manager }, place: null,
   };

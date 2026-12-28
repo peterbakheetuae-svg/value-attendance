@@ -207,6 +207,7 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
     ('salesFirst', 'السيلز: أول ديل في الشهر', Icons.person_rounded),
     ('salesNext', 'السيلز: تاني ديل وما بعده', Icons.group_add_rounded),
     ('managerOfSales', 'مدير المبيعات: من عمولة السيلز', Icons.supervisor_account_rounded),
+    ('leaderOfSales', 'التيم ليدر: من عمولة السيلز', Icons.groups_rounded),
   ];
 
   /// 141 (owner 2026-12-25): a channel's points on the shares of the sale's marketing companies —
@@ -220,11 +221,12 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
   static String _num(num v) => '${v % 1 == 0 ? v.toInt() : v}';
 
   String? _adjText(Map<String, dynamic> c) {
-    final first = c['salesFirst'] as num?, next = c['salesNext'] as num?, mgr = c['managerOfSales'] as num?;
+    final first = c['salesFirst'] as num?, next = c['salesNext'] as num?, mgr = c['managerOfSales'] as num?, lead = c['leaderOfSales'] as num?;
     final set = _adjs.where((x) => _adj(c, x.$1) != 0);
     final parts = [
       if (first != null) next == null || next == first ? _trf('السيلز {a}٪', {'a': _num(first)}) : _trf('السيلز {a}٪ ومن تاني ديل {b}٪', {'a': _num(first), 'b': _num(next)}),
       if (first != null && mgr != null) _trf('المدير {a}٪ من السيلز', {'a': _num(mgr)}),
+      if (first != null && lead != null && lead > 0) _trf('التيم ليدر {a}٪ من السيلز', {'a': _num(lead)}),
       for (final x in set) '${tr(x.$2)} ${_adj(c, x.$1) > 0 ? '+' : ''}${_num(_adj(c, x.$1))}',
     ];
     if (parts.isNotEmpty) return parts.join(' · ');
@@ -252,7 +254,7 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
             for (final x in _rule)
               JphUi.input(isDark: isDark, label: tr(x.$2), controller: rule[x.$1]!, icon: x.$3, number: true, suffix: '٪', big: false, onChanged: (_) => set(() {})),
             // what the numbers come to on a commission of 10,000
-            if (rv('salesFirst') != null) _example(isDark, rv('salesFirst')!, rv('salesNext'), rv('managerOfSales')),
+            if (rv('salesFirst') != null) _example(isDark, rv('salesFirst')!, rv('salesNext'), rv('managerOfSales'), rv('leaderOfSales')),
             Text(tr('سيبها فاضية لو القناة ماشية بنسبة المشروع. لو مفيش فرق في تاني ديل سيب خانته فاضية. بتتطبق على الحجوزات الجديدة.'),
                 style: TextStyle(color: JphUi.sub(isDark), fontSize: 12)),
             if (adjs.isNotEmpty) Text(tr('شركات التسويق (نقط زيادة أو خصم من العمولة)'), style: TextStyle(fontWeight: FontWeight.w800, color: JphUi.text(isDark), fontSize: 13)),
@@ -288,8 +290,9 @@ class _LeadsSettingsPageState extends State<LeadsSettingsPage> {
     if (ok) _load();
   }
 
-  Widget _example(bool isDark, num first, num? next, num? mgr) {
-    String line(num s) => _trf('السيلز {a}', {'a': JphUi.money(s * 100)}) + (mgr == null ? '' : ' · ${_trf('المدير {a}', {'a': JphUi.money(s * mgr)})}');
+  Widget _example(bool isDark, num first, num? next, num? mgr, num? lead) {
+    String line(num s) => _trf('السيلز {a}', {'a': JphUi.money(s * 100)}) + (mgr == null ? '' : ' · ${_trf('المدير {a}', {'a': JphUi.money(s * mgr)})}') +
+        (lead == null || lead == 0 ? '' : ' · ${_trf('التيم ليدر {a}', {'a': JphUi.money(s * lead)})}');
     return Container(
       key: const ValueKey('split-example'),
       padding: const EdgeInsets.all(12),

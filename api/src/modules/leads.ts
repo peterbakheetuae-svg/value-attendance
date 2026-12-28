@@ -5,7 +5,7 @@ import { leadWhatsApp } from './whatsapp.ts';
 import { AppError } from '../http/errors.ts';
 import { conflict, forbidden, invalid, notFound } from '../http/errors.ts';
 import { bool, isUuid, num, obj, oneOf, str } from '../http/validate.ts';
-import { adminOfficerSql, audit, authenticate, has, teamMemberIds, type Actor } from '../auth/context.ts';
+import { adminOfficerSql, audit, authenticate, has, ledIds, teamMemberIds, type Actor } from '../auth/context.ts';
 import type { Req } from '../http/router.ts';
 import { notify } from './notify.ts';
 import { defineCommand } from '../split/commands.ts';
@@ -61,13 +61,17 @@ const chanAdj = (c: any) => ({ salesAdj: Number(c.sales_adj ?? 0), managerAdj: N
   campaignAdj: Number(c.campaign_adj ?? 0), partnerAdj: Number(c.partner_adj ?? 0), ...chanRule(c) });
 /** 148: the split a channel writes — of the commission for the salesperson, of the salesperson's for the manager; null = not set */
 const chanRule = (c: any) => { const v = (x: unknown) => (x == null ? null : Number(x));
-  return { salesFirst: v(c?.sales_first), salesNext: v(c?.sales_next), managerOfSales: v(c?.manager_of_sales) }; };
+  return { salesFirst: v(c?.sales_first), salesNext: v(c?.sales_next), managerOfSales: v(c?.manager_of_sales),
+    leaderOfSales: v(c?.leader_of_sales) }; };
 export const canAll = (a: Actor) => has(a, 'leads.read_all') || has(a, 'leads.distribute');
 export const canDistribute = (a: Actor) => has(a, 'leads.distribute');
 export const canTeam = (a: Actor) => has(a, 'leads.team');
+/** 149: «تيم ليدر» — sees his team's leads and numbers; moving, editing and working them stay with canTeam */
+export const seesTeam = (a: Actor) => canTeam(a) || has(a, 'leads.team_view');
+export const teamIds = (q: Q, a: Actor): Promise<string[]> => canTeam(a) ? teamMemberIds(q, a.id) : has(a, 'leads.team_view') ? ledIds(q, a.id) : Promise.resolve([]);
 const canOwn = (a: Actor) => has(a, 'leads.own');
 export const canConfig = (a: Actor) => has(a, 'leads.config');
-export const anyLeads = (a: Actor) => !!a.partner || canAll(a) || canTeam(a) || canOwn(a);
+export const anyLeads = (a: Actor) => !!a.partner || canAll(a) || seesTeam(a) || canOwn(a);
 
 /** digits only; an Egyptian mobile in any form (+20 / 0020 / 20 / 1xxxxxxxxx) becomes 01xxxxxxxxx */
 export function phoneNorm(v: unknown): string {
@@ -79,22 +83,23 @@ export function phoneNorm(v: unknown): string {
 }
 
 /** the people whose leads the actor sees: everyone (null) or a list of employee ids */
-export async function seenPeople(q: Q, a: Actor): Promise<string[] | null> {
+/** [touch]: only the ones whose leads he may also write on (a team leader only looks at his team's) */
+export async function seenPeople(q: Q, a: Actor, touch = false): Promise<string[] | null> {
   if (a.partner) return [];   // a marketing company: no salesman's leads (scopeSql gives it its campaigns' ones)
   if (canAll(a)) return null;
   const ids = [a.id];
-  if (canTeam(a)) ids.push(...await teamMemberIds(q, a.id));
+  if (!touch || canTeam(a)) ids.push(...await teamIds(q, a));
   return ids;
 }
 
 /** SQL condition (alias l) for the leads the actor sees; pushes its parameters */
-export async function scopeSql(q: Q, a: Actor, params: unknown[]): Promise<string> {
+export async function scopeSql(q: Q, a: Actor, params: unknown[], touch = false): Promise<string> {
   if (a.partner) {
     // a marketing company (read-only): the leads of the campaigns linked to it, and the ones it added itself
     params.push(a.partner); const c = params.length;
     return `(l.partner_company_id = $${c} OR EXISTS (SELECT 1 FROM lead_campaigns cpx WHERE cpx.id = l.campaign_id AND cpx.marketing_company_id = $${c}))`;
   }
-  const people = await seenPeople(q, a);
+  const people = await seenPeople(q, a, touch);
   if (!people) return 'TRUE';
   params.push(people); const p = params.length;
   params.push(a.id); const me = params.length;
@@ -102,9 +107,9 @@ export async function scopeSql(q: Q, a: Actor, params: unknown[]): Promise<strin
            OR EXISTS (SELECT 1 FROM lead_referrals rf WHERE rf.lead_id = l.id AND rf.employee_id = $${me}))`;
 }
 
-export async function canSee(q: Q, a: Actor, leadId: string): Promise<boolean> {
+export async function canSee(q: Q, a: Actor, leadId: string, touch = false): Promise<boolean> {
   const params: unknown[] = [leadId];
-  const s = await scopeSql(q, a, params);
+  const s = await scopeSql(q, a, params, touch);
   return !!(await one(q, `SELECT 1 FROM leads l WHERE l.id = $1 AND ${s}`, params));
 }
 
@@ -428,7 +433,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       // a marketing company: it adds leads (on its campaigns) and opens the settings to look — nothing else
       can: a.partner ? { all: false, distribute: false, team: false, own: false, config: true, reports: false, import: false, assign: false,
         create: true, edit: false, export: false, tasks: true, roles: false, stages: false, deals: false, dealCreate: false, partner: true } : {
-        all: canAll(a), distribute: canDistribute(a), team: canTeam(a), own: canOwn(a), config: canConfig(a),
+        all: canAll(a), distribute: canDistribute(a), team: seesTeam(a), own: canOwn(a), config: canConfig(a),
         reports: has(a, 'leads.reports'), import: has(a, 'leads.import'), assign: canDistribute(a) || canTeam(a),
         create: has(a, 'leads.create'), edit: has(a, 'leads.edit'), export: has(a, 'leads.export'), tasks: has(a, 'leads.tasks'),
         roles: has(a, 'roles.manage'), stages: has(a, 'leads.stages'), deals: has(a, 'deals.view'), dealCreate: has(a, 'deals.create') },
@@ -517,7 +522,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     if (stage === 'new' && tab !== 'cold') where.push(`l.kind = 'fresh'`);
     const size = Math.min(Math.max(Math.trunc(Number(qs.get('size'))) || 25, 5), 200);
     const page = Math.min(Math.max(Math.trunc(Number(qs.get('page'))) || 1, 1), 10000);
-    const sortKey = qs.get('sort') ?? (canAll(a) || canTeam(a) ? 'created' : 'next');
+    const sortKey = qs.get('sort') ?? (canAll(a) || seesTeam(a) ? 'created' : 'next');
     const ORDER: Record<string, string> = {
       created: 'l.created_at DESC',
       next: `(CASE WHEN ${OPEN_SQL} THEN 0 ELSE 1 END), l.next_at ASC NULLS LAST, l.created_at DESC`,
@@ -672,7 +677,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     const now = clock();
     await db.tx(async (q) => {
       const p = await one(q, `SELECT x.*, l.assigned_to, l.full_name FROM lead_actions x JOIN leads l ON l.id = x.lead_id WHERE x.id = $1`, [req.params.id]);
-      if (!p || p.parent_id || !await canSee(q, a, p.lead_id)) throw notFound();
+      if (!p || p.parent_id || !await canSee(q, a, p.lead_id, true)) throw notFound();
       const x = await one(q, `INSERT INTO lead_actions (lead_id, parent_id, comment, by_id, created_at) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
         [p.lead_id, p.id, comment, a.id, now]);
       for (const to of new Set([p.by_id, p.assigned_to].filter((v) => v && v !== a.id))) {
@@ -890,7 +895,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       // always in the same order: two merges of the same pair never wait for each other
       const rows = (await q.query(`SELECT * FROM leads WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [[req.params.id, otherId]])).rows;
       const into = rows.find((x) => x.id === req.params.id), from = rows.find((x) => x.id === otherId);
-      if (!into || !from || !await canSee(q, a, into.id) || !await canSee(q, a, from.id)) throw notFound();
+      if (!into || !from || !await canSee(q, a, into.id, true) || !await canSee(q, a, from.id, true)) throw notFound();
       if (!into.assigned_to || into.assigned_to !== from.assigned_to) throw conflict('الدمج لليدين مع نفس السيلز بس');
       const side = (what: keyof typeof choice, mine: unknown, his: unknown, msg: string) => {
         if ((mine ?? null) === (his ?? null)) return into;
@@ -948,7 +953,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     // the linked Meta campaigns' leads, pulled from Meta every 10 minutes at most (no cron: the first look after pays it)
     await (await import('./meta_sync.ts')).maybeSyncMeta(db, now).catch(() => undefined);
     let scope = await scopeSql(db, a, params);
-    const view = a.partner ? 'all' : req.query.get('view') ?? (canAll(a) || canTeam(a) ? 'all' : 'me');
+    const view = a.partner ? 'all' : req.query.get('view') ?? (canAll(a) || seesTeam(a) ? 'all' : 'me');
     const who = req.query.get('employeeId');
     if (view === 'me') { params.push(a.id); scope += ` AND l.assigned_to = $${params.length}`; }
     else if (who && isUuid(who)) { params.push(who); scope += ` AND l.assigned_to = $${params.length}`; }
@@ -979,10 +984,10 @@ export const leadsModule: Module = (r, { db, clock }) => {
     // every salesman (the ones who hold leads) — not the general manager / owner / admin officer, and not «تم التصفيه» —
     // the best first: the done deals (his leads closed «صفقة مكتملة» in the period), then the actions
     // «الأفضل» and «المهام اليومية» are the managers': a salesman sees neither; a sales manager sees his team only
-    const manager = canAll(a) || canTeam(a) || !!a.partner;
+    const manager = canAll(a) || seesTeam(a) || !!a.partner;
     // «الأفضل»: everyone sees the ranking; its numbers (actions / meetings / deals) are for the managers — all of them for
     // the owner / GM, his team's for a sales manager, none for a salesman
-    const numbersOf: Set<string> | null = canAll(a) || a.partner ? null : new Set(canTeam(a) ? await teamMemberIds(db, a.id) : []);
+    const numbersOf: Set<string> | null = canAll(a) || a.partner ? null : new Set(await teamIds(db, a));
     const best = await db.query(`
       SELECT e.id, e.full_name,
              (SELECT count(*) FROM lead_actions x WHERE x.by_id = e.id AND x.parent_id IS NULL AND NOT x.auto AND x.created_at >= ${since})::int AS actions,
@@ -1042,11 +1047,11 @@ export const leadsModule: Module = (r, { db, clock }) => {
         FROM generate_series(${today} - 6, ${today}, interval '1 day') d ORDER BY d`, params);
     // المستخدمون المتصلون: people who work leads, active in the last 10 minutes — the GM, the administrative officer and
     // the sales manager only (owner's decision 2026-11-23); a salesman (or a marketing partner) gets none of it
-    const seesOnline = !a.partner && (canAll(a) || canTeam(a));
+    const seesOnline = !a.partner && (canAll(a) || seesTeam(a));
     // P-2 (owner decision 2026-11-26): a sales manager (team scope only) sees his own team's members — and himself —
     // never another team; the GM / administrative officer (company scope) as before. Decided here, from the server's
     // team records, whatever the request asks.
-    const onlineScope: string[] | null = !seesOnline || canAll(a) ? null : [a.id, ...await teamMemberIds(db, a.id)];
+    const onlineScope: string[] | null = !seesOnline || canAll(a) ? null : [a.id, ...await teamIds(db, a)];
     const online = !seesOnline ? { rows: [] as any[] } : await db.query(`
       SELECT e.id, e.full_name, max(s.last_seen_at) AS seen
         FROM sessions s JOIN employees e ON e.id = s.employee_id
@@ -1279,17 +1284,18 @@ export const leadsModule: Module = (r, { db, clock }) => {
     const managerAdj = num(b, 'managerAdj', { min: -100, max: 100, optional: campaign }) ?? 0;
     // the split the channel writes: not sent (an older app) → as it is; null → the project's shares again
     const share = (k: string) => (b[k] === null || b[k] === '' ? null : num(b, k, { min: 0, max: 100, optional: true }));
-    const rule = b.salesFirst === undefined ? null : { first: share('salesFirst') ?? null, next: share('salesNext') ?? null, manager: share('managerOfSales') ?? null };
-    if (rule && rule.first == null && (rule.next != null || rule.manager != null)) throw invalid('اكتب نسبة السيلز في أول ديل', { field: 'salesFirst' });
-    if (rule && Math.max(rule.first ?? 0, rule.next ?? 0) * (1 + (rule.manager ?? 0) / 100) > 100 + 1e-9) {
-      throw invalid('نصيب السيلز والمدير مع بعض أكبر من العمولة', { field: 'salesFirst' });
+    const rule = b.salesFirst === undefined ? null : { first: share('salesFirst') ?? null, next: share('salesNext') ?? null, manager: share('managerOfSales') ?? null, leader: b.leaderOfSales === undefined ? undefined : share('leaderOfSales') ?? null };
+    if (rule && rule.first == null && (rule.next != null || rule.manager != null || rule.leader != null)) throw invalid('اكتب نسبة السيلز في أول ديل', { field: 'salesFirst' });
+    if (rule && Math.max(rule.first ?? 0, rule.next ?? 0) * (1 + ((rule.manager ?? 0) + (rule.leader ?? 0)) / 100) > 100 + 1e-9) {
+      throw invalid('نصيب السيلز والمدير والتيم ليدر مع بعض أكبر من العمولة', { field: 'salesFirst' });
     }
     const campaignAdj = num(b, 'campaignAdj', { min: -100, max: 100, optional: true }), partnerAdj = num(b, 'partnerAdj', { min: -100, max: 100, optional: true });
     const x = await db.tx(async (q) => {
       if (campaign) await q.query(`INSERT INTO lead_channels (name, sort, active, is_campaign) VALUES ('عمولة ليدز الكامبين', 0, false, true) ON CONFLICT DO NOTHING`);
       const old = await one(q, `SELECT * FROM lead_channels WHERE ${campaign ? 'is_campaign' : 'id = $1 AND NOT is_campaign'} FOR UPDATE`, campaign ? [] : [req.params.id]);
       if (!old) throw notFound();
-      if (rule) await q.query(`UPDATE lead_channels SET sales_first = $2, sales_next = $3, manager_of_sales = $4 WHERE id = $1`, [old.id, rule.first, rule.next, rule.manager]);
+      if (rule) await q.query(`UPDATE lead_channels SET sales_first = $2, sales_next = $3, manager_of_sales = $4,
+          leader_of_sales = CASE WHEN $6 THEN $5::numeric ELSE leader_of_sales END WHERE id = $1`, [old.id, rule.first, rule.next, rule.manager, rule.leader ?? null, rule.leader !== undefined]);
       const row = await one(q, `UPDATE lead_channels SET sales_adj = $2, manager_adj = $3, campaign_adj = COALESCE($4, campaign_adj),
           partner_adj = COALESCE($5, partner_adj) WHERE id = $1 RETURNING *`, [old.id, salesAdj, managerAdj, campaignAdj ?? null, partnerAdj ?? null]);
       await audit(q, a.id, 'lead.channel.commission', 'lead_channels', old.id,
@@ -1466,7 +1472,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     if (!a.partner && !await one(db, `SELECT 1 FROM lead_logs WHERE lead_id = $1 AND kind = 'view' AND by_id = $2 AND created_at > $3::timestamptz - interval '30 minutes'`, [l.id, a.id, now])) {
       await log(db, l.id, 'view', a.id);
     }
-    const manager = canAll(a) || canTeam(a) || !!a.partner;   // the company sees every step of its leads
+    const manager = canAll(a) || seesTeam(a) || !!a.partner;   // the company sees every step of its leads
     const [actions, logs, refs, units] = await Promise.all([
       db.query(`SELECT x.*, e.full_name AS by_name, rs.name AS reason_name, u.unit_no, u.status AS unit_status
                   FROM lead_actions x LEFT JOIN employees e ON e.id = x.by_id LEFT JOIN lead_cancel_reasons rs ON rs.id = x.cancel_reason_id
@@ -1504,7 +1510,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
         price: n(u.unit_price), deposit: n(u.deposit_amount), at: iso(u.created_at) })),
       can: { act: work, reserve: work && l.assigned_to != null && !CLOSED.includes(l.stage), edit: (work || canDistribute(a)) && has(a, 'leads.edit'),
         editPhone: canDistribute(a), editSource: canDistribute(a), assign: canDistribute(a) || (canTeam(a) && work),
-        refer: work, log: manager, reply: !a.partner,
+        refer: work, log: manager, reply: !a.partner && await canSee(db, a, l.id, true),
         merge: !!l.assigned_to && await seesDuplicates(db, a.id), resolveDuplicate: !!l.duplicate_of && await seesDuplicates(db, a.id) },
     });
   });
@@ -1645,7 +1651,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
     const x = await db.tx(async (q) => {
       if (assignedTo !== a.id && !(await taskPeople(q, a)).some((e) => e.id === assignedTo)) throw invalid('مينفعش تدّي مهمة للموظف ده', { field: 'assignedTo' });
       const leadId = typeof b.leadId === 'string' && isUuid(b.leadId) ? b.leadId : null;
-      if (leadId && !await canSee(q, a, leadId).catch(() => false)) throw invalid('الليد مش عندك', { field: 'leadId' });
+      if (leadId && !await canSee(q, a, leadId, true).catch(() => false)) throw invalid('الليد مش عندك', { field: 'leadId' });
       const k = await one(q, `INSERT INTO tasks (title, description, assigned_to, created_by, lead_id, due_at, created_at, updated_at)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$7) RETURNING *`, [title, description, assignedTo, a.id, leadId, due, now]);
       if (assignedTo !== a.id) {

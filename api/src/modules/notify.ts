@@ -67,18 +67,22 @@ export async function holdersOf(q: Q, perm: string, exclude: string[] = []): Pro
   return r.rows.map((x) => x.id);
 }
 
-/** The employee's general manager (active, not themself), or null. */
-export async function generalManagerOf(q: Q, employeeId: string): Promise<string | null> {
+/** 149: [g] is one of [e]'s general managers — the first one or any after it */
+export const isGmSql = (g: string, e = 'e') => `(${e}.general_manager_id = ${g} OR ${g} = ANY(${e}.extra_general_managers))`;
+
+/** The employee's general managers (active, not themself), the first one first. */
+export async function generalManagersOf(q: Q, employeeId: string): Promise<string[]> {
   const r = await q.query<{ id: string }>(`
-    SELECT g.id FROM employees e JOIN employees g ON g.id = e.general_manager_id
-     WHERE e.id = $1 AND g.status = 'active' AND ${notSettled('g')} AND g.id <> e.id`, [employeeId]);
-  return r.rows[0]?.id ?? null;
+    SELECT g.id FROM employees e JOIN employees g ON ${isGmSql('g.id')}
+     WHERE e.id = $1 AND g.status = 'active' AND ${notSettled('g')} AND g.id <> e.id
+     ORDER BY (g.id = e.general_manager_id) DESC NULLS LAST, g.full_name`, [employeeId]);
+  return r.rows.map((x) => x.id);
 }
 
-/** Who hears about approved requests: the general manager, or every active owner when none is set. */
+/** Who hears about approved requests: the general managers, or every active owner when none is set. */
 export async function gmRecipients(q: Q, employeeId: string): Promise<string[]> {
-  const gm = await generalManagerOf(q, employeeId);
-  if (gm) return [gm];
+  const gms = await generalManagersOf(q, employeeId);
+  if (gms.length) return gms;
   const r = await q.query<{ id: string }>(`SELECT id FROM employees e WHERE e.role_key = 'owner' AND e.status = 'active' AND ${notSettled('e')} AND e.id <> $1`, [employeeId]);
   return r.rows.map((x) => x.id);
 }

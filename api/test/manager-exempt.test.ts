@@ -16,9 +16,10 @@ after(async () => { await h.close(); });
 const at = (iso: string) => { h.now.value = new Date(iso); };
 const types = async (tok: string) => (await h.call(tok, 'GET', '/notifications')).body.notifications.map((n: any) => n.type) as string[];
 
-test('direct manager: sales manager, the manager or the owner; general manager: the manager or the owner', async () => {
-  assert.equal((await h.call(c.t.hr, 'PATCH', `/employees/${c.ids.solo}`, { salesManagerId: gmId })).status, 200, 'the manager can be a direct manager');
-  assert.equal((await h.call(c.t.hr, 'PATCH', `/employees/${c.ids.solo}`, { salesManagerId: c.ids.owner })).status, 200);
+test('direct manager: a sales manager only (149); general manager: the manager or the owner', async () => {
+  assert.equal((await h.call(c.t.hr, 'PATCH', `/employees/${c.ids.solo}`, { salesManagerId: gmId })).status, 400, 'the manager is a general manager');
+  assert.equal((await h.call(c.t.hr, 'PATCH', `/employees/${c.ids.solo}`, { salesManagerId: c.ids.owner })).status, 400);
+  assert.equal((await h.call(c.t.hr, 'PATCH', `/employees/${c.ids.solo}`, { salesManagerId: c.ids.sm1 })).status, 200);
   assert.equal((await h.call(c.t.hr, 'PATCH', `/employees/${c.ids.solo}`, { salesManagerId: c.ids.hr })).status, 400, 'HR is not a direct manager');
   assert.equal((await h.call(c.t.hr, 'PATCH', `/employees/${c.ids.solo}`, { generalManagerId: c.ids.sm1 })).status, 400);
   assert.equal((await h.call(c.t.hr, 'PATCH', `/employees/${c.ids.solo}`, { generalManagerId: c.ids.owner })).status, 200);

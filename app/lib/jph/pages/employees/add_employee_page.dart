@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart' hide Text;
+import '../../widgets/employee_career.dart';
 import '../../widgets/jph_form_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -63,7 +64,6 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
   final Map<String, PickedDoc?> _docs = {for (final k in docTitles.keys) k: null};
   String? _selectedAccounting;
   String? _selectedManagedBy;
-  String? _selectedGeneralManager;
   bool _noAttendance = false;
   bool _selfieRequired = false;
   bool _deviceLock = true;
@@ -85,6 +85,10 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
   // يتبع لـ: مدير مبيعات / المدير / المالك — المدير العام: المدير / المالك
   List<Map<String, dynamic>> _ownersList = [];
   List<Map<String, dynamic>> _gmList = [];
+  List<Map<String, dynamic>> _leaders = [];
+  List<String> _gmIds = [];
+  String? _leader;
+  static const _none = 'مفيش';
   List<String> _existingUids = [];
 
   @override
@@ -129,7 +133,7 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
       if (response["success"] == true) {
         List<dynamic> employees = response["employees"] ?? [];
         List<Map<String, dynamic>> owners = [];
-        List<Map<String, dynamic>> gms = [];
+        List<Map<String, dynamic>> gms = [], leaders = [];
         List<String> existingUids = [];
 
         for (var emp in employees) {
@@ -140,9 +144,11 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
 
           final rk = emp['roleKey']?.toString() ?? '';
           final active = emp['active'] != false;
-          if (active && ['sales_manager', 'manager', 'owner'].contains(rk)) {
+          // the direct manager is a sales manager only; the owner / the manager are «المدير العام» (149)
+          if (active && rk == 'sales_manager') {
             owners.add({'uid': uid, 'id': emp['id']?.toString(), 'name': emp['name']?.toString()});
           }
+          if (active && emp['positionKey'] == 'team_leader') leaders.add({'id': '${emp['id']}', 'name': '${emp['name']}'});
           if (active && ['manager', 'owner'].contains(rk)) {
             gms.add({'uid': uid, 'id': emp['id']?.toString(), 'name': emp['name']?.toString()});
           }
@@ -150,6 +156,7 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
         setState(() {
           _ownersList = owners;
           _gmList = gms;
+          _leaders = leaders;
           _existingUids = existingUids;
         });
       } else {
@@ -363,7 +370,8 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
         'managedBy': _selectedManagedBy,
         'managedByUid': managedByUid ?? '',
         'salesManagerId': _idOf(_ownersList, _selectedManagedBy) ?? '',
-        'generalManagerId': _idOf(_gmList, _selectedGeneralManager) ?? '',
+        'generalManagerIds': _gmIds,
+        'teamLeaderId': _idOf(_leaders, _leader) ?? '',
         if (ApiService.can('employee.attendance_exempt')) 'attendanceExempt': _noAttendance,
         'selfieRequired': !_noAttendance && _selfieRequired,
         'deviceLock': _deviceLock,
@@ -682,25 +690,27 @@ class _AddEmployeePageState extends State<AddEmployeePage> {
                             _buildDropdownField(
                               label: 'المدير المباشر',
                               value: _selectedManagedBy,
-                              items: _ownersList.map<String>((owner) => owner['name']?.toString() ?? '').toList(),
+                              items: [_none, ..._ownersList.map<String>((owner) => owner['name']?.toString() ?? '')],
                               icon: Icons.supervisor_account,
                               isEditable: true,
                               onChanged: (value) {
                                 setState(() {
-                                  _selectedManagedBy = value;
+                                  _selectedManagedBy = value == _none ? null : value;
                                 });
                               },
                               isDark: isDark,
                             ),
-                            _buildDropdownField(
-                              label: 'المدير العام',
-                              value: _selectedGeneralManager,
-                              items: _gmList.map<String>((m) => m['name']?.toString() ?? '').toList(),
-                              icon: Icons.account_tree_rounded,
-                              isEditable: true,
-                              onChanged: (value) => setState(() => _selectedGeneralManager = value),
-                              isDark: isDark,
-                            ),
+                            if (_positionKeyOf(_selectedPosition) != 'team_leader')
+                              _buildDropdownField(
+                                label: 'التيم ليدر',
+                                value: _leader,
+                                items: [_none, for (final x in _leaders) '${x['name']}'],
+                                icon: Icons.groups_rounded,
+                                isEditable: true,
+                                onChanged: (value) => setState(() => _leader = value == _none ? null : value),
+                                isDark: isDark,
+                              ),
+                            GeneralManagersField(isDark: isDark, all: _gmList, ids: _gmIds, onChanged: (v) => setState(() => _gmIds = v)),
 
                             const SizedBox(height: 24),
 

@@ -51,7 +51,7 @@ test('who sets it, what is refused, and an empty rule is the project\'s own spli
   assert.equal((await rule('campaign', { salesFirst: 20, salesNext: 28, managerOfSales: 40 })).status, 200);
   assert.equal((await rule(acq, { salesFirst: 5, salesNext: null, managerOfSales: 40 })).status, 200);
   const cfg = (await h.call(c.t.owner, 'GET', '/leads/config')).body;
-  assert.deepEqual(cfg.campaignCommission, { salesFirst: 20, salesNext: 28, managerOfSales: 40 });
+  assert.deepEqual(cfg.campaignCommission, { salesFirst: 20, salesNext: 28, managerOfSales: 40, leaderOfSales: null });
   assert.ok(!cfg.channels.some((x: any) => x.name === 'عمولة ليدز الكامبين'), 'the campaigns\' rule is not a channel');
   assert.equal(cfg.channels.find((x: any) => x.id === acq).salesFirst, 5);
   // an older app sends the points only: the rule stays
