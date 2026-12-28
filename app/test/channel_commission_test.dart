@@ -1,5 +1,5 @@
-// «القنوات» ← تعديل قناة (owner 2026-12-25): the channel's points on the share of everyone the sale pays —
-// the salesperson, the sales manager, the campaign's marketing company and the project's partner company.
+// «القنوات» (owner 2026-12-28): each channel writes the split — the salesperson's first deal of the month and the later ones,
+// the manager's % of it; the campaigns' leads have a rule of their own. The marketing companies' points stay (141).
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,8 +17,8 @@ import 'package:jph_real_estate_hr/jph/pages/leads/leads_api.dart';
 http.Response _json(Object b) => http.Response.bytes(utf8.encode(jsonEncode(b)), 200, headers: {'content-type': 'application/json'});
 
 void main() {
-  testWidgets('the four shares show with their points; saving sends them all', (tester) async {
-    Map<String, dynamic>? sent;
+  testWidgets('the campaigns\' rule and a channel\'s: shown, worked out on 10,000, and saved', (tester) async {
+    final sent = <String, Map<String, dynamic>>{};
     SharedPreferences.setMockInitialValues({});
     LeadsTr.lang = 'ar';
     JphBridge.session = Session(ApiClient(baseUrl: 'http://x', client: MockClient((r) async {
@@ -26,11 +26,13 @@ void main() {
       if (p == '/me') return _json({'employee': {'id': 'u1', 'full_name': 'x', 'role_key': 'owner'}, 'permissions': <String>['leads.config']});
       if (p == '/leads/config') {
         return _json({
-          'channels': [{'id': 'c1', 'name': 'فيسبوك', 'sort': 1, 'active': true, 'salesAdj': 0, 'managerAdj': 0, 'campaignAdj': 2, 'partnerAdj': 0}],
+          'channels': [{'id': 'c1', 'name': 'معارف الشركة', 'sort': 1, 'active': true, 'salesAdj': 0, 'managerAdj': 0, 'campaignAdj': 2, 'partnerAdj': 0,
+              'salesFirst': 5, 'salesNext': null, 'managerOfSales': 40}],
+          'campaignCommission': {'salesFirst': 20, 'salesNext': null, 'managerOfSales': 40},
           'canChannelCommission': true, 'campaigns': [], 'cancelReasons': [], 'templates': [],
         });
       }
-      if (p == '/leads/channels/c1/commission') sent = jsonDecode(r.body) as Map<String, dynamic>;
+      if (p.endsWith('/commission')) sent[p] = jsonDecode(r.body) as Map<String, dynamic>;
       return _json({'channel': {'id': 'c1'}});
     }))..token = 'tok');
     tester.view.physicalSize = const Size(400, 1600);
@@ -43,19 +45,38 @@ void main() {
       }
     }
 
+    Finder box(String label) => find.ancestor(of: find.text(label), matching: find.byType(TextField)).first;
     await settle();
-    // the list says who the channel moves, and only them
-    expect(find.text('العمولة: شركة الحملة +2 من العمولة (الفرق للمكتب)'), findsOneWidget);
-    await tester.tap(find.text('فيسبوك'));
+    expect(find.text('السيلز 20٪ · المدير 40٪ من السيلز'), findsOneWidget);
+    expect(find.text('السيلز 5٪ · المدير 40٪ من السيلز · شركة الحملة +2'), findsOneWidget);
+
+    // the campaigns' rule: no name, no order, no companies; the second deal gets 28%
+    await tester.tap(find.text('ليدز الكامبين'));
     await settle();
-    Finder box(String label) => find.ancestor(of: find.textContaining(label), matching: find.byType(TextField)).first;
-    for (final l in ['السيلز (', 'مدير المبيعات (', 'صاحبة الحملة (', 'الشريكة في المشروع (']) {
-      expect(find.textContaining(l), findsWidgets, reason: l);
-    }
-    await tester.enterText(box('الشريكة في المشروع ('), '-1');
+    expect(find.text('الاسم'), findsNothing);
+    expect(find.textContaining('صاحبة الحملة'), findsNothing);
+    await tester.enterText(box('السيلز: تاني ديل وما بعده'), '28');
+    await settle();
+    expect(find.textContaining('2,800'), findsOneWidget);
+    expect(find.textContaining('1,120'), findsOneWidget);
+    await tester.enterText(box('السيلز: أول ديل في الشهر'), '2o');
     await tester.tap(find.text('حفظ').last);
     await settle();
-    expect(sent, {'salesAdj': 0, 'managerAdj': 0, 'campaignAdj': 2, 'partnerAdj': -1});
+    expect(sent, isEmpty, reason: 'a number it cannot read is not saved as empty');
+    await tester.enterText(box('السيلز: أول ديل في الشهر'), '20');
+    await tester.tap(find.text('حفظ').last);
+    await settle();
+    expect(sent['/leads/channels/campaign/commission'], {'salesAdj': 0, 'managerAdj': 0, 'salesFirst': 20, 'salesNext': 28, 'managerOfSales': 40});
+
+    // a channel: its boxes and the companies' points; emptied → the project's shares again
+    await tester.tap(find.text('معارف الشركة'));
+    await settle();
+    await tester.enterText(box('السيلز: أول ديل في الشهر'), '');
+    await tester.enterText(box('مدير المبيعات: من عمولة السيلز'), '');
+    await tester.tap(find.text('حفظ').last);
+    await settle();
+    expect(sent['/leads/channels/c1/commission'],
+        {'salesAdj': 0, 'managerAdj': 0, 'salesFirst': null, 'salesNext': null, 'managerOfSales': null, 'campaignAdj': 2, 'partnerAdj': 0});
     await tester.pump(const Duration(seconds: 5));
   });
 }

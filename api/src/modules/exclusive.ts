@@ -6,7 +6,7 @@ import { local } from '../lib/time.ts';
 import { date, isUuid, num, obj, oneOf, str } from '../http/validate.ts';
 import { audit, authenticate, has, type Actor, can } from '../auth/context.ts';
 import { canHrOperate, canOffice, hrDesk, hrOperators } from './cash.ts';
-import { applyProjectShares, channelPoints, legacyShares, readPartner, readShares, sharesOf, unitShares } from '../lib/commission-shares.ts';
+import { applyProjectShares, channelPoints, legacyShares, placeDeals, readPartner, readShares, sharesOf, unitShares } from '../lib/commission-shares.ts';
 import { holdersOf, notify } from './notify.ts';
 import { leadForReservation, leadFromUnit } from './leads.ts';
 import { readFileBytes, storeFile, withFile } from '../lib/files.ts';
@@ -24,6 +24,8 @@ import { provisionNewProject } from './project-forms.ts';
  *    money (تحويل عمولة), and orders the owner's payouts (approved by the other owner, from the office cashbox).
  */
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** a percentage: up to 4 decimals (the split must add up to the total exactly — 026) */
+const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const n = (v: unknown) => Number(v ?? 0);
 const ds = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? '')).slice(0, 10);
 const SM_OF = `NULLIF(COALESCE(e.sales_manager_id, t.manager_id), e.id)`;
@@ -935,7 +937,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const cr = await one(q, `INSERT INTO commission_requests (project_id, employee_id, sales_manager_id, unit_no, price_per_m2, area_m2, unit_value,
           total_pct, sales_pct, manager_pct, company_pct, sales_amount, manager_amount, company_amount, note, status, period, decided_by, decided_at, ex_unit_id)
         VALUES ($1,$2,$3,$4,$5,1,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
-        [u.project_id, u.sales_id, smId, u.unit_no, price, n(u.total_pct), sp, mp, r2(n(u.total_pct) - sp - mp), r2(price * sp / 100), r2(price * mp / 100),
+        [u.project_id, u.sales_id, smId, u.unit_no, price, n(u.total_pct), sp, mp, r4(n(u.total_pct) - sp - mp), r2(price * sp / 100), r2(price * mp / 100),
           r2(price * (n(u.total_pct) - sp - mp) / 100), p.kind === 'exclusive' ? 'تعاقد مشروع حصري' : 'تعاقد مشروع تسويق',
           approveNow ? 'approved' : 'pending', approveNow ? period : null, approveNow ? a.id : null, approveNow ? now : null, u.id]);
       if (approveNow) {
@@ -1052,16 +1054,24 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const sh = await unitShares(q, p, lead, mk);
       let mkPct = sh.mkPct;
       if (mk && canManage(a)) mkPct = num(b, 'marketingPct', { optional: true, min: 0, max: 100 }) ?? mkPct;
-      if (sh.salesPct + sh.managerPct + mkPct + sh.partnerPct > n(contractPctOf(p)) + 0.00001) {
+      const staffPct = sh.place ? Math.max(sh.salesPct + sh.managerPct, sh.place.salesNext + sh.place.managerNext) : sh.salesPct + sh.managerPct;
+      if (staffPct + mkPct + sh.partnerPct > n(contractPctOf(p)) + 0.00001) {
         throw invalid('نسب السيلز والمدير وشركات التسويق أكبر من العمولة', { field: 'marketingPct' });
       }
       // a marketing project earns its whole commission at the contract (no staging on installments)
       const contractPct = contractPctOf(p);
-      const x = await one(q, `INSERT INTO ex_units (project_id, unit_no, client_name, client_phone, unit_price, deposit_amount, sales_id,
+      let x = await one(q, `INSERT INTO ex_units (project_id, unit_no, client_name, client_phone, unit_price, deposit_amount, sales_id,
           total_pct, contract_pct, sales_pct, manager_pct, notes, mk_company_id, mk_pct, status, partner_company_id, partner_pct)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
         [p.id, unitNo, clientName, clientPhone, price, deposit, salesId, p.total_pct, contractPct, sh.salesPct, sh.managerPct, notes, mkId, mkPct,
           exclusive && deposit > 0 && !contract ? 'reserving' : 'reserved', sh.partnerCompanyId, sh.partnerPct]);
+      if (sh.place) {
+        // 148: the channel's split — first deal of the month or a later one, by the salesperson's reservations
+        const y = await one(q, `UPDATE ex_units SET split_key = $2, sales_pct_first = $3, sales_pct_next = $4, manager_pct_first = $5, manager_pct_next = $6
+                                 WHERE id = $1 RETURNING *`, [x.id, sh.place.key, sh.place.salesFirst, sh.place.salesNext, sh.place.managerFirst, sh.place.managerNext]);
+        await placeDeals(q, y);
+        x = await one(q, `SELECT * FROM ex_units WHERE id = $1`, [x.id]);
+      }
       if (expected) await q.query(`UPDATE ex_units SET expected_contract_date = $2 WHERE id = $1`, [x.id, expected]);
       // 2026-12-08: the project's commission per installment is kept on the unit too (with its other percentages): editing the
       // project's commissions later changes new sales only
@@ -1354,7 +1364,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       const cr = await one(q, `INSERT INTO commission_requests (project_id, employee_id, sales_manager_id, unit_no, price_per_m2, area_m2, unit_value,
           total_pct, sales_pct, manager_pct, company_pct, sales_amount, manager_amount, company_amount, note, status, period, decided_by, decided_at, ex_unit_id)
         VALUES ($1,$2,$3,$4,$5,1,$5,$6,$7,$8,$9,$10,$11,$12,$13,'approved',$14,$15,$16,$17) RETURNING *`,
-        [u.project_id, u.sales_id, smId, u.unit_no, price, n(u.total_pct), sp, mp, r2(n(u.total_pct) - sp - mp), r2(price * sp / 100), r2(price * mp / 100),
+        [u.project_id, u.sales_id, smId, u.unit_no, price, n(u.total_pct), sp, mp, r4(n(u.total_pct) - sp - mp), r2(price * sp / 100), r2(price * mp / 100),
           r2(price * (n(u.total_pct) - sp - mp) / 100), p.kind === 'exclusive' ? 'مشروع حصري' : 'تعاقد مشروع تسويق', period, a.id, now, u.id]);
       if (n(cr.sales_amount) > 0) {
         await q.query(`INSERT INTO commission_entitlements (request_id, employee_id, role, amount_egp, period, included_at) VALUES ($1,$2,'sales',$3,$4,$5)`,
@@ -1420,6 +1430,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
       if (n(paid.s) > 0) throw conflict('في فلوس اتحصّلت على الحجز ده — استخدم «إلغاء الحجز»');
       await q.query(`UPDATE ex_units SET status = 'cancelled', previous_status = status, cancel_reason = $2, cancel_requested_by = $3,
           cancelled_by = $3, cancelled_at = $4 WHERE id = $1`, [u.id, 'اتحذف قبل تأكيد استلام العربون', a.id, clock()]);
+      await placeDeals(q, u);
       const closed = (await q.query(`UPDATE ex_payments SET status = 'cancelled' WHERE unit_id = $1 AND status = 'pending' RETURNING id`, [u.id])).rows;
       await leadFromUnit(q, u.id, 'cancel', a.id, clock());
       await audit(q, a.id, 'exclusive.unit.deleted', 'ex_unit', u.id, { status: u.status },
@@ -1446,6 +1457,7 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
         await q.query(`UPDATE ex_units SET status = previous_status, cancel_reason = NULL WHERE id = $1`, [u.id]);
       } else {
         await q.query(`UPDATE ex_units SET status = 'cancelled', cancelled_by = $2, cancelled_at = now() WHERE id = $1`, [u.id, a.id]);
+        await placeDeals(q, u);
         await q.query(`UPDATE ex_payments SET status = 'cancelled' WHERE unit_id = $1 AND status = 'pending'`, [u.id]);
         await leadFromUnit(q, u.id, 'cancel', a.id, clock());
         const paid = await one(q, `SELECT COALESCE(sum(amount_egp), 0) AS s FROM cash_receipts WHERE ex_unit_id = $1 AND status = 'posted'`, [u.id]);
