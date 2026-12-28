@@ -293,6 +293,8 @@ const clientFromLead = defineCommand<{ leadId: string; fullName: string; phone: 
 });
 const moveUnitsLead = defineCommand<{ fromId: string; intoId: string }>('sales.move_lead', 'finance', async (q, { fromId, intoId }) => {
   await q.query(`UPDATE ex_units SET lead_id = $2 WHERE lead_id = $1`, [fromId, intoId]);
+  // 2026-12-28: a resale / rental of the lead too (it was left pointing at the lead that went)
+  if (await hasColumn(q, 'brokerage_deals', 'lead_id')) await q.query(`UPDATE brokerage_deals SET lead_id = $2 WHERE lead_id = $1`, [fromId, intoId]);
 });
 
 /** 132: the WhatsApp conversations and ads of a lead that goes follow the one that stays */
@@ -483,7 +485,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       params.push(`%${search.toLowerCase()}%`); const i = params.length;
       const conds = [`lower(l.full_name) LIKE $${i}`, `lower(l.last_comment) LIKE $${i}`, `lower(l.email) LIKE $${i}`];
       if (/^\d{4,7}$/.test(search)) conds.push(`l.ref_no = ${Number(search)}`);
-      if (digits.length >= 4) { params.push(`%${digits.replace(/^0/, '')}%`); conds.push(`l.phone_norm LIKE $${params.length}`); }
+      if (digits.length >= 4) { params.push(`%${digits.replace(/^0/, '')}%`); conds.push(`l.phone_norm LIKE $${params.length}`, `EXISTS (SELECT 1 FROM unnest(l.extra_phones) x WHERE regexp_replace(x, '\\D', '', 'g') LIKE $${params.length})`); }
       base.push(`(${conds.join(' OR ')})`);
     }
     params.push(now); const nowI = params.length;
@@ -862,6 +864,76 @@ export const leadsModule: Module = (r, { db, clock }) => {
         dedupeKey: `lead:${res.leadId}:dupres:${now.getTime()}:${to}` }).catch(() => undefined);
     }
     return ok({ ok: true, decision: res.decision, leadId: res.leadId });
+  });
+
+  /**
+   * «دمج» (owner 2026-12-28): two leads of the SAME salesman become one — by the management only (as «إنجاز» of a repeated
+   * lead). The one opened stays; the other's comments, steps, files, requests, chats and sales move to it as they are, and it
+   * goes. Asked when they differ: whose phone is the main one (the other is kept as a second number), whose channel (with its
+   * campaign), whose project. The stage and the next follow-up are those of the one further on. The lead that went is kept
+   * whole in the audit log.
+   */
+  r.post('/leads/:id/merge', async (req) => {
+    const a = await auth(req);
+    if (!await seesDuplicates(db, a.id)) throw forbidden('الدمج للإدارة بس');
+    const b = obj(req.body);
+    const otherId = str(b, 'otherId', { min: 36, max: 36 })!;
+    if (!isUuid(req.params.id) || !isUuid(otherId)) throw notFound();
+    if (otherId === req.params.id) throw invalid('اختار ليد تاني', { field: 'otherId' });
+    const pickOf = (k: string) => oneOf(b, k, ['this', 'other'] as const, true) ?? null;
+    const choice = { phone: pickOf('phone'), channel: pickOf('channel'), project: pickOf('project') };
+    const now = clock();
+    const res = await db.tx(async (q) => {
+      // always in the same order: two merges of the same pair never wait for each other
+      const rows = (await q.query(`SELECT * FROM leads WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [[req.params.id, otherId]])).rows;
+      const into = rows.find((x) => x.id === req.params.id), from = rows.find((x) => x.id === otherId);
+      if (!into || !from || !await canSee(q, a, into.id) || !await canSee(q, a, from.id)) throw notFound();
+      if (!into.assigned_to || into.assigned_to !== from.assigned_to) throw conflict('الدمج لليدين مع نفس السيلز بس');
+      const side = (what: keyof typeof choice, mine: unknown, his: unknown, msg: string) => {
+        if ((mine ?? null) === (his ?? null)) return into;
+        if (what !== 'phone' && (!mine || !his)) return mine ? into : from;   // only one of them has it
+        if (!choice[what]) throw invalid(msg, { field: what });
+        return choice[what] === 'this' ? into : from;
+      };
+      const phoneOf = side('phone', phoneNorm(into.phone), phoneNorm(from.phone), 'اختار الرقم الرئيسي');
+      const sourceOf = side('channel', into.channel_id, from.channel_id, 'اختار القناة');
+      const placeOf = side('project', into.project_id ?? into.listing_id, from.project_id ?? from.listing_id, 'اختار المشروع');
+      const rank = (l: any) => ({ done_deal: 2, reservation: 1, cancelled: -1 } as Record<string, number>)[l.stage] ?? 0;
+      const last = (l: any) => (l.last_action_at ? new Date(l.last_action_at).getTime() : 0);
+      const lastOf = last(from) > last(into) ? from : into;
+      const stageOf = rank(into) === rank(from) ? lastOf : rank(into) > rank(from) ? into : from;
+      const seen = new Set([phoneNorm(phoneOf.phone)]);
+      const extras: string[] = [];
+      for (const p of [into.phone, from.phone, ...(into.extra_phones ?? []), ...(from.extra_phones ?? [])]) {
+        const k = phoneNorm(p);
+        if (k && !seen.has(k)) { seen.add(k); extras.push(p); }
+      }
+      const notes = [...new Set([into.notes, from.notes].map((x) => String(x ?? '').trim()).filter(Boolean))].join('\n').slice(0, 2000);
+
+      // the one that stays was a repeat of the one that goes: it is a lead of its own now
+      if (into.duplicate_of === from.id) await q.query(`UPDATE leads SET duplicate_of = $2 WHERE id = $1`, [into.id, from.duplicate_of === into.id ? null : from.duplicate_of]);
+      await mergeLead(q, from.id, into.id);
+      const set: Record<string, unknown> = { phone: phoneOf.phone, phone_norm: phoneNorm(phoneOf.phone), extra_phones: extras, notes, updated_at: now };
+      const take = (l: any, cols: string[]) => { for (const k of cols) if (k in l) set[k] = l[k]; };
+      take(stageOf, ['stage', 'stage_changed_at', 'next_at', 'reminded_at', 'no_answer_count', 'cancel_reason_id']);
+      take(lastOf, ['last_action_at', 'last_action_by', 'last_comment']);
+      take(placeOf, ['project_id', 'project_pending', 'listing_id', 'listing_kind', 'listing_title']);
+      take(sourceOf, ['channel_id', 'campaign_id', 'referred_by', 'lead_source', 'acquisition_source', 'partner_company_id', 'attributed_company_id', 'attributed_at',
+        'attribution_source', 'meta_lead_id', 'meta_page_id', 'meta_form_id', 'meta_campaign_id', 'meta_adset_id', 'meta_ad_id', 'meta_ad_account_id']);
+      for (const k of ['email', 'budget', 'rating', 'stars']) if (!into[k] && from[k]) set[k] = from[k];
+      if (into.quality === 'unreviewed' && from.quality) set.quality = from.quality;
+      const cols = Object.keys(set);
+      await q.query(`UPDATE leads SET ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`, [into.id, ...cols.map((k) => set[k])]);
+      await log(q, into.id, 'duplicate', a.id, { resolved: 'merged', repeatRef: Number(from.ref_no), name: from.full_name });
+      return { from, into };
+    });
+    await audit(db, a.id, 'lead.merge', 'lead', res.into.id, { into: res.into, joined: res.from } as any, choice as any);
+    if (res.into.assigned_to !== a.id) {
+      await notify(db, { to: res.into.assigned_to, type: 'lead_duplicate_resolved', title: `ليدين اتدمجوا في ليد واحد: ${res.into.full_name}`,
+        body: `ليد #${Number(res.from.ref_no)} (${res.from.full_name}) بقى جوه ليد #${Number(res.into.ref_no)}`, entity: 'lead', entityId: res.into.id,
+        dedupeKey: `lead:${res.into.id}:merge:${res.from.id}` }).catch(() => undefined);
+    }
+    return ok({ ok: true, leadId: res.into.id });
   });
 
   // ------------------------------------------------------------------ the dashboard
@@ -1418,7 +1490,8 @@ export const leadsModule: Module = (r, { db, clock }) => {
         price: n(u.unit_price), deposit: n(u.deposit_amount), at: iso(u.created_at) })),
       can: { act: work, reserve: work && l.assigned_to != null && !CLOSED.includes(l.stage), edit: (work || canDistribute(a)) && has(a, 'leads.edit'),
         editPhone: canDistribute(a), editSource: canDistribute(a), assign: canDistribute(a) || (canTeam(a) && work),
-        refer: work, log: manager, reply: !a.partner, resolveDuplicate: !!l.duplicate_of && await seesDuplicates(db, a.id) },
+        refer: work, log: manager, reply: !a.partner,
+        merge: !!l.assigned_to && await seesDuplicates(db, a.id), resolveDuplicate: !!l.duplicate_of && await seesDuplicates(db, a.id) },
     });
   });
 

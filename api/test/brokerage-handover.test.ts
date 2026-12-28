@@ -126,3 +126,45 @@ test('a rental stated as an amount; codes are limited (5 in 15 minutes)', async 
   // only the newest code works
   assert.equal((await h.db.query(`SELECT count(*)::int n FROM action_otps WHERE action = $1 AND used_at IS NULL AND expires_at > now()`, [`brokerage:${s.body.deal.id}`])).rows[0].n, 1);
 });
+
+test('«تعديل» the sale: the seller until the code is entered, then the management only — the commission in the cashbox stays', async () => {
+  const l = (await h.call(c.t.e1, 'POST', '/brokerage/listings', listing({ title: 'شقة التعديل' }))).body.listing;
+  const d = (await h.call(c.t.e2, 'POST', `/brokerage/listings/${l.id}/sell`,
+    { leadId: await leadOf(c.ids.e2), finalPrice: 1_000_000, commissionBasis: 'amount', commission: 10_000, recipientId: c.ids.owner })).body.deal;
+  const path = `/brokerage/deals/${d.id}`;
+  const seen = async (t: string) => (await h.call(t, 'GET', '/brokerage/deals')).body.deals.find((x: any) => x.id === d.id);
+  assert.equal(d.canEdit, true, 'the seller');
+  assert.equal((await seen(c.t.owner)).canEdit, true, 'the general manager');
+  assert.equal((await seen(c.t.e1)).canEdit, false, 'the lister only sees it');
+  assert.equal((await h.call(c.t.e1, 'PATCH', `${path}/sale`, { finalPrice: 5 })).status, 404);
+  const old = (await h.call(c.t.owner, 'POST', `${path}/handover/code`)).body.code;
+  // the seller corrects the price and the commission: the code told for the old amount ends, the recipient is told again
+  const e = await h.call(c.t.e2, 'PATCH', `${path}/sale`, { finalPrice: 1_200_000, commissionBasis: 'percent', commissionPct: 1.5, notes: 'اتفقنا تاني' });
+  assert.equal(e.status, 200, JSON.stringify(e.body));
+  assert.deepEqual([e.body.deal.price, e.body.deal.commission.total, e.body.deal.commissionPct, e.body.deal.notes], [1_200_000, 18_000, 1.5, 'اتفقنا تاني']);
+  assert.equal(reason(await h.call(c.t.e2, 'POST', `${path}/handover/verify`, { code: old })), 'otp_invalid', 'the old code ended');
+  const told = (await h.call(c.t.owner, 'GET', '/notifications')).body.notifications.filter((n: any) => String(n.body).includes('الصفقة اتعدلت'));
+  assert.deepEqual([told.length, told[0]?.title.includes('18,000')], [1, true], 'told again, with the new amount');
+  await h.db.query(`INSERT INTO role_permissions (role_key, perm_key) VALUES ('accountant', 'cash.office') ON CONFLICT DO NOTHING`);   // a second holder of the cashbox
+  // the seller is never the recipient, whoever edits; the editor may be
+  const rcp = (await h.call(c.t.owner, 'GET', `/brokerage/recipients?dealId=${d.id}`)).body.recipients.map((x: any) => x.id);
+  assert.ok(rcp.includes(c.ids.owner) && !rcp.includes(c.ids.e2), JSON.stringify([rcp, c.ids]));
+  assert.equal((await h.call(c.t.owner, 'PATCH', `${path}/sale`, { finalPrice: 1_200_000, commissionBasis: 'amount', commission: 18_000, recipientId: c.ids.e2 })).status, 400);
+  assert.equal((await h.call(c.t.owner, 'PATCH', `${path}/sale`, { finalPrice: 1_200_000, commissionBasis: 'amount', commission: 20_000, recipientId: c.ids.acc })).status, 200);
+  assert.equal((await h.call(c.t.owner, 'POST', `${path}/handover/code`)).status, 404, 'no longer the recipient');
+  const code = (await h.call(c.t.acc, 'POST', `${path}/handover/code`)).body;
+  assert.equal(code.amount, 20_000);
+  const v = await h.call(c.t.e2, 'POST', `${path}/handover/verify`, { code: code.code });
+  assert.equal(v.status, 200, JSON.stringify(v.body));
+  assert.equal((await h.call(c.t.e2, 'PATCH', path, { ratePct: 2, paidBy: 'client' })).status, 409, 'not through the manual deals\' terms either');
+  // after the code: not the seller; the management — but never the commission / its recipient
+  assert.equal(v.body.deal.canEdit, false);
+  assert.equal(reason(await h.call(c.t.e2, 'PATCH', `${path}/sale`, { finalPrice: 1 })), 'commission_received');
+  assert.equal((await seen(c.t.owner)).canEdit, true);
+  assert.equal(reason(await h.call(c.t.owner, 'PATCH', `${path}/sale`, { finalPrice: 1_250_000, commissionBasis: 'amount', commission: 5 })), 'handover_amount_fixed');
+  const m = await h.call(c.t.owner, 'PATCH', `${path}/sale`, { finalPrice: 1_250_000 });
+  assert.deepEqual([m.status, m.body.deal.price, m.body.deal.commission.total, m.body.deal.notes], [200, 1_250_000, 20_000, 'اتفقنا تاني']);
+  assert.equal((await h.call(aoT, 'POST', `${path}/receive`, { shares: [{ role: 'closer', employeeId: c.ids.e2, mode: 'pct', value: 30 }] })).status, 201);
+  assert.equal((await seen(c.t.owner)).canEdit, false, 'closed');
+  assert.equal(reason(await h.call(c.t.owner, 'PATCH', `${path}/sale`, { finalPrice: 1 })), 'commission_received');
+});
