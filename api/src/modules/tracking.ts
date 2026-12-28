@@ -13,7 +13,7 @@ import { officePolygon, trackingPlace } from '../lib/geo.ts';
 import { decide, evidenceOf, strongOutside, PENDING_MAX_MIN, type Evidence } from '../lib/tracking-confidence.ts';
 import { agoSec, atEcho, attendanceState, departureAuthorized, lockExitEpisodes, openExitEpisode, departureProof, wifiFirstDeparture, wifiRingSide, WIFI_DEPARTURE_RUN_MAX_MIN, ECHO_RADIUS_M, gnssFixOf, officeEchoes, markFarSeen, scanReportOf, officeWifiPresence, parseSeen, trustedBssids, WIFI_MAX_AGE_S, wifiDisagreement, wifiSide } from '../lib/office-wifi.ts';
 import { boardInside, isWeakFix, neverPingedDue, silentCause, SILENT_CAUSE_AR, WEAK_GPS_M, weakStreakDue, type SilentCause } from '../lib/tracking-health.ts';
-import { generalManagerOf, holdersOf, notify, suppressedFor } from './notify.ts';
+import { generalManagersOf, holdersOf, notify, suppressedFor } from './notify.ts';
 import { WORK_TRACKING_SQL } from './employees.ts';
 import { pushTo, type PushResult } from '../lib/fcm.ts';
 import { leadsSweep, nextLeadsDue } from './leads.ts';
@@ -72,13 +72,13 @@ async function tellWatchers(q: Q, employeeId: string, type: string, title: strin
  * One person once (several roles → one notification; his phones each get it once: tokens are unique).
  */
 export async function exitRecipients(q: Q, employeeId: string, now: Date = new Date()): Promise<string[]> {
-  const gm = await generalManagerOf(q, employeeId);
+  const gms = await generalManagersOf(q, employeeId);
   const roles = await q.query<{ id: string }>(`
     SELECT e.id FROM employees e JOIN roles r ON r.key = COALESCE(e.position_key, e.role_key)
      WHERE e.status = 'active' AND ${notSettled('e')} AND e.id <> $1
        AND ((r.key = 'admin_officer' OR r.name_ar = 'مسؤول إداري')
-            OR ($2::uuid IS NULL AND (r.key = 'manager' OR r.base_key = 'manager')))`, [employeeId, gm]);
-  return [...new Set([...(gm ? [gm] : []), ...roles.rows.map((x) => x.id), ...await watchersOf(q, employeeId, now)])];
+            OR ($2::boolean AND (r.key = 'manager' OR r.base_key = 'manager')))`, [employeeId, !gms.length]);
+  return [...new Set([...gms, ...roles.rows.map((x) => x.id), ...await watchersOf(q, employeeId, now)])];
 }
 
 /**

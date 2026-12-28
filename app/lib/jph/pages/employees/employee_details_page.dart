@@ -8,6 +8,7 @@ import '../../services/employees_api.dart';
 import '../../services/api_service.dart';
 import '../../widgets/employee_files.dart';
 import '../../widgets/employee_devices.dart';
+import '../../widgets/employee_career.dart';
 import '../../services/jph_bridge.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/app_colors.dart';
@@ -82,7 +83,10 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
 
   List<Map<String, dynamic>> _ownersList = [];
   List<Map<String, dynamic>> _gmList = [];
-  String? _selectedGeneralManager;
+  List<Map<String, dynamic>> _leaders = [];
+  List<String> _gmIds = [];
+  String? _leaderId;
+  static const _none = 'مفيش';
   bool _noAttendance = false;
   bool _deviceLock = false;
   bool _selfieRequired = false;
@@ -205,7 +209,8 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
     _selectedPosition = _employeeData['position']?.toString() ?? _selectedRole;
     _selectedAccounting = 'شهرى';
     _selectedManagedBy = (_employeeData['managedBy']?.toString() ?? '').isEmpty ? null : _employeeData['managedBy'].toString();
-    _selectedGeneralManager = (_employeeData['generalManager']?.toString() ?? '').isEmpty ? null : _employeeData['generalManager'].toString();
+    _gmIds = [for (final x in (_employeeData['generalManagerIds'] as List?) ?? const []) '$x'];
+    _leaderId = '${_employeeData['teamLeaderId'] ?? ''}'.isEmpty ? null : '${_employeeData['teamLeaderId']}';
     _noAttendance = _employeeData['attendanceExempt'] == true;
     _deviceLock = _employeeData['deviceLock'] == true;
     _selfieRequired = _employeeData['selfieRequired'] == true;
@@ -224,13 +229,15 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
       if (response["success"] == true) {
         List<dynamic> employees = response["employees"] ?? [];
         List<Map<String, dynamic>> owners = [];
-        List<Map<String, dynamic>> gms = [];
+        List<Map<String, dynamic>> gms = [], leaders = [];
         for (var emp in employees) {
           final rk = emp['roleKey']?.toString() ?? '';
           if (emp['uid']?.toString() == _employeeData['uid']?.toString() || emp['active'] == false) continue;
-          if (['sales_manager', 'manager', 'owner'].contains(rk)) {
+          // the direct manager is a sales manager only; the owner / the manager are «المدير العام» (149)
+          if (rk == 'sales_manager') {
             owners.add({'uid': emp['uid']?.toString(), 'id': emp['id']?.toString(), 'name': emp['name']?.toString()});
           }
+          if (emp['positionKey'] == 'team_leader') leaders.add({'id': '${emp['id']}', 'name': '${emp['name']}'});
           if (['manager', 'owner'].contains(rk)) {
             gms.add({'uid': emp['uid']?.toString(), 'id': emp['id']?.toString(), 'name': emp['name']?.toString()});
           }
@@ -238,6 +245,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         setState(() {
           _ownersList = owners;
           _gmList = gms;
+          _leaders = leaders;
         });
       } else {
         print('Failed to fetch employees: ${response["message"]}');
@@ -332,8 +340,10 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
       });
 
       final updateData = {
-        'salesManagerId': _idOf(_ownersList, _selectedManagedBy) ?? '',
-        'generalManagerId': _idOf(_gmList, _selectedGeneralManager) ?? '',
+        // untouched → not sent: an owner who was the direct manager before 149 stays until another is chosen
+        if ((_selectedManagedBy ?? '') != '${_employeeData['managedBy'] ?? ''}') 'salesManagerId': _idOf(_ownersList, _selectedManagedBy) ?? '',
+        if (_gmIds.join() != ((_employeeData['generalManagerIds'] as List?) ?? const []).join()) 'generalManagerIds': _gmIds,
+        if (_hasLeaderField) 'teamLeaderId': _leaderId ?? '',
         if (ApiService.can('employee.attendance_exempt')) 'attendanceExempt': _noAttendance,
         'workStart': _noAttendance || _workStart == null ? '' : _hhmm(_workStart!),
         'workEnd': _noAttendance || _workEnd == null ? '' : _hhmm(_workEnd!),
@@ -349,7 +359,7 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
         'salary': _salaryController.text.trim(),
         'joinDate': _joinDateController.text.trim(),
         'accounting': _selectedAccounting,
-        'managedBy': _selectedManagedBy,
+        'managedBy': _selectedManagedBy ?? '',
         'foremanId': _foremanIdController.text.trim(),
         'startSalary': _startSalaryController.text.trim(),
         'increase': _increaseController.text.trim(),
@@ -460,6 +470,8 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
   }
 
   // دالة لتحضير قائمة أسماء المدراء بدون تكرارات
+  bool get _hasLeaderField => !['team_leader', 'owner'].contains(_employeeData['positionKey']);
+
   List<String> _getOwnerNames() {
     Set<String> uniqueNames = {};
     List<String> names = [];
@@ -731,6 +743,20 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                               isDark: isDark,
                             ),
 
+                            if (!_isEditing && !isViewingOwner && '${_employeeData['id'] ?? ''}'.isNotEmpty)
+                              EmployeeCareerBox(
+                                isDark: isDark,
+                                employeeId: '${_employeeData['id']}',
+                                name: '${_employeeData['name'] ?? ''}',
+                                positionKey: '${_employeeData['positionKey'] ?? ''}',
+                                canPromote: !isSelf && _isActive,
+                                onPromoted: () => setState(() {
+                                  _employeeData['positionKey'] = 'team_leader';
+                                  _employeeData['position'] = _selectedPosition = 'تيم ليدر';
+                                  _leaderId = null;
+                                }),
+                              ),
+
                             const SizedBox(height: 24),
 
                             // المعلومات الإدارية
@@ -761,24 +787,32 @@ class _EmployeeDetailsPageState extends State<EmployeeDetailsPage> {
                             _buildDropdownField(
                               label: 'المدير المباشر',
                               value: _selectedManagedBy,
-                              items: _getOwnerNames(),
+                              items: [_none, ..._getOwnerNames(), if ((_selectedManagedBy ?? '').isNotEmpty) _selectedManagedBy!],
                               icon: Icons.supervisor_account,
                               isEditable: _isEditing && canToggleEdit,
                               onChanged: (value) {
                                 setState(() {
-                                  _selectedManagedBy = value;
+                                  _selectedManagedBy = value == _none ? null : value;
                                 });
                               },
                               isDark: isDark,
                             ),
-                            _buildDropdownField(
-                              label: 'المدير العام',
-                              value: _selectedGeneralManager,
-                              items: _gmList.map<String>((m) => m['name']?.toString() ?? '').toList(),
-                              icon: Icons.account_tree_rounded,
-                              isEditable: _isEditing && canToggleEdit,
-                              onChanged: (value) => setState(() => _selectedGeneralManager = value),
+                            if (_hasLeaderField)
+                              _buildDropdownField(
+                                label: 'التيم ليدر',
+                                value: _leaderId == null ? null : _leaders.where((x) => x['id'] == _leaderId).map((x) => '${x['name']}').firstOrNull ?? '${_employeeData['teamLeader'] ?? ''}',
+                                items: [_none, for (final x in _leaders) '${x['name']}'],
+                                icon: Icons.groups_rounded,
+                                isEditable: _isEditing && canToggleEdit,
+                                onChanged: (value) => setState(() => _leaderId = value == _none ? null : _idOf(_leaders, value)),
+                                isDark: isDark,
+                              ),
+                            GeneralManagersField(
                               isDark: isDark,
+                              all: _gmList,
+                              ids: _gmIds,
+                              fallback: '${_employeeData['generalManager'] ?? ''}',
+                              onChanged: _isEditing && canToggleEdit ? (v) => setState(() => _gmIds = v) : null,
                             ),
 
                             const SizedBox(height: 24),

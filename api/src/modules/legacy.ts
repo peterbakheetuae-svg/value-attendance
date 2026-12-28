@@ -5,7 +5,7 @@ import { date, imageAttachment, isUuid, num, obj, oneOf, reqStr, str } from '../
 import { actorById, audit, authenticate, can, canOwnerOnly, has, readableIds, requirePerm, notSettled } from '../auth/context.ts';
 import { photoScope, selfieScope } from '../auth/media-scope.ts';
 import { daysBetween, local } from '../lib/time.ts';
-import { generalManagerOf, gmRecipients, holdersOf, notify, suppressedFor } from './notify.ts';
+import { generalManagersOf, gmRecipients, holdersOf, notify, suppressedFor } from './notify.ts';
 import { pushTo } from '../lib/fcm.ts';
 import { ring } from '../lib/bell.ts';
 import { randomUUID } from 'node:crypto';
@@ -89,7 +89,7 @@ export const legacyModule: Module = (r, { db, clock }) => {
         throw new AppError('conflict', 'A request like this is already waiting for approval',
           { reason: 'pending_exists', what: kind === 'advance' ? 'طلب سلفة' : 'طلب مصاريف عمل' });
       }
-      const gmId = await generalManagerOf(q, employeeId);
+      const gms = await generalManagersOf(q, employeeId), gmId = gms.includes(a.id) ? a.id : gms[0] ?? null;
       // recorded on someone's behalf by their own general manager (or an owner): the first stage is already given
       const gmDone = onBehalf && gmStageBy(a, { gm_id: gmId });
       // … and that approval is the final one

@@ -97,7 +97,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
     final can = lm(_meta['can']);
     final manager = can['assign'] == true;
     final tabs = <(String, String)>[
-      ('all', tr('الكل')), if (manager) ('mine', tr('عملائي')), ('today', tr('اليوم')), ('fresh', tr('جديد')), ('cold', tr('مكالمات باردة')),
+      ('all', tr('الكل')), if (manager || _team) ('mine', tr('عملائي')), ('today', tr('اليوم')), ('fresh', tr('جديد')), ('cold', tr('مكالمات باردة')),
       ('delay', tr('متأخر')), ('pending', tr('قيد الانتظار')), if (manager) ('duplicated', tr('مكرر')), if (can['distribute'] == true) ('unassigned', tr('مش متوزع')),
       ('shared', tr('الإحالات')),
     ];
@@ -311,6 +311,9 @@ class _LeadsListPageState extends State<LeadsListPage> {
 
   TextStyle _head(bool isDark) => TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: JphUi.sub(isDark));
 
+  /// a team leader (149): his team's leads with whose each is — no picking, no giving out
+  bool get _team => lm(_meta['can'])['team'] == true;
+
   Widget _headRow(bool isDark, bool manager) => Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: isDark ? Colors.white12 : const Color(0xFFEDEBE8)))),
@@ -319,7 +322,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
           Expanded(flex: 4, child: Text(tr('الاسم'), style: _head(isDark))),
           Expanded(flex: 3, child: Text(tr('المشروع'), style: _head(isDark))),
           Expanded(flex: 3, child: Text(tr('المرحلة'), style: _head(isDark))),
-          if (manager) Expanded(flex: 3, child: Text(tr('مندوب المبيعات'), style: _head(isDark))),
+          if (manager || _team) Expanded(flex: 3, child: Text(tr('مندوب المبيعات'), style: _head(isDark))),
           Expanded(flex: 3, child: Text(tr('المتابعة الجاية'), style: _head(isDark))),
           Expanded(flex: 4, child: Text(tr('أحدث تعليق'), style: _head(isDark))),
         ]),
@@ -368,7 +371,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
             ),
           ),
           Expanded(flex: 3, child: Align(alignment: AlignmentDirectional.centerStart, child: pill('${stageNames[l['stage']] ?? l['stage']}', stageColor('${l['stage']}')))),
-          if (manager)
+          if (manager || _team)
             Expanded(
               flex: 3,
               child: Row(children: [
@@ -409,7 +412,7 @@ class _LeadsListPageState extends State<LeadsListPage> {
                     style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: JphUi.text(isDark))),
                 Text('${l['phone']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: JphUi.sub(isDark))),
                 // the salesman under the phone: the managers and a marketing company see who has the lead without opening it
-                if (manager || lm(_meta['can'])['partner'] == true)
+                if (manager || _team || lm(_meta['can'])['partner'] == true)
                   Text('${tr('السيلز')}: ${lm(l['assignedTo'])['name'] ?? tr('مش متوزع')}', maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: JphUi.sub(isDark))),
               ]),

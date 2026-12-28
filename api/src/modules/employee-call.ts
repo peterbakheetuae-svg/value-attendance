@@ -3,7 +3,7 @@ import { one, type Q } from '../db.ts';
 import { AppError, forbidden, notFound } from '../http/errors.ts';
 import { obj, str, isUuid } from '../http/validate.ts';
 import { adminOfficerSql, audit, authenticate, notSettled } from '../auth/context.ts';
-import { notify, suppressedFor } from './notify.ts';
+import { isGmSql, notify, suppressedFor } from './notify.ts';
 
 /**
  * 2026-12-08 (owner): «ابدأ عملك الآن» is never rung automatically any more. The general manager, the administrative
@@ -22,7 +22,7 @@ export type CallerRole = 'general_manager' | 'admin_officer' | 'sales_manager';
 export async function callerRole(q: Q, callerId: string): Promise<CallerRole | null> {
   const r = await one(q, `
     SELECT c.role_key, ro.base_key, ${adminOfficerSql('c')} AS ao,
-           EXISTS (SELECT 1 FROM employees x WHERE x.general_manager_id = c.id AND x.id <> c.id) AS gm_of_someone
+           EXISTS (SELECT 1 FROM employees x WHERE ${isGmSql('c.id', 'x')} AND x.id <> c.id) AS gm_of_someone
       FROM employees c LEFT JOIN roles ro ON ro.key = COALESCE(c.position_key, c.role_key)
      WHERE c.id = $1 AND c.status = 'active' AND ${notSettled('c')}`, [callerId]);
   if (!r) return null;
@@ -40,7 +40,7 @@ export async function mayCall(q: Q, callerId: string, employeeId: string): Promi
   if (callerId === employeeId) return null;
   const r = await one(q, `
     SELECT c.role_key, ro.base_key, ${adminOfficerSql('c')} AS ao,
-           (t.general_manager_id = c.id) AS my_gm,
+           ${isGmSql('c.id', 't')} AS my_gm,
            (NULLIF(COALESCE(t.sales_manager_id, tm.manager_id), t.id) = c.id) AS my_sm
       FROM employees c
       JOIN employees t ON t.id = $2 AND t.status = 'active' AND ${notSettled('t')}

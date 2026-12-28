@@ -519,12 +519,12 @@ class JphRouter {
           return _ok({'message': 'تم تعديل المواعيد ✅'});
         case 'cash_get':
           final cg = '${p['path'] ?? ''}';
-          if (!const ['/brokerage/', '/campaigns/', '/cash/', '/sales', '/payroll-batches', '/advances', '/finance/', '/insights/', '/payroll/employee/', '/forms/', '/payouts', '/commissions/', '/custody', '/exclusive/', '/marketing-companies', '/marketing/overview', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/dashboard/presence', '/wallet/'].any(cg.startsWith)) return _fail('bad path');
+          if (!const ['/brokerage/', '/campaigns/', '/cash/', '/sales', '/payroll-batches', '/advances', '/finance/', '/insights/', '/payroll/employee/', '/forms/', '/payouts', '/commissions/', '/custody', '/exclusive/', '/marketing-companies', '/marketing/overview', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/dashboard/presence', '/wallet/', '/employees/'].any(cg.startsWith)) return _fail('bad path');
           final cq = ((p['query'] as Map?) ?? const {}).map((k, v) => MapEntry('$k', v == null || '$v'.isEmpty ? null : '$v'));
           return _ok((await _api.get(cg, cq.cast<String, String?>())).cast<String, dynamic>());
         case 'cash_post':
           final cp = '${p['path'] ?? ''}';
-          if (!const ['/brokerage/', '/campaigns/', '/cash/', '/sales', '/payroll-batches', '/advances/', '/payouts/', '/forms/', '/finance/adjustments', '/custody', '/exclusive/', '/marketing-companies', '/commissions/projects', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/wallet/'].any(cp.startsWith)) return _fail('bad path');
+          if (!const ['/brokerage/', '/campaigns/', '/cash/', '/sales', '/payroll-batches', '/advances/', '/payouts/', '/forms/', '/finance/adjustments', '/custody', '/exclusive/', '/marketing-companies', '/commissions/projects', '/company/logo', '/leads', '/tasks', '/deals', '/integrations', '/permissions/', '/partner/', '/closing/', '/wallet/', '/employees/'].any(cp.startsWith)) return _fail('bad path');
           final cr2 = p['method'] == 'delete' && (cp.startsWith('/forms/') || cp.startsWith('/integrations/whatsapp/numbers/'))
               ? await _api.delete(cp)
               : p['method'] == 'patch'
@@ -1508,10 +1508,13 @@ class JphRouter {
       'photo': links['photo:${e['id']}'] ?? '',
       'team': _s(e['team_name'], ''),
       'jobTitle': _s(e['job_title'], ''),
-      'managedBy': _s(e['sales_manager_name'] ?? lf['managedBy'], ''),
+      'managedBy': _s(e['sales_manager_name'], ''),
       'salesManagerId': _s(e['sales_manager_id'], ''),
       'generalManagerId': _s(e['general_manager_id'], ''),
-      'generalManager': _s(e['general_manager_name'], ''),
+      'generalManager': [for (final m in _list(e['general_managers'])) '${m['name']}'].join('، '),
+      'generalManagerIds': [for (final m in _list(e['general_managers'])) '${m['id']}'],
+      'teamLeaderId': _s(e['team_leader_id'], ''),
+      'teamLeader': _s(e['team_leader_name'], ''),
       'attendanceExempt': e['attendance_exempt'] == true,
       'workStart': _s(e['work_start'], ''),
       'workEnd': _s(e['work_end'], ''),
@@ -1561,6 +1564,8 @@ class JphRouter {
       for (final k in const ['legalName', 'gender'])
         if (p.containsKey(k)) k: idOrNull('${p[k] ?? ''}'.trim()),
       if (p.containsKey('salesManagerId')) 'salesManagerId': idOrNull(p['salesManagerId']),
+      if (p.containsKey('teamLeaderId')) 'teamLeaderId': idOrNull(p['teamLeaderId']),
+      if (p['generalManagerIds'] is List) 'generalManagerIds': p['generalManagerIds'],
       if (p.containsKey('generalManagerId')) 'generalManagerId': idOrNull(p['generalManagerId']),
       if (p.containsKey('attendanceExempt') && _has('employee.attendance_exempt')) 'attendanceExempt': p['attendanceExempt'] == true,
       if (p.containsKey('deviceLock') && _has('employee.edit')) 'deviceLock': p['deviceLock'] == true,

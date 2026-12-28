@@ -42,12 +42,15 @@ export function summarize(rows: any[]) {
     belowTarget: status === 'completed' && score !== null && score < 100 };
 }
 
+/** 149: a team leader is measured as a salesperson until his own position gets a set */
+const POSITION_SET = (e: string) => `(s.position_key = COALESCE(${e}.position_key, ${e}.role_key) OR (${e}.position_key = 'team_leader' AND s.position_key = ${e}.role_key
+          AND NOT EXISTS (SELECT 1 FROM kpi_sets own WHERE own.active AND own.scope_type = 'position' AND own.position_key = 'team_leader')))`;
 /** The set that applies to an employee: own employee-scoped set, else their job position's set, else their job title's set. */
 async function activeSetFor(q: Q, employeeId: string) {
   return one(q, `
     SELECT s.* FROM kpi_sets s, employees e
      WHERE e.id = $1 AND s.active AND ((s.scope_type = 'employee' AND s.employee_id = e.id)
-        OR (s.scope_type = 'position' AND s.position_key = COALESCE(e.position_key, e.role_key))
+        OR (s.scope_type = 'position' AND ${POSITION_SET('e')})
         OR (s.scope_type = 'job_title' AND s.job_title = e.job_title))
      ORDER BY CASE s.scope_type WHEN 'employee' THEN 0 WHEN 'position' THEN 1 ELSE 2 END LIMIT 1`, [employeeId]);
 }
@@ -89,7 +92,7 @@ export async function ensurePeriods(q: Q, employeeIds: string[], period: string)
     pick AS (
       SELECT DISTINCT ON (m.id) m.id AS employee_id, s.id AS set_id
         FROM missing m JOIN kpi_sets s ON s.active AND ((s.scope_type = 'employee' AND s.employee_id = m.id)
-          OR (s.scope_type = 'position' AND s.position_key = COALESCE(m.position_key, m.role_key))
+          OR (s.scope_type = 'position' AND ${POSITION_SET('m')})
           OR (s.scope_type = 'job_title' AND s.job_title = m.job_title))
        ORDER BY m.id, CASE s.scope_type WHEN 'employee' THEN 0 WHEN 'position' THEN 1 ELSE 2 END)
     INSERT INTO kpi_results (employee_id, period, set_id, kpi_id, weight_snapshot, target_snapshot)

@@ -245,6 +245,7 @@ class _ProjectsTabState extends State<_ProjectsTab> {
             if (p['totalPct'] != null) _pill('الإجمالي ${JphUi.pct(p['totalPct'])}', Ar.grey),
             _pill('البائع ${JphUi.pct(p['salesPct'])}', Ar.green),
             if (p['managerPct'] != null) _pill('مدير المبيعات ${JphUi.pct(p['managerPct'])}', Ar.accent),
+            if (p['leaderOfSales'] != null) _pill('التيم ليدر ${JphUi.pct(p['leaderOfSales'])} من السيلز', Ar.accent),
             if (p['companyPct'] != null) _pill('الشركة ${JphUi.pct(p['companyPct'])}', Ar.green),
           ]),
           if (p['units'] != null) ...[
@@ -459,6 +460,7 @@ Widget _detailsGrid(bool isDark, Map<String, dynamic> x) {
     ('قيمة الوحدة', JphUi.money(x['unitValue'])),
     ('البائع ${JphUi.pct(x['salesPct'])}', JphUi.money(x['salesAmount'])),
     if (x['managerAmount'] != null) ('مدير المبيعات ${JphUi.pct(x['managerPct'])}', JphUi.money(x['managerAmount'])),
+    if (x['leaderAmount'] != null) ('التيم ليدر ${JphUi.pct(x['leaderPct'])}', JphUi.money(x['leaderAmount'])),
     if (x['companyAmount'] != null) ('الشركة ${JphUi.pct(x['companyPct'])}', JphUi.money(x['companyAmount'])),
     if (x['totalAmount'] != null) ('إجمالي العمولة ${JphUi.pct(x['totalPct'])}', JphUi.money(x['totalAmount'])),
   ];
@@ -513,7 +515,7 @@ class _MineTabState extends State<_MineTab> {
       _reqs = ((r['requests'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
       // entitlements from other people's deals (sales manager share) are listed too
       _ents = ((e['entitlements'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>())
-          .where((x) => x['role'] == 'manager').toList();
+          .where((x) => x['role'] == 'manager' || x['role'] == 'leader').toList();
     });
   }
 
@@ -579,6 +581,7 @@ class _MineTabState extends State<_MineTab> {
                         Text('${x['employeeName']}', style: TextStyle(fontWeight: FontWeight.w900, color: JphUi.text(isDark))),
                         Text('${x['projectName']} — وحدة ${x['unitNo']}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
                         if (x['role'] == 'manager') Text('عمولة مدير مبيعات', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
+                        if (x['role'] == 'leader') Text('عمولة تيم ليدر', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
                         if (x['expectedOn'] != null) Text('التعاقد المتوقع: ${JphUi.date(x['expectedOn'])}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),
                         if (x['payment'] == 'handed') Text(paymentStatus('handed').$1, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: JphUi.ink(isDark, Ar.amber))),
                         if (x['receivedAt'] != null) Text('اتسلمت: ${JphUi.date(x['receivedAt'])}', style: TextStyle(fontSize: 12, color: JphUi.sub(isDark))),

@@ -6,7 +6,7 @@ import { AppError, conflict, forbidden, notFound } from '../http/errors.ts';
 import { isUuid } from '../http/validate.ts';
 import { audit, authenticate, can, has, type Actor } from '../auth/context.ts';
 import { partnerTeamInstalled } from '../auth/partner.ts';
-import { generalManagerOf, holdersOf, notify } from './notify.ts';
+import { generalManagersOf, holdersOf, isGmSql, notify } from './notify.ts';
 import { pinTo } from '../split/outbox.ts';
 
 /**
@@ -15,16 +15,15 @@ import { pinTo } from '../split/outbox.ts';
  * or the owner approves or refuses it. Only approved phones can sign in.
  */
 
-/** Who is asked to approve a new phone: holders of devices.approve + the employee's general manager. */
+/** Who is asked to approve a new phone: holders of devices.approve + the employee's general managers. */
 export async function deviceApprovers(q: Q, employeeId: string): Promise<string[]> {
-  const gm = await generalManagerOf(q, employeeId);
-  return [...new Set([...(await holdersOf(q, 'devices.approve', [employeeId])), ...(gm ? [gm] : [])])];
+  return [...new Set([...(await holdersOf(q, 'devices.approve', [employeeId])), ...await generalManagersOf(q, employeeId)])];
 }
 
 async function canApprove(q: Q, a: Actor, employeeId: string): Promise<boolean> {
   if (a.id === employeeId) return false; // nobody approves his own phone
   if (has(a, 'devices.approve')) return true;
-  return (await generalManagerOf(q, employeeId)) === a.id;
+  return (await generalManagersOf(q, employeeId)).includes(a.id);
 }
 
 const shape = (d: any) => ({
@@ -238,7 +237,7 @@ export const devicesModule: Module = (r, { db }) => {
     const rows = await db.query(`
       SELECT d.*, e.full_name, e.code FROM employee_devices d JOIN employees e ON e.id = d.employee_id
        WHERE d.status = 'pending' AND e.status = 'active' AND e.id <> $1
-         AND ($2::boolean OR e.general_manager_id = $1)
+         AND ($2::boolean OR ${isGmSql('$1')})
        ORDER BY d.requested_at`, [a.id, has(a, 'devices.approve')]);
     return ok({ devices: rows.rows.map((d) => ({ ...shape(d), employeeId: d.employee_id, fullName: d.full_name, code: d.code })) });
   });

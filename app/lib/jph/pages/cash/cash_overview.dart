@@ -476,6 +476,7 @@ class _CashOverviewState extends State<CashOverview> {
       const SizedBox(height: 6),
       _row(isDark, 'السيلز', sp['sales']),
       _row(isDark, 'مدير السيلز', sp['manager']),
+      _row(isDark, 'التيم ليدر', sp['leader'] ?? 0),
       _row(isDark, 'شركات التسويق', sp['marketing']),
       _row(isDark, 'المكتب', sp['office'], color: Ar.green),
       const Divider(),

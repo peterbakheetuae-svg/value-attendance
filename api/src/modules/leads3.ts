@@ -134,7 +134,7 @@ export const leadsStagesDealsModule: Module = (r, { db, clock }) => {
     const now = clock();
     await db.tx(async (q) => {
       const l = await one(q, `SELECT id FROM leads WHERE id = $1`, [req.params.id]);
-      if (!l || !await canSee(q, a, l.id)) throw notFound();
+      if (!l || !await canSee(q, a, l.id, true)) throw notFound();
       await q.query(`INSERT INTO lead_whatsapp (lead_id, direction, body, template_id, by_id, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
         [l.id, direction, body, tid, a.id, now]);
       if (direction === 'out') await q.query(`INSERT INTO lead_logs (lead_id, kind, by_id, created_at) VALUES ($1,'whatsapp',$2,$3)`, [l.id, a.id, now]);
