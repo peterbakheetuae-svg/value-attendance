@@ -50,7 +50,7 @@ dependencies:
   ota_update: ^7.1.0
   open_filex: ^5.0.0
   # reading .xlsx for the leads import (already pulled in by pdf)
-  archive: ^4.0.10
+  archive: ^4.8.3
   # Windows desktop app (VALUNIVO.exe) — Windows-only additions; Android / web builds do not use them:
   # the PC's webcam for «صوّر» / check-in selfie (camera does not include Windows by itself)
   camera_windows: ^0.3.1
