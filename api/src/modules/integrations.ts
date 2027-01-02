@@ -872,7 +872,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
 
   /**
    * The team: the company's members on Value Aqar and the salesmen with accounts of their own who agreed, then any other
-   * account its properties came from — each with our salesman, or the one whose phone is the same (`suggest`).
+   * account linked to one of ours (before the company is linked: every account properties came from) — each with our salesman, or the one whose phone is the same (`suggest`).
    */
   r.get('/integrations/valueaqar/team', async (req) => {
     await setup(req);
@@ -891,7 +891,9 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     });
     const known = new Set(people.map((x) => x.externalId));
     const others = (await vaListings(await vaImportInstalled(db) && await listingsInstalled(db))).agents
-      .filter((x) => !known.has(x.externalId) && x.externalId !== it.company_ref)
+      // once the company is linked its team is known: any other account (a developer, another company) shows only while it is
+      // linked to one of ours, so that can be undone
+      .filter((x) => !known.has(x.externalId) && x.externalId !== it.company_ref && (!key || x.employee))
       .map((x) => ({ ...x, name: x.name || x.employee?.name || x.externalId, kind: 'account', role: null, suggest: null }));
     return ok({ company: key ? { id: it.company_ref, name: it.company_name ?? '' } : null, people: [...people, ...others] });
   });
