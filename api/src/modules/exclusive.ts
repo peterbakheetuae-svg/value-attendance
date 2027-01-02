@@ -369,7 +369,7 @@ function shapeProject(p: any, stats?: any, a?: Actor) {
     // 115: the split as shares of the commission (عند التعاقد in a حصري project, the whole in a تسويق one)
     salesShare: sharesOf(p).sales, managerShare: sharesOf(p).manager, mkCampaignShare: sharesOf(p).mkCampaign, mkPartnerShare: sharesOf(p).mkPartner, leaderOfSales: n(p.leader_of_sales),
     partnerCompanyId: p.partner_company_id ?? null, partnerCompanyName: p.partner_company_name ?? null,
-    createdAt: p.created_at, stats, imageAt: p.image_at ?? null,
+    createdAt: p.created_at, stats, imageAt: p.image_at ?? null, fromAqar: p.from_aqar === true,
   };
 }
 
@@ -402,7 +402,9 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     // 117: an archived project («حذف») is in no list; who sets projects up sees them apart (?archived=1) to restore one;
     // 118: a merged one is in neither
     const archived = req.query.get('archived') === '1' && canSetup(a);
-    const rows = await db.query(`SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
+    const rows = await db.query(`SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name,
+                                         EXISTS (SELECT 1 FROM partner_projects pp WHERE pp.project_id = p.id AND pp.status = 'adopted') AS from_aqar
+                                  FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
                                   LEFT JOIN project_images pi ON pi.project_id = p.id
                                   WHERE ${kindSql.replace(/\bkind\b/g, 'p.kind')} AND p.status ${archived ? `= 'archived'` : `NOT IN ('archived', 'merged')`}
                                   ${canManage(a) ? '' : `AND p.status = 'active'`} ORDER BY p.status = 'active' DESC, p.created_at DESC`);
@@ -640,7 +642,8 @@ export const exclusiveModule: Module = (r, { db, clock }) => {
     const a = await authenticate(db, req);
     if (!canReserve(a) && !canSeeAll(a)) throw forbidden();
     if (!isUuid(req.params.id)) throw notFound();
-    const p = await one(db, `SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
+    const p = await one(db, `SELECT p.*, d.name AS developer_name, pi.updated_at AS image_at, pc.name AS partner_company_name,
+        EXISTS (SELECT 1 FROM partner_projects pp WHERE pp.project_id = p.id AND pp.status = 'adopted') AS from_aqar FROM commission_projects p LEFT JOIN developers d ON d.id = p.developer_id LEFT JOIN marketing_companies pc ON pc.id = p.partner_company_id
                                   LEFT JOIN project_images pi ON pi.project_id = p.id
                               WHERE p.id = $1`, [req.params.id]);
     if (!p) throw notFound();

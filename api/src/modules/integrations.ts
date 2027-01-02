@@ -22,6 +22,9 @@ import { parseCompanyActor } from '../lib/meta-agency.ts';
 import { metaAppSecrets, metaSignatureOk } from '../lib/meta-signature.ts';
 import { atDomain, pinTo } from '../split/outbox.ts';
 import { storeFile, withFile } from '../lib/files.ts';
+import { canOffice } from './cash.ts';
+import { linkPartnerLead } from './partner_leads.ts';
+import { valueAqarCall, valueAqarHook } from '../lib/value-aqar.ts';
 import {
   META_SCOPES, META_SCOPES_INSIGHTS, META_SCOPES_REQUIRED, STATE_ACTION, grantedScopes, insightsGranted, callbackPage, codeExchangeUrl, dialogUrl, graphBase, longLivedUrl, metaFetch, missingScopes,
   metaConnectionState, metaUserHash, newState, nonceHash, oauthConfig, parseSignedRequest, safeMetaError, tokenFrom, tokenIsOurs, verifyState,
@@ -103,8 +106,10 @@ export function vaKindOf(d: Record<string, any>, projectExt = ''): 'project_unit
 export function vaCodeOf(d: Record<string, any>, extId: string) {
   return (pick(d, ['code', 'property_code', 'listing_code', 'ref_code', 'reference', 'ref', 'serial']) || extId).slice(0, 60);
 }
-/** who posted it on Value Aqar (his account there) */
+/** who posted it on Value Aqar: the member of the company's team there, else the account */
 export function vaAgentOf(d: Record<string, any>) {
+  const member = pick(d, ['member_id']).slice(0, 120);
+  if (member) return { id: member, name: pick(d, ['member_name']).slice(0, 120) };
   return {
     id: pick(d, ['agent_id', 'broker_id', 'user_id', 'posted_by', 'created_by', 'account_id', 'profile_id']).slice(0, 120),
     name: pick(d, ['agent_name', 'broker_name', 'posted_by_name', 'user_name', 'account_name']).slice(0, 120),
@@ -269,7 +274,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     const shapeI = (x: any) => ({ source: x.source, active: x.active, campaignId: x.campaign_id, keyHint: x.key_hint, hasKey: !!x.key_hash,
       hasToken: !!x.access_token, verifyToken: x.source === 'meta' ? x.verify_token : undefined, lastAt: iso(x.last_at), lastError: x.last_error });
     return ok({
-      valueaqar: shapeI(va), meta: shapeI(meta),
+      valueaqar: { ...shapeI(va), company: va.access_token && va.company_ref ? va.company_name ?? '' : null }, meta: shapeI(meta),
       metaPages: (await db.query(`SELECT page_id, name, subscribed, last_error, added_at FROM meta_pages ORDER BY added_at`)).rows
         .map((p) => ({ id: p.page_id, name: p.name, subscribed: p.subscribed, lastError: p.last_error, addedAt: iso(p.added_at) })),
       campaigns: campaigns.rows.map((c) => ({ id: c.id, name: c.name, metaFormId: c.meta_form_id, mode: c.assign_mode,
@@ -353,7 +358,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
    * `actor` null: the automatic import (the audit says so). Photos only on the first import, until `deadline`.
    */
   async function importListing(ext: string, kind: 'resale' | 'rental', d: Record<string, any>, given: Record<string, any>,
-    actor: string | null, by: string, deadline = Infinity) {
+    actor: string | null, by: string, deadline = Infinity, externalBy: string | null = null) {
     const dr = vaListingDraft(d, ext, kind);
     const f = listingFields({
       title: dr.title, address: dr.address, area: dr.area ?? undefined, price: dr.price ?? undefined, finishing: dr.finishing || undefined,
@@ -378,6 +383,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
         INSERT INTO brokerage_listings (kind, title, address, area_m2, price_egp, finishing, description, owner_name, owner_phone, listed_by, external_ref, created_at, updated_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12) RETURNING id`,
         [kind, f.title, f.address, f.area_m2, f.price_egp, f.finishing, f.description ?? '', f.owner_name ?? '', f.owner_phone ?? '', by, ref, now]);
+      if (externalBy) await q.query(`UPDATE brokerage_listings SET external_by = $2 WHERE id = $1`, [l.id, externalBy]);
       await audit(q, actor, actor ? 'integration.listing_import' : 'integration.listing_auto_import', 'brokerage_listing', l.id, undefined, { ref, kind, listedBy: by });
       return { id: l.id, duplicate: false, updated: false };
     });
@@ -394,42 +400,40 @@ export const integrationsModule: Module = (r, { db, clock }) => {
   }
 
   /**
-   * Owner 2026-12-14: a resale / rental property posted on Value Aqar by an account linked to an ACTIVE salesperson comes
-   * in by itself, listed under him; any other (no linked account, or Value Aqar does not say resale / rental) waits for a
-   * person in «العقارات الواردة». Runs when a property arrives and when an account is linked; stops at `deadline` (the
+   * Owner 2027-01-02: every resale / rental property of Value Aqar comes in by itself — under the ACTIVE salesperson its
+   * account is linked to, else in the name of whoever posted it there (external_by; a manager only holds the row). One that
+   * Value Aqar does not say is resale / rental, or that misses a field we need, waits for a person in «العقارات الواردة». Runs when a property arrives and when an account is linked; stops at `deadline` (the
    * rest comes in on the next one). Returns how many came in.
    */
   async function autoImport(deadline: number, onlyExt?: string): Promise<number> {
     if (!(await vaImportInstalled(db)) || !(await listingsInstalled(db))) return 0;
     const links = new Map((await db.query(`SELECT k.external_id, k.employee_id FROM partner_agent_links k JOIN employees e ON e.id = k.employee_id
         WHERE k.source = 'valueaqar' AND k.employee_id IS NOT NULL AND e.status = 'active'`)).rows.map((k) => [String(k.external_id), String(k.employee_id)]));
-    if (!links.size) return 0;
     const rows = (await db.query(`SELECT u.external_id, u.data FROM partner_units u
         WHERE u.source = 'valueaqar' AND NOT u.deleted AND u.external_project_id = '' ${onlyExt ? 'AND u.external_id = $1' : ''}
           AND NOT EXISTS (SELECT 1 FROM brokerage_listings l WHERE l.external_ref = 'valueaqar:' || u.external_id)
         ORDER BY u.updated_at LIMIT 200`, onlyExt ? [onlyExt] : [])).rows;
     let n = 0;
+    const holder = rows.length && await hasColumn(db, 'brokerage_listings', 'external_by') ? (await holdersOf(db, 'brokerage.view_all'))[0] ?? null : null;
     for (const u of rows) {
       if (Date.now() > deadline) break;
       const d = u.data ?? {};
-      const kind = vaKindOf(d);
-      const by = links.get(vaAgentOf(d).id);
+      const kind = vaKindOf(d), ag = vaAgentOf(d);
+      const by = links.get(ag.id) ?? holder;
       if ((kind !== 'resale' && kind !== 'rental') || !by) continue;
-      try { if ((await importListing(String(u.external_id), kind, d, {}, null, by, deadline)).status === 201) n++; }
+      try { if ((await importListing(String(u.external_id), kind, d, {}, null, by, deadline, links.has(ag.id) ? null : ag.name || 'فاليو عقار')).status === 201) n++; }
       catch (e: any) { console.error(`[valueaqar] auto import ${u.external_id}: ${e?.code ?? e?.message ?? e}`); }   // stays for a person
     }
     return n;
   }
 
-  /** a salesperson ↔ his Value Aqar account (employeeId null: unlink). One account per person, one person per account. */
-  r.put('/integrations/valueaqar/agents', async (req) => {
-    const a = await admin(req);
-    if (!canSetup(a)) throw forbidden('ربط الحسابات للإدارة بس');
-    await needVaImport(db);
-    const b = obj(req.body);
-    const ext = str(b, 'externalId', { min: 1, max: 120 })!.trim();
-    const emp = b.employeeId == null || b.employeeId === '' ? null : String(b.employeeId);
-    if (emp && (!isUuid(emp) || !(await one(db, `SELECT 1 FROM employees WHERE id = $1 AND status = 'active'`, [emp])))) throw invalid('اختار موظف شغال', { field: 'employeeId' });
+  const activeEmployee = async (id: unknown): Promise<string | null> => {
+    if (id == null || id === '') return null;
+    if (!isUuid(String(id)) || !(await one(db, `SELECT 1 FROM employees WHERE id = $1 AND status = 'active'`, [String(id)]))) throw invalid('اختار موظف شغال', { field: 'employeeId' });
+    return String(id);
+  };
+  /** returns how many of his waiting properties came in */
+  async function linkAgent(a: any, ext: string, emp: string | null): Promise<number> {
     await db.tx(async (q) => {
       // unlinking clears the person (no DELETE for the runtime role); the person's earlier account (if any) is let go
       if (emp) await q.query(`UPDATE partner_agent_links SET employee_id = NULL, linked_by = $2, linked_at = $3 WHERE source = 'valueaqar' AND employee_id = $1 AND external_id <> $4`,
@@ -439,9 +443,27 @@ export const integrationsModule: Module = (r, { db, clock }) => {
         [ext, emp, a.id, clock()]);
       await audit(q, a.id, 'integration.agent_link', 'employee', emp, undefined, { source: 'valueaqar', externalId: ext, unlink: !emp });
     });
+    // his properties that came in before he was linked are his now; one somebody is selling stays as it is
+    if (emp && await hasColumn(db, 'brokerage_listings', 'external_by')) {
+      await db.query(`UPDATE brokerage_listings l SET listed_by = $2, external_by = NULL FROM partner_units u
+          WHERE l.external_by IS NOT NULL AND l.status = 'available' AND l.external_ref = 'valueaqar:' || u.external_id AND u.source = 'valueaqar'
+            AND COALESCE(u.data->>'member_id', u.data->>'agent_id', u.data->>'broker_id') = $1`, [ext, emp]);
+    }
     // his properties waiting in «العقارات الواردة» come in now (what does not fit in the time comes with the next arrival)
-    const imported = emp ? await autoImport(Date.now() + 15_000).catch(() => 0) : 0;
-    return ok({ ok: true, imported });
+    return emp ? autoImport(Date.now() + 15_000).catch(() => 0) : 0;
+  }
+  /** a salesperson ↔ his Value Aqar account (employeeId null: unlink). One account per person, one person per account. */
+  r.put('/integrations/valueaqar/agents', async (req) => {
+    const a = await admin(req);
+    if (!canSetup(a)) throw forbidden('ربط الحسابات للإدارة بس');
+    await needVaImport(db);
+    const b = obj(req.body);
+    const ext = str(b, 'externalId', { min: 1, max: 120 })!.trim();
+    const emp = await activeEmployee(b.employeeId);
+    // one with an account of his own leaves the company there too, first: after it, nothing of his is sent here
+    const key = emp || !isUuid(ext) ? null : unseal((await ensure('valueaqar')).access_token);
+    if (key) await valueAqarCall('valunivo_person_unlink', { _key: key, _account: ext });
+    return ok({ ok: true, imported: await linkAgent(a, ext, emp) });
   });
 
   /** the Meta campaigns the saved token reaches (its ad accounts) — to pick which ones come in */
@@ -796,12 +818,126 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     return ok({ sentTo: await sendActionCode(atDomain(db, 'crm'), a, 'meta_verify_token', 'Verify token جديد لـ Meta') });
   });
 
+  /** the key Value Aqar sends with: the one in force, or for a few minutes the other one while a new link takes over */
+  const vaKeyOk = (it: any, key: string) => !!key && ((!!it.key_hash && sha(key) === it.key_hash)
+    || (!!it.alt_key_hash && new Date(it.alt_key_until).getTime() > clock().getTime() && sha(key) === it.alt_key_hash));
+  const setup = async (req: Req) => {
+    const a = await admin(req);
+    if (!canSetup(a)) throw forbidden('ربط فاليو عقار للإدارة بس');
+    if (!(await hasColumn(db, 'integrations', 'company_ref'))) throw new AppError('service_unavailable', 'الربط ده لسه مش متفعل');
+    return a;
+  };
+  const phoneOf = (b: Record<string, unknown>) => {
+    const phone = str(b, 'phone', { min: 7, max: 25 })!.trim();
+    if (phoneNorm(phone).length < 10) throw invalid('اكتب رقم الموبايل صح', { field: 'phone' });
+    return phone;
+  };
+  const codeOf = (b: Record<string, unknown>) => {
+    const code = str(b, 'code', { min: 1, max: 20 })!.replace(/\D/g, '');
+    if (code.length !== 6) throw invalid('الكود 6 أرقام', { field: 'code' });
+    return code;
+  };
+  const badCode = () => invalid('الكود غلط أو وقته خلص', { field: 'code' });
+  /** the company's own key, kept (sealed) since it linked its account; without it Value Aqar can't be asked about the team */
+  const vaKey = async () => {
+    const k = unseal((await ensure('valueaqar')).access_token);
+    if (!k) throw invalid('اربط حساب الشركة على فاليو عقار الأول');
+    return k;
+  };
+
+  /** 150: the company's account on Value Aqar — a code goes to that account's notifications there … */
+  r.post('/integrations/valueaqar/connect', async (req) => {
+    await setup(req);
+    const out = await valueAqarCall('valunivo_connect_start', { _phone: phoneOf(obj(req.body)), _url: valueAqarHook() });
+    return ok({ company: String(out.company ?? '') });
+  });
+  /** … and typed here it links the two with a key of their own. Both keys work while the new one takes over. */
+  r.post('/integrations/valueaqar/connect/confirm', async (req) => {
+    const a = await setup(req);
+    const b = obj(req.body);
+    const phone = phoneOf(b), code = codeOf(b);
+    const was = await ensure('valueaqar');
+    const key = `va_${randomBytes(24).toString('base64url')}`;
+    const until = new Date(clock().getTime() + 10 * 60_000);
+    // known here before Value Aqar starts using it
+    await db.query(`UPDATE integrations SET alt_key_hash = $1, alt_key_until = $2 WHERE source = 'valueaqar'`, [sha(key), until]);
+    const out = await valueAqarCall('valunivo_connect_finish', { _phone: phone, _code: code, _url: valueAqarHook(), _key: key });
+    if (out.ok !== true) throw badCode();
+    await db.query(`UPDATE integrations SET key_hash = $1, key_hint = $2, access_token = $3, company_ref = $4, company_name = $5, active = true, last_error = '',
+        alt_key_hash = $6, alt_key_until = $7, updated_by = $8, updated_at = $9 WHERE source = 'valueaqar'`,
+      [sha(key), `…${key.slice(-4)}`, seal(key), String(out.id), String(out.company ?? '').slice(0, 160), was.key_hash, until, a.id, clock()]);
+    await audit(db, a.id, 'integration.company_link', 'integration', null, undefined, { source: 'valueaqar', company: out.company });
+    return ok({ company: String(out.company ?? '') });
+  });
+
+  /**
+   * The team: the company's members on Value Aqar and the salesmen with accounts of their own who agreed, then any other
+   * account its properties came from — each with our salesman, or the one whose phone is the same (`suggest`).
+   */
+  r.get('/integrations/valueaqar/team', async (req) => {
+    await setup(req);
+    const it = await ensure('valueaqar');
+    const key = unseal(it.access_token);
+    const team = key ? await valueAqarCall('valunivo_team', { _key: key }) : { people: [] };
+    const links = new Map((await db.query(`SELECT k.external_id, k.employee_id, e.full_name FROM partner_agent_links k JOIN employees e ON e.id = k.employee_id
+        WHERE k.source = 'valueaqar'`)).rows.map((k) => [String(k.external_id), { id: k.employee_id, name: k.full_name }]));
+    const taken = new Set([...links.values()].map((e) => e.id));
+    const staff = (await db.query(`SELECT id, full_name, phone FROM employees WHERE status = 'active'`)).rows;
+    const last10 = (v: unknown) => phoneNorm(v).slice(-10);
+    const people = ((team.people ?? []) as any[]).map((x) => {
+      const same = last10(x.phone).length === 10 ? staff.filter((e) => last10(e.phone) === last10(x.phone) && !taken.has(e.id)) : [];
+      return { externalId: String(x.id), name: String(x.name ?? ''), kind: x.kind === 'member' ? 'member' : 'account', role: x.role ?? null, properties: Number(x.properties ?? 0),
+        employee: links.get(String(x.id)) ?? null, suggest: !links.has(String(x.id)) && same.length === 1 ? { id: same[0].id, name: same[0].full_name } : null };
+    });
+    const known = new Set(people.map((x) => x.externalId));
+    const others = (await vaListings(await vaImportInstalled(db) && await listingsInstalled(db))).agents
+      .filter((x) => !known.has(x.externalId) && x.externalId !== it.company_ref)
+      .map((x) => ({ ...x, name: x.name || x.employee?.name || x.externalId, kind: 'account', role: null, suggest: null }));
+    return ok({ company: key ? { id: it.company_ref, name: it.company_name ?? '' } : null, people: [...people, ...others] });
+  });
+
+  /** the changes of every company waiting for Value Aqar's administration: shown by its own company's VALUNIVO, to المالك / المدير العام */
+  r.get('/integrations/valueaqar/approvals', async (req) => {
+    const a = await setup(req);
+    const key = unseal((await ensure('valueaqar')).access_token);
+    if (!key || !canOffice(a)) return ok({ admin: false, items: [] });
+    const out = await valueAqarCall('valunivo_approvals', { _key: key });
+    return ok({ admin: out.admin === true, items: out.items ?? [] });
+  });
+  r.post('/integrations/valueaqar/approvals/:id', async (req) => {
+    const a = await setup(req);
+    if (!canOffice(a)) throw forbidden('الموافقة للمالك / المدير العام بس');
+    const id = Number(req.params.id), yes = obj(req.body).ok;
+    if (!Number.isSafeInteger(id) || id < 1) throw notFound();
+    if (typeof yes !== 'boolean') throw invalid('وافق أو ارفض', { field: 'ok' });
+    await valueAqarCall('valunivo_decide', { _key: await vaKey(), _id: id, _ok: yes, _by: a.fullName });
+    await audit(db, a.id, yes ? 'integration.va_approve' : 'integration.va_reject', 'integration', null, undefined, { source: 'valueaqar', id });
+    return ok({ ok: true });
+  });
+
+  /** a salesman with an account of his own: he agrees by the code sent to him … */
+  r.post('/integrations/valueaqar/people', async (req) => {
+    await setup(req);
+    const out = await valueAqarCall('valunivo_person_start', { _key: await vaKey(), _phone: phoneOf(obj(req.body)) });
+    return ok({ name: String(out.name ?? '') });
+  });
+  /** … and his account is linked to our salesman */
+  r.post('/integrations/valueaqar/people/confirm', async (req) => {
+    const a = await setup(req);
+    const b = obj(req.body);
+    const phone = phoneOf(b), code = codeOf(b), emp = await activeEmployee(b.employeeId);
+    if (!emp) throw invalid('اختار السيلز', { field: 'employeeId' });
+    const out = await valueAqarCall('valunivo_person_finish', { _key: await vaKey(), _phone: phone, _code: code });
+    if (out.ok !== true) throw badCode();
+    return ok({ name: String(out.name ?? ''), imported: await linkAgent(a, String(out.id), emp) });
+  });
+
   /** a new key for Value Aqar — shown this once; the old one stops */
   r.post('/integrations/valueaqar/key', async (req) => {
     const a = await admin(req);
     await ensure('valueaqar');
     const key = `va_${randomBytes(24).toString('base64url')}`;
-    await db.query(`UPDATE integrations SET key_hash = $1, key_hint = $2, updated_by = $3, updated_at = $4 WHERE source = 'valueaqar'`,
+    await db.query(`UPDATE integrations SET key_hash = $1, key_hint = $2, access_token = NULL, updated_by = $3, updated_at = $4 WHERE source = 'valueaqar'`,
       [sha(key), `…${key.slice(-4)}`, a.id, clock()]);
     await audit(db, a.id, 'integration.key', 'integration', null, undefined, { source: 'valueaqar' });
     return ok({ key });
@@ -1205,7 +1341,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
       return { ...none, ad: u ? await byAccount(vaAgentOf(u.data ?? {}).id) : null };
     }
     if (pick(rec, ['kind']) !== 'request' || /رسالة واتساب/.test(text)) return none;
-    const own = await byAccount(pick(rec, ['broker_id']));
+    const own = await byAccount(pick(rec, ['member_id'])) ?? await byAccount(pick(rec, ['broker_id']));
     if (own) return { ...none, own };
     const phone = phoneNorm(pick(rec, PHONE)).slice(-10);
     if (phone.length < 10) return none;
@@ -1284,7 +1420,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     // meanwhile rang, and the next polls (every 30 minutes at night) read it
     if (nightOff(clock()) && !rangWithin(bell, clock(), 45)) return ok({ changes: [], more: false });
     const it = await row('valueaqar');
-    if (!it?.key_hash || !key || sha(key) !== it.key_hash) throw new AppError('unauthenticated', 'Wrong key');
+    if (!it || !vaKeyOk(it, key)) throw new AppError('unauthenticated', 'Wrong key');
     if (!it.active || !(await vaTwoWayInstalled(db))) return ok({ changes: [], more: false });
     const limit = Math.min(500, Math.max(1, Math.floor(Number(req.query.get('limit') ?? 200)) || 200));
     const rows = (await db.query(`SELECT id, ref, kind, state, data, at FROM partner_changes WHERE source = 'valueaqar' AND id > $1 ORDER BY id LIMIT $2`,
@@ -1297,7 +1433,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
   r.post('/public/hooks/valueaqar', async (req) => {
     const key = String(req.headers['x-value-key'] ?? '').trim() || String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim();
     const it = await row('valueaqar');
-    if (!it?.key_hash || !key || sha(key) !== it.key_hash) throw new AppError('unauthenticated', 'Wrong key');
+    if (!it || !vaKeyOk(it, key)) throw new AppError('unauthenticated', 'Wrong key');
     if (!it.active) return ok({ ok: true, skipped: 'off' });
     const b = obj(req.body);
     const type = String(b.type ?? 'INSERT').toUpperCase();
@@ -1307,7 +1443,16 @@ export const integrationsModule: Module = (r, { db, clock }) => {
     const extId = String(rec.id ?? rec.uuid ?? rec.external_id ?? '').slice(0, 80);
     try {
       let result: Record<string, unknown> = {};
-      if (/^wa_messages$|whatsapp/.test(table)) {
+      if (table === 'valunivo_approval') {
+        // a change waits for a decision (told to Value Aqar's own company), or one of ours was decided
+        const label = pick(rec, ['label']).slice(0, 120), company = pick(rec, ['company']), event = pick(rec, ['event']);
+        const title = event === 'waiting' ? `تعديل مستني موافقتك: ${label}` : event === 'approved' ? `اتوافق على تعديلك: ${label}` : `اترفض تعديلك: ${label}`;
+        const body = event === 'waiting' ? `من ${company || 'شركة'} — الربط ← فاليو عقار ← الموافقات` : event === 'approved' ? 'ظهر على فاليو عقار' : 'فاليو عقار فضل زي ما هو';
+        for (const to of await holdersOf(db, 'cash.office')) {
+          await db.tx((q) => notify(q, { to, type: 'valueaqar_approval', title, body, entity: 'integration', dedupeKey: `va:approval:${event}:${label}:${Math.floor(now.getTime() / 60_000)}` }));
+        }
+        result = { approval: event };
+      } else if (/^wa_messages$|whatsapp/.test(table)) {
         // a WhatsApp message of Value Aqar's business number → the client's lead, «واتساب» tab (a new client: a new lead)
         if (type !== 'INSERT') return ok({ ok: true, skipped: type.toLowerCase() });
         const body = String(rec.body ?? rec.text ?? '').trim().slice(0, 4000);
@@ -1348,6 +1493,12 @@ export const integrationsModule: Module = (r, { db, clock }) => {
         });
       } else if (/inquir|lead|request|contact|message/.test(table) || (!table && pick(rec, PHONE))) {
         if (type !== 'INSERT') {   // a lead is sent once, when it is made; a request is also told when it changes
+          if (type === 'UPDATE' && pick(rec, ['kind']) === 'known') {
+            // one sent before its number was kept here (150): the client's lead learns it
+            const known = isUuid(extId) ? await findDuplicate(db, [pick(rec, PHONE)]) : null;
+            if (known) await db.tx((q) => linkPartnerLead(q, known.id, extId));
+            return ok({ ok: true, known: !!known });
+          }
           if (pick(rec, ['kind']) !== 'request') return ok({ ok: true, skipped: type.toLowerCase() });
           return ok({ ok: true, ...await db.tx((q) => vaRequestChanged(q, rec, type === 'DELETE', now)) });
         }
@@ -1378,11 +1529,13 @@ export const integrationsModule: Module = (r, { db, clock }) => {
             if (to) await giveWaiting(q, dup, to, now);
             await vaRequest(q, dup.id, rec, now, false, own);
             await vaOffer(q, dup.id, rec);
+            if (isUuid(extId)) await linkPartnerLead(q, dup.id, extId);
             return again;
           }
           const lead = await deliverLead(q, x, to ? 'one' : (rule?.mode ?? 'online') as RouteMode, to ? [to] : rule?.assignees ?? [], now, 'فاليو عقار', ad && to ? 'سأل على إعلانك' : pname || rule?.label || '');
           await vaRequest(q, lead.id, rec, now, false, own);
           await vaOffer(q, lead.id, rec);
+          if (isUuid(extId)) await linkPartnerLead(q, lead.id, extId);
           const l = await one(q, `SELECT l.*, e.full_name AS assigned_name FROM leads l LEFT JOIN employees e ON e.id = l.assigned_to WHERE l.id = $1`, [lead.id]);
           await tellManagers(q, l, `ليد جديد من فاليو عقار: ${l.full_name}`, now, `va:new:${l.id}`);
           return { lead: l.id, duplicate: false };
