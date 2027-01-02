@@ -10,8 +10,13 @@ import { defineCommand } from './commands.ts';
  *     (ex_units, finance) changes the Value Aqar feed (partner_changes) and the inventory row (ex_inventory), both in
  *     realestate. In finance the trigger forwards the unit's row; realestate runs the same logic as 116's
  *     va_deal_changed with it (split_va_deal_apply).
+ *   valueaqar.lead_assigned — 151: who has a lead of Value Aqar (leads, crm) is told in its feed (partner_changes, realestate).
  */
 export const vaUnitDeal = defineCommand<{ unit: Record<string, unknown>; old: Record<string, unknown> | null }>(
   'valueaqar.unit_deal', 'realestate', async (q, { unit, old }) => {
     await q.query(`SELECT split_va_deal_apply($1::jsonb, $2::jsonb)`, [JSON.stringify(unit), old ? JSON.stringify(old) : null]);
   });
+
+export const vaLeadAssigned = defineCommand<{ lead: Record<string, unknown> }>('valueaqar.lead_assigned', 'realestate', async (q, { lead }) => {
+  await q.query(`SELECT va_lead_apply($1::jsonb)`, [JSON.stringify(lead)]);
+});

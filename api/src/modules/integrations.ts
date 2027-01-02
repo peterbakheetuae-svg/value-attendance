@@ -23,7 +23,7 @@ import { metaAppSecrets, metaSignatureOk } from '../lib/meta-signature.ts';
 import { atDomain, pinTo } from '../split/outbox.ts';
 import { storeFile, withFile } from '../lib/files.ts';
 import { canOffice } from './cash.ts';
-import { linkPartnerLead } from './partner_leads.ts';
+import { linkPartnerLead, linkPartnerPhone } from './partner_leads.ts';
 import { valueAqarCall, valueAqarHook } from '../lib/value-aqar.ts';
 import {
   META_SCOPES, META_SCOPES_INSIGHTS, META_SCOPES_REQUIRED, STATE_ACTION, grantedScopes, insightsGranted, callbackPage, codeExchangeUrl, dialogUrl, graphBase, longLivedUrl, metaFetch, missingScopes,
@@ -1480,6 +1480,7 @@ export const integrationsModule: Module = (r, { db, clock }) => {
             lead = await deliverLead(q, x, ad ? 'one' : (rule?.mode ?? 'online') as RouteMode, ad ? [ad] : rule?.assignees ?? [], now, 'واتساب فاليو عقار', ad ? 'سأل على إعلانك' : rule?.label || '');
             lead = await one(q, `SELECT * FROM leads WHERE id = $1`, [lead.id]);
             created = true;
+            await linkPartnerPhone(q, lead.id);
             await tellManagers(q, lead, `ليد جديد من واتساب فاليو عقار: ${lead.full_name}`, now, `va:new:${lead.id}`);
           } else if (ad) await giveWaiting(q, lead, ad, now);
           await q.query(`INSERT INTO lead_whatsapp (lead_id, direction, body, by_id, created_at, external_id, sender) VALUES ($1,$2,$3,NULL,$4,$5,$6)`,

@@ -87,7 +87,7 @@ test('unlinking one tells Value Aqar first; when it does not answer nothing chan
 
 test('a lead of Value Aqar: each action here is told there once, and who has it; nothing when the link is off', async () => {
   const V = '33333333-3333-4333-8333-333333333333', ref = `valueaqar:${V}`;
-  const told = async () => (await h.db.query(`SELECT data FROM partner_changes WHERE kind = 'lead' AND ref = $1 ORDER BY id`, [ref])).rows.map((x) => x.data);
+  const told = async () => (await h.db.query(`SELECT data FROM partner_changes WHERE kind = 'lead' AND NOT data ? 'event' AND ref = $1 ORDER BY id`, [ref])).rows.map((x) => x.data);
   const lead = (await hook(key, 'leads', { id: V, name: 'عميل المزامنة', phone: '01020000009', kind: 'inquiry' })).body.lead;
   assert.deepEqual((await told()).map((x) => [x.first, x.stage, x.sales]), [[true, 'new', 'موظف ١']]);
   const act = (b: unknown) => h.call(c.t.e1, 'POST', `/leads/${lead}/actions`, b);
@@ -97,11 +97,11 @@ test('a lead of Value Aqar: each action here is told there once, and who has it;
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const t = await told();
   assert.deepEqual([t.length, t[1].stage, t[1].by, t[1].comment, t[1].first], [2, 'following', 'موظف ١', 'كلمته وهيرد', undefined]);
-  // given to another: no action is written, the sweep tells it; asking again tells nothing
+  // given to another: told apart (151, valueaqar-lead-assignment.test.ts), never with a stage; asking again tells nothing
   await h.db.query(`UPDATE leads SET assigned_to = $2, updated_at = now() + interval '1 day' WHERE id = $1`, [lead, c.ids.e2]);
   const { pushPartnerLeads } = await import('../src/modules/partner_leads.ts');
   await h.db.tx((q) => pushPartnerLeads(q, null)); await h.db.tx((q) => pushPartnerLeads(q, null));
-  assert.deepEqual((await told()).map((x) => x.sales), ['موظف ١', 'موظف ١', 'موظف ٢']);
+  assert.equal((await told()).length, 2);
   // the same client again: both numbers hear
   const V2 = V.replace(/3/g, '4');
   await hook(key, 'leads', { id: V2, name: 'عميل المزامنة', phone: '01020000009', kind: 'inquiry', details: 'تاني' });
