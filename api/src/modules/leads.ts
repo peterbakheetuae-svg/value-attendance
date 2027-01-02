@@ -1,3 +1,4 @@
+import { movePartnerRefs, pushPartnerLeads } from './partner_leads.ts';
 import { ok, type Module } from '../ctx.ts';
 import { hasColumn, hasTable, one, type Q } from '../db.ts';
 import { docNameSql } from '../lib/doc-name.ts';
@@ -254,7 +255,7 @@ async function availableListings(q: Q): Promise<{ id: string; kind: string; name
   const { listingsInstalled } = await import('./brokerage.ts');
   if (!await listingsInstalled(q)) return [];
   const r = await foreign(q, 'realestate').query(
-    `SELECT id, kind, title, address FROM brokerage_listings WHERE status = 'available' AND kind IN ('resale','rental') ORDER BY created_at DESC LIMIT 500`);
+    `SELECT id, kind, title, address FROM brokerage_listings WHERE status = 'available' AND to_jsonb(brokerage_listings)->>'hidden_at' IS NULL AND kind IN ('resale','rental') ORDER BY created_at DESC LIMIT 500`);
   return r.rows.map((l: any) => ({ id: l.id, kind: l.kind, name: [l.title, l.address].filter((x) => String(x ?? '').trim()).join(' — ') }));
 }
 
@@ -320,6 +321,7 @@ async function mergeLead(q: Q, fromId: string, intoId: string) {
     await q.query(`UPDATE ${t} SET lead_id = $2 WHERE lead_id = $1`, [fromId, intoId]);
   await moveUnitsLead(q, { fromId, intoId });                     // the unit sales are finance (a command)
   await q.query(`UPDATE leads SET duplicate_of = $2 WHERE duplicate_of = $1`, [fromId, intoId]);
+  await movePartnerRefs(q, fromId, intoId);
   await q.query(`UPDATE leads SET updated_at = now() WHERE id = $1`, [intoId]);
   await q.query(`DELETE FROM leads WHERE id = $1`, [fromId]);
 }
@@ -402,6 +404,7 @@ export const introFormSaved = defineCommand<{ leadId: string; formId: string; nu
     [leadId, text, next, byId, now]);
   await q.query(`UPDATE leads SET stage = 'after_meeting', stage_changed_at = $2, next_at = $3, reminded_at = NULL, last_action_at = $2,
       last_action_by = $4, last_comment = $5, updated_at = $2 WHERE id = $1`, [leadId, now, next, byId, text]);
+  await pushPartnerLeads(q, [leadId]);
 });
 
 export const leadsModule: Module = (r, { db, clock }) => {
@@ -660,6 +663,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
           cancel_reason_id = $8, updated_at = $3 WHERE id = $1`,
         [l.id, stage, now, nextAt, a.id, comment.slice(0, 300), answered, reasonId]);
       await pushWanted(q, [l.id]);
+      await pushPartnerLeads(q, [l.id]);
       if (l.assigned_to && l.assigned_to !== a.id) {
         await notify(q, { to: l.assigned_to, type: 'lead_comment', title: `${a.fullName} علّق على عميلك ${l.full_name}`, body: comment.slice(0, 120),
           entity: 'lead', entityId: l.id, dedupeKey: `lead:action:${x.id}` });
@@ -680,6 +684,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       if (!p || p.parent_id || !await canSee(q, a, p.lead_id, true)) throw notFound();
       const x = await one(q, `INSERT INTO lead_actions (lead_id, parent_id, comment, by_id, created_at) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
         [p.lead_id, p.id, comment, a.id, now]);
+      await pushPartnerLeads(q, [p.lead_id]);
       for (const to of new Set([p.by_id, p.assigned_to].filter((v) => v && v !== a.id))) {
         await notify(q, { to, type: 'lead_reply', title: `${a.fullName} ردّ على تعليق — ${p.full_name}`, body: comment.slice(0, 120),
           entity: 'lead', entityId: p.lead_id, dedupeKey: `lead:reply:${x.id}:${to}` });
@@ -844,6 +849,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
       await q.query(`UPDATE leads SET duplicate_of = NULL, updated_at = $2 WHERE id = $1`, [rep.id, now]);
       // the same customer's other records follow the lead that stays: other repeats, reservations, deals
       await q.query(`UPDATE leads SET duplicate_of = $2 WHERE duplicate_of = $1`, [orig.id, rep.id]);
+      await movePartnerRefs(q, orig.id, rep.id);
       await moveUnitsLead(q, { fromId: orig.id, intoId: rep.id });   // the unit sales are finance (a command)
       await q.query(`UPDATE deals SET lead_id = $2 WHERE lead_id = $1`, [orig.id, rep.id]);
       await q.query(`UPDATE tasks SET lead_id = NULL WHERE lead_id = $1`, [orig.id]);
@@ -1737,6 +1743,7 @@ export const leadsModule: Module = (r, { db, clock }) => {
  *  - a task whose time came rings its person
  */
 export async function leadsSweep(q: Q, now: Date) {
+  await pushPartnerLeads(q, null);
   await pushWanted(q, null);   // a request whose lead ended or came back in a way that did not tell Value Aqar at once
   const due = await q.query(`
     SELECT l.id, l.full_name, l.stage, l.assigned_to, l.next_at, st.name_ar AS stage_name, COALESCE(st.alert_minutes, 0) AS alert FROM leads l
@@ -1835,6 +1842,7 @@ const leadUnitEvent = defineCommand<{ unitId: string; event: 'reserved' | 'depos
       last_action_at = $3, last_action_by = COALESCE($5, last_action_by), last_comment = $6, updated_at = $3 WHERE id = $1`,
     [l.id, stage, now, next, byId, text2]);
   await pushWanted(q, [l.id]);
+  await pushPartnerLeads(q, [l.id]);
 });
 
 /** the reservation form asks for a lead: may this person reserve for it? (its salesman / his manager / the distributor) */
