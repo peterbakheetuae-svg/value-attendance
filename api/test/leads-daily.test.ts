@@ -56,6 +56,7 @@ test('the report: the day\'s new leads, the actions, the top salesman; sent once
   assert.match(m.subject, /2 ليد جديد، 3 أكشن، الأول موظف ١/);
   assert.match(m.html, /عميل التقرير ١/); assert.match(m.html, /عميل التقرير ٢/);
   assert.match(m.html, /أكتر سيلز اشتغل النهارده/); assert.match(m.html, /مردش/);
+  assert.ok(!/<th/.test(m.html) && !/max-width:860px/.test(m.html), "cards that fit a phone, no wide table");
   // a second knock (or a late one after midnight) sends nothing more
   assert.equal((await runDailyLeadsReport(h.db, new Date('2026-11-14T21:59:30Z'), { send })).reason, 'already_sent');
   assert.equal((await runDailyLeadsReport(h.db, new Date('2026-11-14T23:30:00Z'), { send })).reason, 'already_sent');

@@ -95,20 +95,30 @@ const arDate = (d: string) => new Intl.DateTimeFormat('ar-EG', { timeZone: 'UTC'
 const stageAr = (s: string) => STAGE_AR[s as Stage] ?? s;
 
 export function dailyLeadsMail(r: DailyLeads, toName: string) {
-  const th = (t: string) => `<th style="padding:8px 10px;background:#1f1f23;color:#ff8a63;font-size:13px;text-align:right;border-bottom:1px solid #333">${t}</th>`;
-  const td = (t: unknown, strong = false) => `<td style="padding:7px 10px;border-bottom:1px solid #26262b;font-size:13px;color:#e8e6e3;text-align:right;${strong ? 'font-weight:700' : ''}">${esc(t)}</td>`;
-  const table = (head: string[], rows: string[][]) => rows.length
-    ? `<table role="presentation" width="100%" style="border-collapse:collapse;margin:6px 0 18px 0"><tr>${head.map(th).join('')}</tr>${rows.map((r) => `<tr>${r.join('')}</tr>`).join('')}</table>`
-    : `<p style="color:#a8a49c;font-size:13px;margin:4px 0 18px 0">مفيش</p>`;
-  const kpi = (label: string, v: number | string) => `<td style="padding:12px;background:#17171a;border:1px solid #2a2a2e;border-radius:12px;text-align:center">
-      <div style="font-size:22px;font-weight:800;color:#ffffff">${esc(v)}</div><div style="font-size:12px;color:#a8a49c">${esc(label)}</div></td>`;
+  // read on a phone most of the time: each person / lead / action is a card of its own that wraps, never a wide table
+  const card = (body: string) => `<table role="presentation" dir="rtl" width="100%" style="border-collapse:separate;margin:0 0 8px 0;background:#17171a;border:1px solid #2a2a2e;border-radius:12px"><tr>
+      <td style="padding:11px 12px;text-align:right;color:#e8e6e3;font-size:14px;line-height:1.6;word-break:break-word">${body}</td></tr></table>`;
+  /** the card's first line: what it is about, and a short word at the other end */
+  const head = (t: string, end: string) => `<table role="presentation" dir="rtl" width="100%" style="border-collapse:collapse"><tr>
+      <td style="text-align:right;font-size:15px;font-weight:700;color:#ffffff">${t}</td><td style="text-align:left;vertical-align:top;white-space:nowrap;padding-right:8px;font-size:13px;color:#a8a49c">${end}</td></tr></table>`;
+  const sub = (t: string) => `<div style="font-size:13px;color:#b8b4ac">${t}</div>`;
+  const tag = (t: string, color = '#ff8a63') => `<span style="color:${color};font-weight:700">${esc(t)}</span>`;
+  const none = `<p style="color:#a8a49c;font-size:14px;margin:4px 0 18px 0">مفيش</p>`;
+  const kpi = (label: string, v: number | string) => `<td width="25%" style="padding:10px 2px;background:#17171a;border:1px solid #2a2a2e;border-radius:12px;text-align:center">
+      <div style="font-size:21px;font-weight:800;color:#ffffff">${esc(v)}</div><div style="font-size:12px;color:#a8a49c">${esc(label)}</div></td>`;
   const h2 = (t: string) => `<h2 style="font-size:16px;color:#ffffff;margin:22px 0 6px 0">${esc(t)}</h2>`;
   const CAP = 200;
-  const leadsRows = r.newLeads.slice(0, CAP).map((l) => [td(l.refNo), td(l.name, true), td(l.phone), td(l.project ?? '—'), td(l.channel ?? '—'),
-    td(l.assigned ?? 'مش متوزع'), td(hm(l.at)), td(l.duplicate ? 'مكرر' : l.kind === 'cold' ? 'بارد' : 'جديد')]);
-  const actionRows = r.actions.slice(0, CAP).map((x) => [td(hm(x.at)), td(x.by, true), td(`${x.lead} (#${x.refNo})`), td(stageAr(x.stage)),
-    td(x.answered === false ? 'مردش' : x.answered === true ? 'رد' : '—'), td(x.comment.length > 140 ? x.comment.slice(0, 140) + '…' : x.comment)]);
-  const peopleRows = r.people.map((p, i) => [td(i + 1), td(p.name, true), td(p.actions), td(p.calls), td(p.whatsapp), td(p.meetings), td(p.deals), td(p.newLeads)]);
+  const leadCards = r.newLeads.slice(0, CAP).map((l) => card(head(`${esc(l.name)} <span style="font-weight:400;color:#a8a49c">#${l.refNo}</span>`, hm(l.at))
+    + `<div><a href="tel:${esc(l.phone.replace(/[^+\d]/g, ''))}" dir="ltr" style="color:#ff8a63;text-decoration:none">${esc(l.phone)}</a></div>`
+    + sub([l.project, l.channel, l.duplicate ? 'مكرر' : l.kind === 'cold' ? 'بارد' : 'جديد'].filter(Boolean).map(esc).join(' · '))
+    + sub(l.assigned ? `مع ${esc(l.assigned)}` : tag('مش متوزع', '#ffb4a6')))).join('');
+  const actionCards = r.actions.slice(0, CAP).map((x) => card(head(esc(x.by), hm(x.at))
+    + sub(`على ${esc(x.lead)} #${x.refNo}`)
+    + `<div>${tag(stageAr(x.stage))}${x.answered == null ? '' : ` · ${x.answered ? 'رد' : 'مردش'}`}</div>`
+    + (x.comment ? `<div>${esc(x.comment.length > 300 ? x.comment.slice(0, 300) + '…' : x.comment)}</div>` : ''))).join('');
+  const did = (p: DailyLeads['people'][number]) => ([[p.actions, 'أكشن'], [p.calls, 'مكالمة'], [p.whatsapp, 'واتساب'], [p.meetings, 'اجتماع'], [p.deals, 'صفقة'], [p.newLeads, 'ليد جديد']] as [number, string][])
+    .filter(([n]) => n > 0).map(([n, t]) => `${n} ${t}`).join(' · ');
+  const peopleCards = r.people.filter((p) => did(p)).map((p, i) => card(head(`${i + 1}. ${esc(p.name)}`, '') + sub(did(p)))).join('');
   const idle = r.people.filter((p) => p.actions + p.calls + p.whatsapp === 0).map((p) => p.name);
   const more = (n: number) => n > CAP ? `<p style="color:#a8a49c;font-size:12px">… و${n - CAP} كمان — كلهم في لوحة السيلز</p>` : '';
   const topLine = r.top
@@ -122,22 +132,22 @@ export function dailyLeadsMail(r: DailyLeads, toName: string) {
 <title>تقرير الليدز اليومي - VALUNIVO</title></head>
 <body style="margin:0;padding:0;background:#09090b;color:#ffffff;direction:rtl;font-family:'Cairo','Segoe UI',Tahoma,Arial,sans-serif">
 <div style="display:none;max-height:0;overflow:hidden">${esc(`${r.newLeads.length} ليد جديد · ${r.actions.length} أكشن${r.top ? ` · الأول ${r.top.name}` : ''}`)}</div>
-<table role="presentation" width="100%" style="background:#09090b"><tr><td align="center" style="padding:20px 10px">
-<table role="presentation" width="100%" style="max-width:860px;background:#111113;border:1px solid #232326;border-radius:18px"><tr><td style="padding:24px 22px">
+<table role="presentation" dir="rtl" width="100%" style="background:#09090b"><tr><td align="center" style="padding:10px 4px">
+<table role="presentation" dir="rtl" width="100%" style="max-width:600px;background:#111113;border:1px solid #232326;border-radius:16px"><tr><td style="padding:18px 12px;text-align:right;font-family:'Cairo','Segoe UI',Tahoma,Arial,sans-serif">
   <div style="font-size:13px;color:#ff8a63;font-weight:700">VALUNIVO</div>
   <h1 style="font-size:22px;margin:4px 0 2px 0;color:#ffffff">تقرير الليدز اليومي</h1>
   <div style="font-size:13px;color:#a8a49c">${esc(arDate(r.date))} — أهلاً ${esc(toName || '')}</div>
-  <table role="presentation" width="100%" style="margin-top:16px;border-collapse:separate;border-spacing:6px"><tr>
+  <table role="presentation" width="100%" dir="rtl" style="margin-top:14px;border-collapse:separate;border-spacing:4px"><tr>
     ${kpi('ليد جديد', r.newLeads.length)}${kpi('أكشن', r.actions.length)}${kpi('مكالمة', r.calls)}${kpi('واتساب', r.whatsapp)}
   </tr></table>
   ${topLine}
   ${h2('شغل السيلز النهارده')}
-  ${table(['#', 'السيلز', 'أكشنز', 'مكالمات', 'واتساب', 'اجتماعات', 'صفقات', 'ليدز جديدة'], peopleRows)}
-  ${idle.length ? `<p style="color:#ffb4a6;font-size:13px;margin:-8px 0 16px 0">ماسجلوش أي شغل النهارده: ${esc(idle.join('، '))}</p>` : ''}
+  ${peopleCards || none}
+  ${idle.length ? `<p style="color:#ffb4a6;font-size:13px;margin:4px 0 16px 0">ماسجلوش أي شغل النهارده: ${esc(idle.join('، '))}</p>` : ''}
   ${h2(`الليدز الجديدة (${r.newLeads.length})`)}
-  ${table(['رقم', 'الاسم', 'الموبايل', 'المشروع', 'القناة', 'السيلز', 'الساعة', 'النوع'], leadsRows)}${more(r.newLeads.length)}
+  ${leadCards || none}${more(r.newLeads.length)}
   ${h2(`الأكشنز (${r.actions.length})`)}
-  ${table(['الساعة', 'السيلز', 'العميل', 'المرحلة', 'الرد', 'التعليق'], actionRows)}${more(r.actions.length)}
+  ${actionCards || none}${more(r.actions.length)}
   <p style="color:#6f6b64;font-size:11px;margin-top:22px">بيتبعت تلقائي كل يوم الساعة 11:59 مساءً بتوقيت القاهرة للمدير العام والمسؤول الإداري.</p>
 </td></tr></table></td></tr></table></body></html>`;
   const text = [`تقرير الليدز اليومي — ${r.date}`, `ليدز جديدة: ${r.newLeads.length} · أكشنز: ${r.actions.length} · مكالمات: ${r.calls} · واتساب: ${r.whatsapp}`,
