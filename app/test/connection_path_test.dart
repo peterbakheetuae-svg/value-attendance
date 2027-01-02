@@ -79,11 +79,11 @@ void main() {
     testWidgets('the three connections at $w: nothing overflows, each on its own', (t) async {
       await open(t, w);
       expect(find.text('حساب فيسبوك'), findsOneWidget);
-      expect(find.text('حساب فاليو عقار'), findsNothing);
+      expect(find.text('حساب الشركة على فاليو عقار'), findsNothing);
       await tap(t, 'متقدم');
       expect(find.text('Meta للشركات'), findsOneWidget);
       await tap(t, 'فاليو عقار');
-      expect(find.text('حساب فاليو عقار'), findsOneWidget);
+      expect(find.text('حساب الشركة على فاليو عقار'), findsOneWidget);
       expect(find.text('Meta للشركات'), findsNothing, reason: 'متقدم closes with the section');
       await tap(t, 'متقدم');
       await tap(t, 'واتساب');
@@ -137,7 +137,7 @@ void main() {
     expect(find.text('استيراد'), findsNothing);
     await tap(t, 'عقارات جديدة مستنية الاستيراد: 1');
     expect(find.text('استيراد'), findsOneWidget);
-    await tap(t, 'حسابات السيلز على فاليو عقار: 2');
+    await tap(t, 'فريق السيلز: 1 مربوط من 2');
     expect(find.text('استيراد'), findsNothing, reason: 'one list at a time');
     expect(find.text('حساب مربوط'), findsOneWidget);
     await tap(t, 'توزيع الليدز');

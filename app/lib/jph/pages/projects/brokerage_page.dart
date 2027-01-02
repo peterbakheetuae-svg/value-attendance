@@ -81,6 +81,7 @@ const _types = ['شقة', 'محل', 'فيلا', 'دوبلكس', 'مكتب', 'ع�
       'pending' => ('عليه ${resale ? 'بيع' : 'إيجار'} — مستني استلام العمولة', Colors.orange),
       'sold' => (resale ? 'اتباع' : 'اتأجر', Colors.green),
       'withdrawn' => ('اتشال من العرض', Colors.grey),
+      'hidden' => ('مش شغالين عليه', Colors.grey),
       _ => ('متاح', Glass.blue),
     };
 
@@ -549,7 +550,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
         if (_listingsOn) _get('/brokerage/listings', {'kind': widget.kind}),
       ]);
       _deals = _rows(r[0]['deals']);
-      _listings = _listingsOn ? _rows(r[1]['listings']) : [];
+      _listings = _listingsOn ? [for (final l in _rows(r[1]['listings'])) l['hidden'] == true ? {...l, 'status': 'hidden'} : l] : [];
       if (_people.isEmpty && (_can['propose'] == true || _can['approve'] == true)) _people = _rows((await _get('/brokerage/people'))['people']);
     }
     if (mounted) setState(() => _loading = false);
@@ -675,7 +676,7 @@ class _BrokeragePageState extends State<BrokeragePage> {
     final q = widget.query.trim();
     final list = _listings.where((l) {
       final st = l['status'];
-      final inTab = _tab == 0 ? (st == 'available' || st == 'pending') : _tab == 3 ? st == 'withdrawn' : st == 'sold';
+      final inTab = _tab == 0 ? (st == 'available' || st == 'pending') : _tab == 3 ? (st == 'withdrawn' || st == 'hidden') : st == 'sold';
       return inTab && (q.isEmpty || [l['title'], l['address'], l['description'], _map(l['listedBy'])['name']].any((v) => '${v ?? ''}'.contains(q)));
     }).toList();
     if (widget.sort == 1) list.sort((a, b) => _n(b['price']).compareTo(_n(a['price'])));
@@ -1052,6 +1053,11 @@ class _BrokeragePageState extends State<BrokeragePage> {
                       _btn(isDark, 'تعديل', Icons.edit_rounded, () => Navigator.pop(ctx, action = 'edit'), outlined: true),
                     if (can['withdraw'] == true)
                       _btn(isDark, 'شيل من العرض', Icons.visibility_off_rounded, () => Navigator.pop(ctx, action = 'withdraw'), outlined: true, color: Colors.red),
+                    // 2027-01-02 (owner): a Value Aqar one the office does not work on is hidden here only
+                    if (can['hide'] == true)
+                      _btn(isDark, 'مش شغالين عليه', Icons.do_not_disturb_on_rounded, () => Navigator.pop(ctx, action = 'hide'), outlined: true),
+                    if (can['unhide'] == true)
+                      _btn(isDark, 'رجّعه عندنا', Icons.visibility_rounded, () => Navigator.pop(ctx, action = 'unhide')),
                     // 2026-12-11 (owner): a listing taken off by mistake comes back (and on Value Aqar too)
                     if (can['restore'] == true)
                       _btn(isDark, 'رجّعه للعرض', Icons.visibility_rounded, () => Navigator.pop(ctx, action = 'restore')),
@@ -1077,6 +1083,10 @@ class _BrokeragePageState extends State<BrokeragePage> {
         await _editListing(isDark, l);
       case 'withdraw':
         final r = await _send('/brokerage/listings/${l['id']}/withdraw', {}, ok: 'اتشال من العرض');
+        if (mounted) JphUi.toast(context, r);
+        _load();
+      case 'hide' || 'unhide':
+        final r = await _send('/brokerage/listings/${l['id']}/hide', {'undo': action == 'unhide'}, ok: action == 'hide' ? 'اختفى من عندنا — زي ما هو على فاليو عقار' : 'رجع عندنا ✅');
         if (mounted) JphUi.toast(context, r);
         _load();
       case 'restore':

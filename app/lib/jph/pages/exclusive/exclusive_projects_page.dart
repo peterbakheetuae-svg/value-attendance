@@ -1364,10 +1364,13 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
               tooltip: txs('المشروع'),
               icon: const Icon(Icons.more_vert_rounded),
               onSelected: (v) => v == 'edit' ? _editProject(isDark, p) : v == 'merge' ? _mergeProject(isDark, p) : _archiveProject(isDark, p),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('تعديل المشروع'))),
-                PopupMenuItem(value: 'merge', child: ListTile(leading: Icon(Icons.merge_type_rounded), title: Text('دمج في مشروع تاني'))),
-                PopupMenuItem(value: 'archive', child: ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('حذف المشروع'))),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('تعديل المشروع'))),
+                const PopupMenuItem(value: 'merge', child: ListTile(leading: Icon(Icons.merge_type_rounded), title: Text('دمج في مشروع تاني'))),
+                // 2027-01-02 (owner): a Value Aqar one is hidden here only
+                PopupMenuItem(value: 'archive', child: p['fromAqar'] == true
+                    ? const ListTile(leading: Icon(Icons.do_not_disturb_on_rounded), title: Text('مش شغالين عليه'))
+                    : const ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('حذف المشروع'))),
               ],
             )
           : null,
@@ -1601,18 +1604,19 @@ class _ExclusiveProjectPageState extends State<ExclusiveProjectPage> {
       builder: (c) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: Text('حذف «${p['name']}»؟'),
-          content: const Text('المشروع هيختفي من كل القوائم والاختيارات ويتنقل لـ«المشاريع ← المؤرشفة»، وتقدر ترجّعه من هناك. '
+          title: Text(p['fromAqar'] == true ? 'مش شغالين على «${p['name']}»؟' : 'حذف «${p['name']}»؟'),
+          content: Text('المشروع هيختفي من كل القوائم والاختيارات ويتنقل لـ«المشاريع ← المؤرشفة»، وتقدر ترجّعه من هناك. '
+              '${p['fromAqar'] == true ? 'هيفضل زي ما هو على فاليو عقار. ' : ''}'
               'المشروع اللي عليه حجوزات (حتى لو اتلغت) أو فلوس مايتحذفش.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('رجوع')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: Ar.red), child: const Text('حذف')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), style: FilledButton.styleFrom(backgroundColor: Ar.red), child: Text(p['fromAqar'] == true ? 'إخفاء من عندنا' : 'حذف')),
           ],
         ),
       ),
     );
     if (ok != true) return;
-    final r = await _post('/exclusive/projects/${p['id']}/archive', {}, 'اتحذف المشروع (في المؤرشفة) ✅');
+    final r = await _post('/exclusive/projects/${p['id']}/archive', {}, p['fromAqar'] == true ? 'اختفى من عندنا (في المؤرشفة) ✅' : 'اتحذف المشروع (في المؤرشفة) ✅');
     if (!mounted) return;
     JphUi.toast(context, r);
     if (r['success'] == true) Navigator.pop(context, true);

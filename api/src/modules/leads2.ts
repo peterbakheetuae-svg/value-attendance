@@ -1,3 +1,4 @@
+import { pushPartnerLeads } from './partner_leads.ts';
 import { introsBy, metBy } from '../lib/meetings.ts';
 import { randomBytes } from 'node:crypto';
 import { ok, type Module } from '../ctx.ts';
@@ -538,6 +539,7 @@ export const leadsExtraModule: Module = (r, { db, clock }) => {
           stage_changed_at = CASE WHEN stage IN ('meeting','reschedule') THEN $2 ELSE stage_changed_at END,
           next_at = CASE WHEN stage IN ('meeting','reschedule') THEN $3 ELSE next_at END, last_action_at = $2, last_action_by = $4,
           last_comment = 'وصل الميتنج 📍', updated_at = $2 WHERE id = $1`, [l.id, now, new Date(now.getTime() + 24 * 3600_000), a.id, to]);
+      await pushPartnerLeads(q, [l.id]);
     });
     return ok({ ok: true }, 201);
   });

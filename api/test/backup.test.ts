@@ -68,7 +68,7 @@ test('VA-05: the whole export carries no password hash, session / OTP / push sec
       assert.equal(r.status, 200, t);
       all += JSON.stringify(r.body.rows);
       if (t === 'employees') assert.ok(r.body.redacted.includes('password_hash'));
-      if (t === 'integrations') assert.deepEqual([...r.body.redacted].sort(), ['access_token', 'key_hash', 'verify_token']);
+      if (t === 'integrations') assert.deepEqual([...r.body.redacted].sort(), ['access_token', 'alt_key_hash', 'key_hash', 'verify_token']);
       offset = r.body.next;
     }
   }
