@@ -68,6 +68,9 @@ test('the team: a member with one press, one with his own account by his code; w
   assert.equal((await h.call(c.t.owner, 'PUT', '/integrations/routes', { target: 'default', mode: 'one', assignees: [c.ids.e1] })).status, 200);
   await hook(key, 'properties', { id: 'p1', broker_id: 'office', broker_name: 'المكتب', member_id: MEMBER, member_name: 'عضو', purpose: 'بيع' });
   await hook(key, 'properties', { id: 'p2', broker_id: 'office', broker_name: 'المكتب', purpose: 'بيع' });
+  // a developer whose properties come in too is nobody's salesman: not in the team
+  await hook(key, 'properties', { id: 'p3', broker_id: 'developer', broker_name: 'مطور', purpose: 'بيع' });
+  assert.ok(!(await own('GET', '/team')).body.people.some((x: any) => x.externalId === 'developer'));
   assert.equal(await assigned((await hook(key, 'leads', { id: 'l1', name: 'عميل', phone: '01020000001', kind: 'inquiry', property_id: 'p1' })).body.lead), c.ids.e3);
   assert.equal(await assigned((await hook(key, 'leads', { id: 'l2', name: 'عميل', phone: '01020000002', kind: 'inquiry', property_id: 'p2' })).body.lead), c.ids.e1);
   await hook(key, 'leads', { id: 'l3', name: 'عميل', phone: '01020000003', kind: 'request', member_id: MEMBER, property_type: 'فيلا' });
