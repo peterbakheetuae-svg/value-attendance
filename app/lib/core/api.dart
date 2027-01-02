@@ -144,11 +144,14 @@ class ApiClient {
     _gen++;
   }
 
+  /// a lead's Value Aqar conversation: always as it is now, and never kept on the phone (it lives on the site)
+  static bool _isChat(String path) => path.contains('/aqar-chat');
+
   int _gen = 0; // bumps on every change: a read that started before it is not remembered
 
   Future<Map<String, dynamic>> get(String path, [Map<String, String?>? query]) {
     final memKey = '${token.hashCode}|${_uri(path, query).replace(scheme: 'x', host: 'x')}';
-    final live = _live.any(path.startsWith);
+    final live = _live.any(path.startsWith) || _isChat(path);
     final hit = live ? null : _mem[memKey];
     final age = hit == null ? null : DateTime.now().difference(hit.$2);
     final gen = _gen;
@@ -170,7 +173,7 @@ class ApiClient {
   Future<Map<String, dynamic>> _getNetwork(String path, [Map<String, String?>? query]) async {
     // the offline copy is filed under the person who read it: another person signed in on the same phone never gets it
     final who = owner;
-    final key = who == null ? null : 'apicache:$who:${_uri(path, query).replace(scheme: 'x', host: 'x').toString()}';
+    final key = who == null || _isChat(path) ? null : 'apicache:$who:${_uri(path, query).replace(scheme: 'x', host: 'x').toString()}';
     try {
       final r = await _send(() => _http.get(_uri(path, query), headers: _headers()), retry: true);
       if (key != null && who == owner) _cachePut(key, r);

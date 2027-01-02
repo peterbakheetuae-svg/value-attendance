@@ -14,6 +14,7 @@ import 'merge_leads.dart';
 import 'leads_api.dart';
 import 'leads_extra.dart';
 import 'leads_whatsapp.dart';
+import 'leads_aqar_chat.dart';
 import 'marketing_overview_page.dart' show qualityNames, qualityColor;
 import 'tasks_page.dart' show editTask;
 import 'deals_page.dart' show editDeal;
@@ -96,11 +97,13 @@ class _LeadPageState extends State<LeadPage> {
 
   /// «واتساب» while the company's number can answer him: the follow-up's WhatsApp tab, with its reply box
   void _openReply() {
-    setState(() {
-      _tab = 'whatsapp';
-      _waTick++;
-    });
-    final c = _tabKeys['whatsapp']?.currentContext;
+    _waTick++;
+    _openTab('whatsapp');
+  }
+
+  void _openTab(String t) {
+    setState(() => _tab = t);
+    final c = _tabKeys[t]?.currentContext;
     if (c != null) Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 250));
   }
 
@@ -258,9 +261,12 @@ class _LeadPageState extends State<LeadPage> {
     final kind = l['kind'] == 'cold' ? tr('مكالمات باردة') : tr('جديد');
     final rating = {'hot': (tr('ساخن 🔥'), Ar.red), 'warm': (tr('دافي'), Ar.amber), 'cold': (tr('بارد'), Ar.info)}[l['rating']];
     final actions = ll(d['actions']);
+    final aqar = l['aqarChat'] == true && !AppNav.partner;
     final tabs = [
       ('comments', tr('التعليقات'), Icons.forum_rounded),
       ('whatsapp', tr('واتساب'), Icons.chat_rounded),
+      // 2027-01-02 (owner): his conversation on Value Aqar, for whoever came from there
+      if (aqar) ('aqar', tr('فاليو عقار'), Icons.apartment_rounded),
       ('request', tr('طلبات المشتري'), Icons.manage_search_rounded),
       ('units', tr('الحجوزات'), Icons.home_work_rounded),
       ('files', tr('المرفقات'), Icons.attach_file_rounded),
@@ -360,6 +366,7 @@ class _LeadPageState extends State<LeadPage> {
             const SizedBox(width: 8),
             Expanded(child: _wideBtn(isDark, tr('واتساب'), Icons.chat_rounded, () => whatsAppWithTemplate(context, isDark, l, onReplyHere: _openReply), color: const Color(0xFF1FA855))),
           ]),
+          if (aqar) _wideBtn(isDark, tr('محادثة فاليو عقار'), Icons.apartment_rounded, () => _openTab('aqar'), color: aqarTeal),
           if (can['act'] == true && const ['meeting', 'reschedule'].contains(l['stage']))
             _wideBtn(isDark, tr('تسجيل الحضور'), Icons.where_to_vote_rounded, () async => _after(await leadCheckIn(context, isDark, l)), color: Ar.green),
           // «تم الاجتماع» (owner 2026-12-25): its form is the next step — saving it moves the client to «متابعة بعد الاجتماع».
@@ -423,6 +430,7 @@ class _LeadPageState extends State<LeadPage> {
             ),
         ],
         if (_tab == 'whatsapp') LeadWhatsApp(key: ValueKey('wa-${l['id']}-$_waTick'), isDark: isDark, lead: l, onSent: () => setState(() => _waTick++)),
+        if (_tab == 'aqar') LeadAqarChat(key: ValueKey('aqar-${l['id']}'), isDark: isDark, leadId: l['id']),
         if (_tab == 'units') ..._units(isDark, ll(d['units'])),
         if (_tab == 'log') ..._log(isDark, ll(d['logs'])),
         if (const ['request', 'files', 'checkins'].contains(_tab))

@@ -19,18 +19,20 @@ import 'package:jph_real_estate_hr/jph/services/app_controller.dart';
 import 'package:jph_real_estate_hr/jph/services/jph_bridge.dart';
 import 'package:jph_real_estate_hr/jph/pages/leads/lead_page.dart';
 import 'package:jph_real_estate_hr/jph/pages/leads/leads_api.dart';
+import 'package:jph_real_estate_hr/jph/pages/leads/leads_aqar_chat.dart';
 import 'package:jph_real_estate_hr/jph/widgets/jph_form_ui.dart';
 
 http.Response _json(Object b, [int s = 200]) => http.Response.bytes(utf8.encode(jsonEncode(b)), s, headers: {'content-type': 'application/json'});
 
 late Map<String, dynamic> can;
 String stage = 'follow_up';
+bool aqar = false;
 final next = DateTime(DateTime.now().year, 12, 7, 15, 5); // a Monday when the year is 2026; the weekday is checked by name below
 
 Map<String, dynamic> leadAnswer() => {
       'lead': {
         'id': 'L1', 'refNo': 4321, 'fullName': 'عميل تجربة', 'phone': '01000000000', 'stage': stage, 'kind': 'fresh',
-        'rating': 'warm', 'stars': 3, 'nextAt': next.toUtc().toIso8601String(), 'createdAt': '2026-12-01T10:00:00Z',
+        'aqarChat': aqar, 'rating': 'warm', 'stars': 3, 'nextAt': next.toUtc().toIso8601String(), 'createdAt': '2026-12-01T10:00:00Z',
         'assignedTo': {'id': 'u1', 'name': 'سيلز'}, 'project': {'id': 'p1', 'name': 'مشروع'},
       },
       'can': can,
@@ -72,6 +74,22 @@ void main() {
     LeadsMeta.clear();
     LeadsTr.lang = 'ar';
     can = {'act': true, 'edit': true, 'reserve': true, 'assign': true, 'refer': true, 'log': false};
+  });
+
+  testWidgets('a client from elsewhere: no «فاليو عقار»', (tester) async {
+    await open(tester);
+    expect(find.text('محادثة فاليو عقار'), findsNothing);
+    expect(find.text('فاليو عقار'), findsNothing);
+  });
+  testWidgets('a client who came from Value Aqar: its button and tab open his conversation', (tester) async {
+    aqar = true;
+    addTearDown(() => aqar = false);
+    await open(tester);
+    expect(find.text('فاليو عقار'), findsOneWidget);
+    await tester.tap(find.text('محادثة فاليو عقار'));
+    await tester.pump();
+    expect(find.byType(LeadAqarChat), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('the sections come in order: client → main actions → temperature → follow-up → other actions → next → data', (tester) async {

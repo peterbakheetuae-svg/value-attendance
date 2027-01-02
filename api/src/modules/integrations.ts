@@ -1454,6 +1454,17 @@ export const integrationsModule: Module = (r, { db, clock }) => {
           await db.tx((q) => notify(q, { to, type: 'valueaqar_approval', title, body, entity: 'integration', dedupeKey: `va:approval:${event}:${label}:${Math.floor(now.getTime() / 60_000)}` }));
         }
         result = { approval: event };
+      } else if (table === 'valunivo_chat') {
+        // the customer wrote in his request's conversation there: its salesman is told (one ring in ten minutes); the message stays there
+        const l = await one(db, `SELECT id, full_name, assigned_to FROM leads WHERE partner_refs <> '{}' AND partner_refs @> ARRAY[$1::text] LIMIT 1`, [`valueaqar:${pick(rec, ['lead_id'])}`]);
+        if (!l) return ok({ ok: true, skipped: 'no lead' });
+        await db.tx(async (q) => {
+          for (const to of l.assigned_to ? [l.assigned_to] : await duplicateWatchers(q)) {
+            await notify(q, { to, type: 'lead_aqar_in', title: `رسالة على فاليو عقار من ${l.full_name}`, body: pick(rec, ['text']).slice(0, 120),
+              entity: 'lead', entityId: l.id, dedupeKey: `lead:${l.id}:aqar:${Math.floor(now.getTime() / 600_000)}` });
+          }
+        });
+        result = { lead: l.id, chat: true };
       } else if (/^wa_messages$|whatsapp/.test(table)) {
         // a WhatsApp message of Value Aqar's business number → the client's lead, «واتساب» tab (a new client: a new lead)
         if (type !== 'INSERT') return ok({ ok: true, skipped: type.toLowerCase() });

@@ -190,6 +190,8 @@ export function shape(l: any, now: Date, pendingMin: number, seesDup = false) {
     project: l.project_id ? { id: l.project_id, name: l.project_name } : null,
     // «هيتحدد بعد المكالمة» (108) — told apart from a lead that simply has no project (a form, a marketing company …)
     projectPending: l.project_pending === true,
+    // it has a request on Value Aqar: its conversation there opens beside «واتساب» (aqar_chat.ts)
+    aqarChat: (l.partner_refs ?? []).some((x: string) => !x.startsWith('valueaqar:phone:')),
     // 134: a listed property (إعادة بيع / إيجار) instead of a project
     listing: l.listing_id ? { id: l.listing_id, kind: l.listing_kind, name: l.listing_title ?? '' } : null,
     channel: l.channel_id ? { id: l.channel_id, name: l.channel_name } : null,
