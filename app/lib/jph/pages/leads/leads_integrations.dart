@@ -5,6 +5,7 @@ import '../../../core/api.dart' show kApiBaseUrl;
 import '../../widgets/glass_ui.dart';
 import '../../widgets/filter_tab.dart';
 import '../../widgets/jph_form_ui.dart';
+import '../../widgets/link_code_dialog.dart';
 import 'connection_path.dart';
 import 'leads_api.dart';
 import 'leads_routing.dart';
@@ -378,18 +379,9 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     );
   }
 
-  /// asks for the code Value Aqar sent to an account; [send] answers with what the server said
-  Future<bool> _askCode(String who, Future<Map<String, dynamic>> Function(String code) send) {
-    final code = TextEditingController();
-    return leadForm(context, isDark, tr('كود التأكيد'), (set) => [
-          Text('${tr('وصل كود من 6 أرقام في إشعارات الحساب ده على فاليو عقار')}: $who', style: TextStyle(color: JphUi.sub(isDark))),
-          JphUi.input(isDark: isDark, label: tr('الكود'), controller: code, icon: Icons.pin_rounded, number: true, big: false),
-        ], () async {
-      final r = await send(code.text.trim());
-      if (mounted) JphUi.toast(context, r);
-      return r['success'] != false;
-    }, saveLabel: tr('تأكيد الربط'), saveIcon: Icons.link_rounded);
-  }
+  /// asks for the code Value Aqar sent to an account
+  Future<bool> _askCode(String who, Future<Map<String, dynamic>> Function(String code) verify, Future<Map<String, dynamic>> Function() resend) =>
+      showLinkCodeDialog(context, isDark: isDark, who: who, tr: tr, verify: verify, resend: resend);
 
   /// the company links its own Value Aqar account: its number, then the code that account received
   Future<void> _linkCompany() async {
@@ -405,7 +397,8 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
       return r['success'] != false;
     }, saveLabel: tr('ابعت الكود'), saveIcon: Icons.send_rounded);
     if (!sent || !mounted) return;
-    if (await _askCode(name, (code) => lpost('/integrations/valueaqar/connect/confirm', {'phone': phone.text.trim(), 'code': code}, ok: tr('حساب الشركة اتربط ✅')))) _load();
+    if (await _askCode(name, (code) => lpost('/integrations/valueaqar/connect/confirm', {'phone': phone.text.trim(), 'code': code}),
+        () => lpost('/integrations/valueaqar/connect', {'phone': phone.text.trim()}))) _load();
   }
 
   Widget _salesPicker(String? value, ValueChanged<String?> onChanged, {bool none = false}) => DropdownButtonFormField<String>(
@@ -440,7 +433,8 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     }, saveLabel: tr('ابعت الكود'), saveIcon: Icons.send_rounded);
     if (!sent || !mounted) return;
     if (await _askCode(name, (code) => lpost('/integrations/valueaqar/people/confirm',
-        {'phone': phone.text.trim(), 'code': code, 'employeeId': emp}, ok: tr('السيلز اتربط ✅')))) _load();
+        {'phone': phone.text.trim(), 'code': code, 'employeeId': emp}),
+        () => lpost('/integrations/valueaqar/people', {'phone': phone.text.trim()}))) _load();
   }
 
   Future<bool> _saveAgent(Map<String, dynamic> a, String? emp) async {

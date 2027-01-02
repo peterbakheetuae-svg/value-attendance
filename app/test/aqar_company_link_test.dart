@@ -15,12 +15,17 @@ void main() {
   testWidgets('the company links by a code, then a member of its team with one press', (t) async {
     SharedPreferences.setMockInitialValues({});
     LeadsTr.lang = 'ar';
-    var linked = false, decided = false;
+    var linked = false, decided = false, wrong = false;
     final calls = <String>[];
     JphBridge.session = Session(ApiClient(baseUrl: 'http://x', client: MockClient((r) async {
       final p = r.url.path;
       if (r.method != 'GET') calls.add('${r.method} $p ${r.body}');
-      if (p.endsWith('/connect/confirm')) linked = true;
+      if (p.endsWith('/connect/confirm')) {
+        if (wrong) {
+          return http.Response.bytes(utf8.encode(jsonEncode({'error': {'code': 'validation_failed', 'message': 'الكود غلط أو وقته خلص'}})), 400, headers: {'content-type': 'application/json'});
+        }
+        linked = true;
+      }
       if (p.endsWith('/approvals/7')) decided = true;
       final b = switch (p) {
         '/integrations' => {
@@ -49,8 +54,26 @@ void main() {
     await t.tap(find.text('ابعت الكود'));
     await settle();
     expect(find.textContaining('فاليو سكوير'), findsOneWidget);   // whose notifications to look in
-    await t.enterText(find.byType(TextField).last, '123456');
+    // five digits are not enough; the Arabic ones are read too; a wrong code clears the boxes and asks again
+    await t.enterText(find.byType(TextField).last, '12345');
+    await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.text('تأكيد الربط'));
+    await settle();
+    expect(calls.length, 1);
+    wrong = true;
+    await t.enterText(find.byType(TextField).last, '٦٥٤٣٢١');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('تأكيد الربط'));
+    await settle();
+    expect(find.text('الكود غلط أو وقته خلص'), findsOneWidget);
+    await settle();
+    wrong = false;
+    await t.enterText(find.byType(TextField).last, '123456');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('تأكيد الربط'));
+    await settle();
+    expect(find.text('الكود صح'), findsOneWidget);
+    await t.tap(find.text('كمّل'));
     await settle();
     expect(find.text('فاليو سكوير'), findsOneWidget);
     expect(find.text('فريق السيلز: 0 مربوط من 1'), findsOneWidget);
@@ -68,6 +91,7 @@ void main() {
     expect(find.text('الموافقات'), findsOneWidget);
     expect(calls, [
       'POST /integrations/valueaqar/connect {"phone":"01000000001"}',
+      'POST /integrations/valueaqar/connect/confirm {"phone":"01000000001","code":"654321"}',
       'POST /integrations/valueaqar/connect/confirm {"phone":"01000000001","code":"123456"}',
       'PUT /integrations/valueaqar/agents {"externalId":"m1","employeeId":"e1"}',
       'POST /integrations/valueaqar/approvals/7 {"ok":false}',
