@@ -1,3 +1,4 @@
+import { pushPartnerLeads } from './partner_leads.ts';
 import { createHash, randomInt } from 'node:crypto';
 import { ok, type Module } from '../ctx.ts';
 import { hasColumn, one, type Db, type Q } from '../db.ts';
@@ -342,6 +343,7 @@ const leadFromDealCmd = defineCommand<{ leadId: string; kind: string; price: num
   await q.query(`UPDATE leads SET stage = $2, stage_changed_at = CASE WHEN stage = $2 THEN stage_changed_at ELSE $3 END, next_at = $4, reminded_at = NULL,
       last_action_at = $3, last_action_by = COALESCE($5, last_action_by), last_comment = $6, updated_at = $3 WHERE id = $1`,
     [lead.id, stage, now, next, byId, text]);
+  await pushPartnerLeads(q, [lead.id]);
 });
 
 /** «تعديل» of a listing's sale / rental (owner 2026-12-28): the seller until the recipient's code is entered — from then on
@@ -646,18 +648,21 @@ export const brokerageModule: Module = (r, { db, clock }) => {
       id: l.id, kind: l.kind, status: l.status, title: l.title, address: l.address, area: N(l.area_m2), price: N(l.price_egp),
       finishing: l.finishing, finishingAr: FINISHING[l.finishing as keyof typeof FINISHING] ?? l.finishing, description: l.description,
       owner: all || own ? { name: l.owner_name, phone: l.owner_phone } : null,
-      listedBy: { id: l.listed_by, name: l.listed_by_name }, createdAt: l.created_at, updatedAt: l.updated_at,
+      listedBy: { id: l.external_by ? null : l.listed_by, name: l.external_by || l.listed_by_name }, createdAt: l.created_at, updatedAt: l.updated_at,
       photos: photos.filter((p) => p.listing_id === l.id).map((p) => p.id),
       deal: l.deal_id ? { id: l.deal_id, status: l.deal_status } : null,
       // 116: reserved / sold on Value Aqar (an imported listing) — can't be sold here meanwhile
-      externalState: l.external_state ?? null,
+      externalState: l.external_state ?? null, hidden: !!l.hidden_at,
       externalStateAr: l.external_state === 'sold' ? 'اتباع على فاليو عقار' : l.external_state === 'reserved' ? 'محجوز على فاليو عقار' : null,
       can: {
         edit: l.status === 'available' && (own || all),
         withdraw: l.status === 'available' && (own || all),
         // 2026-12-11 (owner): a listing taken off by mistake comes back (and, imported from Value Aqar, shows there again)
         restore: l.status === 'withdrawn' && (own || all),
-        sell: l.status === 'available' && !l.external_state && canPropose(a),
+        sell: l.status === 'available' && !l.external_state && !l.hidden_at && canPropose(a),
+        // 150: «مش شغالين عليه» — a Value Aqar one, hidden here only
+        hide: all && l.status === 'available' && !l.hidden_at && `${l.external_ref ?? ''}`.startsWith('valueaqar:'),
+        unhide: all && !!l.hidden_at,
       },
     };
   };
@@ -683,7 +688,11 @@ export const brokerageModule: Module = (r, { db, clock }) => {
     const vals: unknown[] = []; const where: string[] = [];
     if (kind === 'resale' || kind === 'rental') { vals.push(kind); where.push(`l.kind = $${vals.length}`); }
     // a withdrawn listing: its lister and the administration only
-    if (!(canViewAll(a) || canApprove(a) || canCollect(a))) { vals.push(a.id); where.push(`(l.status <> 'withdrawn' OR l.listed_by = $${vals.length})`); }
+    if (!(canViewAll(a) || canApprove(a) || canCollect(a))) {
+      vals.push(a.id);
+      where.push(`(l.status <> 'withdrawn' OR l.listed_by = $${vals.length})`);
+      if (await hasColumn(db, 'brokerage_listings', 'hidden_at')) where.push(`l.hidden_at IS NULL`);
+    }
     return ok({ installed: true, listings: await loadListings(db, a, where.length ? 'WHERE ' + where.join(' AND ') : '', vals) });
   });
 
@@ -814,6 +823,24 @@ export const brokerageModule: Module = (r, { db, clock }) => {
     return ok({ listing: (await loadListings(db, a, 'WHERE l.id = $1', [req.params.id]))[0] });
   });
 
+  /** 150: «مش شغالين عليه» — a property of Value Aqar leaves our lists (undo: it is back); nothing of it is told there */
+  r.post('/brokerage/listings/:id/hide', async (req) => {
+    const a = await authenticate(db, req);
+    if (!(canViewAll(a) || canApprove(a) || canCollect(a))) throw forbidden();
+    const undo = obj(req.body).undo === true;
+    await db.tx(async (q) => {
+      await needListings(q);
+      if (!isUuid(req.params.id)) throw notFound();
+      const l = await one(q, `SELECT * FROM brokerage_listings WHERE id = $1 FOR UPDATE`, [req.params.id]);
+      if (!l) throw notFound();
+      if (!undo && !`${l.external_ref ?? ''}`.startsWith('valueaqar:')) throw conflict('العقار ده مش من فاليو عقار');
+      if (!undo && l.status !== 'available') throw conflict('العقار ده عليه بيع أو مش معروض');
+      await q.query(`UPDATE brokerage_listings SET hidden_at = $2, hidden_by = $3 WHERE id = $1`, [l.id, undo ? null : clock(), undo ? null : a.id]);
+      await audit(q, a.id, undo ? 'brokerage.listing.unhide' : 'brokerage.listing.hide', 'brokerage_listing', l.id);
+    });
+    return ok({ listing: (await loadListings(db, a, 'WHERE l.id = $1', [req.params.id]))[0] });
+  });
+
   // photos: one per request (each up to ~1 MB) — the hosting limits a request body
   r.post('/brokerage/listings/:id/photos', async (req) => {
     const a = await authenticate(db, req);
@@ -913,7 +940,8 @@ export const brokerageModule: Module = (r, { db, clock }) => {
         recipient = (await handoverRecipients(q, a.id)).find((x) => x.id === rid) ?? null;
         if (!recipient) throw invalid('المستلم لازم يكون المدير العام أو المحاسب أو مسؤول إداري ماسك خزنة المكتب', { field: 'recipientId' });
       }
-      const lister = (await one(q, `SELECT id FROM employees WHERE id = $1 AND status = 'active'`, [l.listed_by]))?.id ?? a.id;
+      // one that nobody of ours posted (150): whoever sells it, not who brought it in
+      const lister = l.external_by ? a.id : (await one(q, `SELECT id FROM employees WHERE id = $1 AND status = 'active'`, [l.listed_by]))?.id ?? a.id;
       const now = clock();
       const d = await one(q, `
         INSERT INTO brokerage_deals (kind, property, owner_name, owner_phone, client_name, client_phone, price_egp, rate_pct, arrangement,

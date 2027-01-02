@@ -33,6 +33,12 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
   String _filter = 'new';
   String _lFilter = 'new';   // العقارات الواردة: جديدة / مستوردة
 
+  /// the company's team on Value Aqar with our salesmen (GET /integrations/valueaqar/team); null: not read yet
+  Map<String, dynamic>? _team;
+
+  /// the changes waiting for Value Aqar's administration (only its own company's management gets any)
+  Map<String, dynamic> _approvals = {};
+
   /// which connection is shown: meta (فيسبوك) · va (فاليو عقار) · wa (واتساب)
   String _src = 'meta';
   bool _advanced = false;
@@ -54,7 +60,10 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
       _loading = false;
       _d = r;
     });
-    if (r['partner'] != true && r['success'] != false) _loadOauth();
+    if (r['partner'] != true && r['success'] != false) {
+      _loadOauth();
+      if (r['vaImport'] == true) _loadTeam();
+    }
     if (r['success'] != false && lm(r['meta'])['hasToken'] == true) _loadMetaCampaigns();
   }
 
@@ -69,6 +78,11 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
       _metaErr = '${r['error'] ?? ''}'.isEmpty ? null : '${r['error']}';
       _health = {for (final h in ll(results[1]['campaigns'])) '${h['id']}': h};
     });
+  }
+
+  Future<void> _loadTeam() async {
+    final r = await Future.wait([lget('/integrations/valueaqar/team'), lget('/integrations/valueaqar/approvals')]);
+    if (mounted) setState(() { _team = r[0]; _approvals = r[1]; });
   }
 
   /// the official Meta connection's state (GET /integrations/meta/oauth/status) — never a token
@@ -364,31 +378,87 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     );
   }
 
-  /// a Value Aqar account ↔ one of our salespeople (his properties come in under his name)
-  Future<void> _linkAgent({Map<String, dynamic>? a}) async {
-    final ext = TextEditingController(text: '${a?['externalId'] ?? ''}');
-    String? emp = lm(a?['employee'])['id']?.toString();
-    final ok = await leadForm(context, isDark, tr('ربط حساب فاليو عقار بسيلز'), (set) => [
-          Text(tr('العقارات اللي الحساب ده بينزلها على فاليو عقار بتتستورد باسم السيلز اللي تختاره. كل سيلز له حساب واحد.'), style: TextStyle(color: JphUi.sub(isDark))),
-          const SizedBox(height: 8),
-          JphUi.input(isDark: isDark, label: tr('رقم / اسم الحساب على فاليو عقار'), controller: ext, icon: Icons.badge_rounded, big: false),
-          DropdownButtonFormField<String>(
-            initialValue: emp,
-            isExpanded: true,
-            decoration: JphUi.field(isDark, tr('السيلز')),
-            items: [
-              DropdownMenuItem<String>(value: '', child: Text(tr('— فك الربط —'))),
-              for (final e in _people) DropdownMenuItem<String>(value: '${e['id']}', child: Text('${e['name']}', overflow: TextOverflow.ellipsis)),
-            ],
-            onChanged: (v) => set(() => emp = v),
-          ),
+  /// asks for the code Value Aqar sent to an account; [send] answers with what the server said
+  Future<bool> _askCode(String who, Future<Map<String, dynamic>> Function(String code) send) {
+    final code = TextEditingController();
+    return leadForm(context, isDark, tr('كود التأكيد'), (set) => [
+          Text('${tr('وصل كود من 6 أرقام في إشعارات الحساب ده على فاليو عقار')}: $who', style: TextStyle(color: JphUi.sub(isDark))),
+          JphUi.input(isDark: isDark, label: tr('الكود'), controller: code, icon: Icons.pin_rounded, number: true, big: false),
         ], () async {
-      if (ext.text.trim().isEmpty) return false;
-      final r = await lpost('/integrations/valueaqar/agents', {'externalId': ext.text.trim(), 'employeeId': (emp ?? '').isEmpty ? null : emp},
-          method: 'put', ok: tr('اتحفظ ✅'));
+      final r = await send(code.text.trim());
       if (mounted) JphUi.toast(context, r);
       return r['success'] != false;
-    });
+    }, saveLabel: tr('تأكيد الربط'), saveIcon: Icons.link_rounded);
+  }
+
+  /// the company links its own Value Aqar account: its number, then the code that account received
+  Future<void> _linkCompany() async {
+    final phone = TextEditingController();
+    var name = '';
+    final sent = await leadForm(context, isDark, tr('ربط حساب الشركة'), (set) => [
+          Text(tr('اكتب رقم الموبايل المسجل بيه حساب شركتك على فاليو عقار. هيوصل كود في إشعارات الحساب هناك عشان نتأكد إنه حسابك.'), style: TextStyle(color: JphUi.sub(isDark))),
+          JphUi.input(isDark: isDark, label: tr('رقم حساب الشركة'), controller: phone, icon: Icons.phone_rounded, number: true, big: false),
+        ], () async {
+      final r = await lpost('/integrations/valueaqar/connect', {'phone': phone.text.trim()});
+      if (r['success'] == false && mounted) JphUi.toast(context, r);
+      name = '${r['company'] ?? ''}';
+      return r['success'] != false;
+    }, saveLabel: tr('ابعت الكود'), saveIcon: Icons.send_rounded);
+    if (!sent || !mounted) return;
+    if (await _askCode(name, (code) => lpost('/integrations/valueaqar/connect/confirm', {'phone': phone.text.trim(), 'code': code}, ok: tr('حساب الشركة اتربط ✅')))) _load();
+  }
+
+  Widget _salesPicker(String? value, ValueChanged<String?> onChanged, {bool none = false}) => DropdownButtonFormField<String>(
+        initialValue: value,
+        isExpanded: true,
+        decoration: JphUi.field(isDark, tr('السيلز على فاليو نيفو')),
+        items: [
+          if (none) DropdownMenuItem<String>(value: '', child: Text(tr('— فك الربط —'))),
+          for (final e in _people) DropdownMenuItem<String>(value: '${e['id']}', child: Text('${e['name']}', overflow: TextOverflow.ellipsis)),
+        ],
+        onChanged: onChanged,
+      );
+
+  /// a salesman with an account of his own on Value Aqar: linked once he gives the code sent to him
+  Future<void> _linkOwnAccount() async {
+    final phone = TextEditingController();
+    String? emp;
+    var name = '';
+    final sent = await leadForm(context, isDark, tr('سيلز بحساب مستقل'), (set) => [
+          Text(tr('هيوصل للسيلز كود على حسابه في فاليو عقار. لو موافق يديهولك، وبعدها إعلاناته وليدزها توصل للشركة باسمه.'), style: TextStyle(color: JphUi.sub(isDark))),
+          JphUi.input(isDark: isDark, label: tr('رقم حساب السيلز على فاليو عقار'), controller: phone, icon: Icons.phone_rounded, number: true, big: false),
+          _salesPicker(emp, (v) => set(() => emp = v)),
+        ], () async {
+      if (emp == null) {
+        JphUi.toast(context, {'success': false, 'message': tr('اختار السيلز')});
+        return false;
+      }
+      final r = await lpost('/integrations/valueaqar/people', {'phone': phone.text.trim()});
+      if (r['success'] == false && mounted) JphUi.toast(context, r);
+      name = '${r['name'] ?? ''}';
+      return r['success'] != false;
+    }, saveLabel: tr('ابعت الكود'), saveIcon: Icons.send_rounded);
+    if (!sent || !mounted) return;
+    if (await _askCode(name, (code) => lpost('/integrations/valueaqar/people/confirm',
+        {'phone': phone.text.trim(), 'code': code, 'employeeId': emp}, ok: tr('السيلز اتربط ✅')))) _load();
+  }
+
+  Future<bool> _saveAgent(Map<String, dynamic> a, String? emp) async {
+    final r = await lpost('/integrations/valueaqar/agents', {'externalId': a['externalId'], 'employeeId': (emp ?? '').isEmpty ? null : emp},
+        method: 'put', ok: tr('اتحفظ ✅'));
+    if (mounted) JphUi.toast(context, r);
+    return r['success'] != false;
+  }
+
+  /// one of the team on Value Aqar ↔ one of our salespeople (his properties come in under his name)
+  Future<void> _linkAgent(Map<String, dynamic> a) async {
+    final had = lm(a['employee'])['id']?.toString();
+    String? emp = had ?? lm(a['suggest'])['id']?.toString();
+    if (emp != null && !_people.any((e) => '${e['id']}' == emp)) emp = null;
+    final ok = await leadForm(context, isDark, '${tr('ربط')} ${a['name']}', (set) => [
+          Text(tr('إعلاناته على فاليو عقار وليدزها هتبقى باسم السيلز اللي تختاره. كل سيلز له حساب واحد.'), style: TextStyle(color: JphUi.sub(isDark))),
+          _salesPicker(emp, (v) => set(() => emp = v), none: had != null),
+        ], () async => emp != null && await _saveAgent(a, emp));
     if (ok) _load();
   }
 
@@ -410,10 +480,54 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
     ];
   }
 
+  Future<void> _decide(Map<String, dynamic> x, bool ok) async {
+    final r = await lpost('/integrations/valueaqar/approvals/${x['id']}', {'ok': ok}, ok: ok ? tr('اتوافق — ظهر على فاليو عقار ✅') : tr('اترفض — فاليو عقار زي ما هو'));
+    if (!mounted) return;
+    JphUi.toast(context, r);
+    _loadTeam();
+  }
+
+  static const _fieldAr = {'state': 'الحالة', 'price': 'السعر', 'area_m2': 'المساحة', 'floor': 'الدور', 'unit_type': 'النوع', 'unit_no': 'رقم الوحدة',
+      'title': 'العنوان', 'description': 'الوصف', 'name': 'الاسم'};
+  static const _stateAr = {'available': 'متاحة', 'reserved': 'محجوزة', 'sold': 'مباعة', 'rented': 'مؤجرة', 'withdrawn': 'تتشال من العرض', 'inactive': 'موقوفة', 'unavailable': 'موقوفة'};
+
+  /// a change asked by a company: what it is there now → what it would be
+  Widget _approval(Map<String, dynamic> x) {
+    final before = lm(x['before']), wait = x['status'] == 'waiting';
+    String show(String k, Object? v) => '${v ?? ''}'.isEmpty ? tr('مفيش') : k == 'state' ? tr(_stateAr['$v'] ?? '$v')
+        : k == 'price' ? '$v'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',') : '$v';
+    final changes = {if ('${x['state'] ?? ''}'.isNotEmpty) 'state': x['state'], ...lm(x['data'])};
+    return pathTile(isDark, state: wait ? PathState.wait : null, [
+      pathText(isDark, x['kind'] == 'new_unit' ? '${tr('وحدة جديدة في')} ${x['label']}' : '${x['label']}'),
+      pathSub(isDark, [if ('${x['company'] ?? ''}'.isNotEmpty) '${x['company']}', _short(x['createdAt'] ?? x['created_at']),
+        if (!wait) '${x['status'] == 'approved' ? tr('اتوافق عليه') : tr('اترفض')} · ${x['decided_by'] ?? ''}'].join(' · ')),
+      const SizedBox(height: 4),
+      for (final e in changes.entries)
+        if (x['kind'] == 'new_unit' || show(e.key, before[e.key]) != show(e.key, e.value))
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(x['kind'] == 'new_unit' ? '${tr(_fieldAr[e.key] ?? e.key)}: ${show(e.key, e.value)}' : '${tr(_fieldAr[e.key] ?? e.key)}: ${tr('من')} ${show(e.key, before[e.key])} ${tr('إلى')} ${show(e.key, e.value)}',
+                maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: JphUi.text(isDark))),
+          ),
+      if (wait) ...[
+        const SizedBox(height: 8),
+        Wrap(children: [
+          filterTabBtn(isDark, tr('موافقة'), Icons.check_rounded, () => _decide(x, true), primary: true),
+          filterTabBtn(isDark, tr('رفض'), Icons.close_rounded, () => _decide(x, false), color: Ar.red),
+        ]),
+      ],
+    ]);
+  }
+
+  /// the accounts to show: the team as Value Aqar has it, else those its properties came from
+  List<Map<String, dynamic>> get _agents => ll(_team?['people'] ?? _d['agents']);
+
   List<Widget> _vaAgents() {
-    final agents = ll(_d['agents']);
+    final agents = _agents, linked = lm(_d['valueaqar'])['company'] != null;
     return [
-      if (agents.isEmpty) Text(tr('لسه مفيش حسابات — هتظهر هنا أول ما عقاراتهم توصل، أو اربط حساب بإيدك.'), style: TextStyle(color: JphUi.sub(isDark))),
+      if (_team?['success'] == false) pathFault(isDark, '${_team!['message']}', fix: tr('جرّب تاني'), icon: Icons.refresh_rounded, onFix: _loadTeam),
+      if (!linked) pathFault(isDark, tr('اربط حساب الشركة الأول عشان فريقها يظهر هنا'), state: PathState.wait, fix: tr('ربط حساب الشركة'), icon: Icons.link_rounded, onFix: _linkCompany),
+      if (linked && agents.isEmpty) Text(tr('مفيش حد في فريق الشركة على فاليو عقار لسه — ضيفهم هناك، أو اربط سيلز بحساب مستقل.'), style: TextStyle(color: JphUi.sub(isDark))),
       for (final a in agents)
         pathTile(isDark, state: lm(a['employee']).isEmpty ? PathState.wait : null, [
           Row(children: [
@@ -421,14 +535,25 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
               pathText(isDark, '${(a['name'] ?? '').toString().isNotEmpty ? a['name'] : a['externalId']}'),
               pathSub(isDark, [
                 lm(a['employee']).isEmpty ? tr('مش مربوط بسيلز') : '${tr('السيلز')}: ${lm(a['employee'])['name']}',
+                a['kind'] == 'member' ? tr('عضو في الفريق') : tr('حساب مستقل'),
                 '${tr('عقارات')}: ${a['properties'] ?? 0}',
               ].join(' · ')),
             ])),
-            pathIcon(isDark, Icons.edit_rounded, tr('ربط حساب'), () => _linkAgent(a: a)),
+            pathIcon(isDark, Icons.edit_rounded, tr('ربط حساب'), () => _linkAgent(a)),
           ]),
+          if (lm(a['suggest']).isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: filterTabBtn(isDark, '${tr('نفس الرقم — اربطه بـ')} ${lm(a['suggest'])['name']}', Icons.link_rounded,
+                  () async { if (await _saveAgent(a, '${lm(a['suggest'])['id']}')) _load(); }, primary: true),
+            ),
+          ],
         ]),
-      const SizedBox(height: 10),
-      Align(alignment: AlignmentDirectional.centerStart, child: filterTabBtn(isDark, tr('ربط حساب'), Icons.link_rounded, () => _linkAgent())),
+      if (linked) ...[
+        const SizedBox(height: 10),
+        Align(alignment: AlignmentDirectional.centerStart, child: filterTabBtn(isDark, tr('سيلز بحساب مستقل'), Icons.person_add_alt_1_rounded, _linkOwnAccount)),
+      ],
     ];
   }
 
@@ -1134,7 +1259,9 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
   Widget _vaPath() {
     final va = lm(_d['valueaqar']);
     final on = va['active'] == true, hasKey = va['hasKey'] == true, err = '${va['lastError'] ?? ''}';
-    final projects = ll(_d['projects']), listings = ll(_d['listings']), agents = ll(_d['agents']);
+    final projects = ll(_d['projects']), listings = ll(_d['listings']), agents = _agents;
+    final company = '${va['company'] ?? ''}';
+    final asks = ll(_approvals['items']), waiting = asks.where((x) => x['status'] == 'waiting').length;
     int n(String s) => projects.where((p) => p['status'] == s).length;
     final fresh = listings.where((x) => x['imported'] == null).length;
     final loose = agents.where((a) => lm(a['employee']).isEmpty).toList();
@@ -1145,14 +1272,27 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
       steps: [
         PathStep(
           icon: Icons.apartment_rounded,
-          state: !hasKey || err.isNotEmpty ? PathState.bad : on ? PathState.ok : PathState.off,
-          title: tr('حساب فاليو عقار'),
+          state: err.isNotEmpty ? PathState.bad : !hasKey ? PathState.wait : on ? PathState.ok : PathState.off,
+          title: company.isEmpty ? tr('حساب الشركة على فاليو عقار') : company,
           sub: '${!hasKey ? tr('مش متربط') : on ? tr('متربط') : tr('موقوف')} · ${tr('آخر استلام')} ${_short(va['lastAt'])}',
           actions: [pathIcon(isDark, Icons.refresh_rounded, tr('حدّث الحالة'), _load)],
           children: [
-            if (!hasKey) pathFault(isDark, tr('محتاج مفتاح عشان فاليو عقار يبعت لينا'), fix: tr('اعمل مفتاح'), icon: Icons.key_rounded, onFix: _newKey),
+            if (va['company'] == null)
+              pathFault(isDark, hasKey ? tr('الربط شغال بالطريقة القديمة — اربط حساب الشركة عشان تقدر تربط فريقها') : tr('اربط حساب شركتك عشان عقاراتها وليدزها توصل هنا'),
+                  state: PathState.wait, fix: tr('ربط حساب الشركة'), icon: Icons.link_rounded, onFix: _linkCompany),
             if (err.isNotEmpty) pathFault(isDark, err),
           ],
+        ),
+        if (_approvals['admin'] == true) PathStep(
+          icon: Icons.fact_check_rounded,
+          state: waiting > 0 ? PathState.wait : PathState.ok,
+          title: waiting > 0 ? '${tr('تعديلات مستنية موافقتك')}: $waiting' : tr('الموافقات'),
+          sub: waiting > 0 ? tr('مش هتظهر على فاليو عقار غير لما توافق') : tr('مفيش حاجة مستنية'),
+          open: _open == 'approvals',
+          onToggle: _toggle('approvals'),
+          children: _open == 'approvals'
+              ? [const SizedBox(height: 8), if (asks.isEmpty) Text(tr('مفيش'), style: TextStyle(color: JphUi.sub(isDark))), for (final x in asks) _approval(x)]
+              : const [],
         ),
         PathStep(
           icon: Icons.location_city_rounded,
@@ -1175,7 +1315,7 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
         if (_d['vaImport'] == true) PathStep(
           icon: Icons.badge_rounded,
           state: loose.isNotEmpty ? PathState.wait : PathState.ok,
-          title: '${tr('حسابات السيلز على فاليو عقار')}: ${agents.length}',
+          title: '${tr('فريق السيلز')}: ${agents.length - loose.length} ${tr('مربوط من')} ${agents.length}',
           sub: loose.isEmpty ? tr('كلهم مربوطين بسيلز') : '${tr('مش مربوط بسيلز')}: ${[for (final a in loose) '${a['name'] ?? a['externalId']}'].join('، ')}',
           open: _open == 'agents',
           onToggle: _toggle('agents'),
@@ -1204,7 +1344,10 @@ class _LeadsIntegrationsViewState extends State<LeadsIntegrationsView> {
         _line(tr('المفتاح'), hasKey ? '${va['keyHint']}' : tr('لسه متعملش')),
         const SizedBox(height: 6),
         Wrap(children: [
-          filterTabBtn(isDark, hasKey ? tr('مفتاح جديد') : tr('اعمل مفتاح'), Icons.key_rounded, _newKey),
+          if (va['company'] == null)
+            filterTabBtn(isDark, hasKey ? tr('مفتاح جديد') : tr('اعمل مفتاح'), Icons.key_rounded, _newKey)
+          else
+            filterTabBtn(isDark, tr('ربط حساب تاني'), Icons.link_rounded, _linkCompany),
           filterTabBtn(isDark, on ? tr('إيقاف') : tr('تشغيل'), Icons.power_settings_new_rounded, () => _patch('valueaqar', {'active': !on}), color: on ? Ar.red : null),
         ]),
       ],
