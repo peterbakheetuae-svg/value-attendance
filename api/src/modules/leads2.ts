@@ -1,4 +1,4 @@
-import { pushPartnerLeads } from './partner_leads.ts';
+import { autoAssign, pushPartnerLeads } from './partner_leads.ts';
 import { introsBy, metBy } from '../lib/meetings.ts';
 import { randomBytes } from 'node:crypto';
 import { ok, type Module } from '../ctx.ts';
@@ -779,6 +779,7 @@ export async function leadsAutoReassign(q: Q, now: Date) {
     const pick = l.assign_mode === 'online' ? await onlineAmong(q, live, now) : live;
     if (!pick.length) continue;
     const to = (await rotation(q, pick))[0];
+    await autoAssign(q);
     await q.query(`UPDATE leads SET assigned_to = $2, assigned_at = $3, pending_alerted_at = NULL, reminded_at = NULL, updated_at = $3 WHERE id = $1`, [l.id, to, now]);
     await log(q, l.id, 'assign', null, { from: l.assigned_to, to, mode: 'auto', turn: true });
     await notify(q, { to, type: 'lead_assigned', title: `اتحوّل عليك ليد: ${l.full_name}`, body: `${l.from_name} ماعملش عليه أكشن`, entity: 'lead', entityId: l.id,

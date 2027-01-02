@@ -55,6 +55,9 @@ export function tableRefs(sql: string): { kw: string; table: string }[] {
 const DEADLINES = /\b(?:into|update|from)\s+(?:only\s+)?(?:"?public"?\.)?"?(leads|lead_stages|tasks)\b/i;
 const WRITE = /^\s*(?:with\b[\s\S]*?\)\s*)?(insert|update|delete|truncate|merge)\b/i;
 
+/** who has a lead changed: its trigger may leave an event for Value Aqar's feed (151) */
+const LEAD_GIVEN = /\b(?:insert\s+into|update)\s+leads\b[\s\S]*\b(?:assigned_to|partner_refs)\b/i;
+
 /** a statement that takes a lock held until the end of the transaction */
 export const LOCKS = /\bfor\s+(update|share|no\s+key\s+update|key\s+share)\b|pg_advisory_xact_lock/i;
 
@@ -131,7 +134,7 @@ export function createRouterDb(dbs: Dbs, split: boolean, opts: RouterOptions = {
     } catch (e) { console.error({ changed: d, error: (e as Error).message }); }   // the safety look finds it
   };
   /** a statement that leaves an event in the outbox of its database: a replicated row written, or notify() */
-  const emits = (t: string, r: Routed) => r.writesReplica || WRITES_OUTBOX.test(t);
+  const emits = (t: string, r: Routed) => r.writesReplica || WRITES_OUTBOX.test(t) || LEAD_GIVEN.test(t);
   const pick = (sql: string, current?: Domain): Domain => {
     const r = route(sql);
     if (r.domains.length > 1) throw new CrossDatabaseError(r.domains, sql);

@@ -1,3 +1,4 @@
+import { autoAssign } from './partner_leads.ts';
 import { one, type Q } from '../db.ts';
 import { holdersOf, notify } from './notify.ts';
 import { insertLead, log, OPEN_SQL, rotation, type NewLead } from './leads.ts';
@@ -102,6 +103,7 @@ export async function assignWaiting(q: Q, now: Date): Promise<number> {
       continue;
     }
     const to = (await rotation(q, on))[0];
+    await autoAssign(q);
     await q.query(`UPDATE leads SET assigned_to = $2, assigned_at = $3, assign_pool = $4, wait_pool = '{}', wait_since = NULL,
                      pending_alerted_at = NULL, reminded_at = NULL, updated_at = $3 WHERE id = $1`, [l.id, to, now, live.length > 1 ? live : []]);
     await log(q, l.id, 'assign', null, { to, mode: 'online', turn: live.length > 1 });
@@ -114,6 +116,7 @@ export async function assignWaiting(q: Q, now: Date): Promise<number> {
 /** a lead nobody has goes to this salesman */
 export async function giveWaiting(q: Q, l: { id: string; full_name: string; assigned_to: string | null }, to: string, now: Date) {
   if (l.assigned_to) return;
+  await autoAssign(q);
   await q.query(`UPDATE leads SET assigned_to = $2, assigned_at = $3, assign_pool = '{}', wait_pool = '{}', wait_since = NULL,
                    pending_alerted_at = NULL, reminded_at = NULL, updated_at = $3 WHERE id = $1`, [l.id, to, now]);
   await log(q, l.id, 'assign', null, { to, mode: 'one' });
